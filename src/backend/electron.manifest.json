@@ -1,0 +1,33 @@
+{
+  "executable": "Hell.Backend",
+  "splashscreen": {
+    "imageFile": ""
+  },
+  "name": "Hell",
+  "author": "",
+  "environment": "Development",
+  "build": {
+    "productName": "Hell",
+    "copyright": "",
+    "buildVersion": "1.0.0",
+    "appId": "com.hell.app",
+    "compression": "maximum",
+    "win": {
+      "icon": "Assets/icon.ico"
+    },
+    "mac": {
+      "icon": "Assets/icon.icns",
+      "category": "public.app-category.productivity"
+    },
+    "linux": {
+      "icon": "Assets",
+      "category": "Utility"
+    },
+    "publish": [
+      {
+        "provider": "generic",
+        "url": ""
+      }
+    ]
+  }
+}

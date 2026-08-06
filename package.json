@@ -1,0 +1,36 @@
+{
+  "name": "hell",
+  "version": "1.0.0",
+  "description": "Hell - Cross platform web application",
+  "workspaces": [
+    "electron",
+    "src/frontend"
+  ],
+  "scripts": {
+    "clean": "rm -rf node_modules src/frontend/node_modules electron/node_modules",
+    "dev": "concurrently \"npm run dev:backend\" \"npm run dev:frontend\"",
+    "dev:backend": "cd src/backend && dotnet run",
+    "dev:frontend": "cd src/frontend && npm run dev",
+    "dev:electron": "cd electron && npm start",
+    "build:frontend": "cd src/frontend && npm run build",
+    "publish:backend:win": "dotnet publish src/backend -c Release -r win-x64 --self-contained true -o electron/resources/backend",
+    "publish:backend:mac": "dotnet publish src/backend -c Release -r osx-x64 --self-contained true -o electron/resources/backend",
+    "publish:backend:linux": "dotnet publish src/backend -c Release -r linux-x64 --self-contained true -o electron/resources/backend",
+    "build:win": "npm run build:frontend && npm run publish:backend:win && cd electron && npm run build:win",
+    "build:mac": "npm run build:frontend && npm run publish:backend:mac && cd electron && npm run build:mac",
+    "build:linux": "npm run build:frontend && npm run publish:backend:linux && cd electron && npm run build:linux"
+  },
+  "devDependencies": {
+    "concurrently": "^9.0.1"
+  },
+  "npm": {
+    "allowScripts": {
+      "electron": true,
+      "electron-winstaller": true
+    }
+  },
+  "allowScripts": {
+    "electron-winstaller": true,
+    "electron": true
+  }
+}

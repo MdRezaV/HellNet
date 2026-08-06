@@ -1,0 +1,20 @@
+# Dependencies
+node_modules/
+
+# IDE
+.idea/
+
+# Electron
+electron/resources/
+electron/dist/
+
+# Backend publish output
+src/backend/bin/
+src/backend/obj/
+
+# Frontend build output copied into backend
+src/backend/wwwroot/
+
+# OS
+.DS_Store
+Thumbs.db
