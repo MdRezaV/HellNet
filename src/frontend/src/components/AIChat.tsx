@@ -26,7 +26,7 @@ import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { useAutoResizeTextarea } from '../hooks/useAutoResizeTextarea'
-import { buildPrompt, CHAT_MODES, type FileContext, getModeByLabel } from '../utils/PromptEngine'
+import { buildPrompt, fetchChatModes, type ChatModeInfo, type FileContext } from '../utils/PromptEngine'
 import { useWorkspace } from '../WorkspaceContext'
 import { apiPost } from '../utils/apiClient'
 import { clipboardWriteText, clipboardReadText } from '../utils/clipboard'
@@ -196,9 +196,11 @@ const WELCOME_LINES = [
 
 function ModeSelector({
   mode,
+  modes,
   onChange
 }: {
   mode: ChatMode
+  modes: ChatModeInfo[]
   onChange: (mode: ChatMode) => void
 }): React.JSX.Element {
   const [isOpen, setIsOpen] = useState(false)
@@ -219,7 +221,7 @@ function ModeSelector({
       </button>
       {isOpen && (
         <div className="ai-chat-mode-menu" role="listbox">
-          {CHAT_MODES.map((m) => {
+          {modes.map((m) => {
             const label = m.label
             return (
               <button
@@ -590,7 +592,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const [input, setInput] = useState('')
   const [editingId, setEditingId] = useState<string | null>(null)
   const [copiedId, setCopiedId] = useState<string | null>(null)
-  const [mode, setMode] = useState<ChatMode>(CHAT_MODES[0].label)
+  const [mode, setMode] = useState<ChatMode>('Coding')
+  const [chatModes, setChatModes] = useState<ChatModeInfo[]>([])
   const [taskId, setTaskId] = useState('')
   const [isAwaitingResponse, setIsAwaitingResponse] = useState(false)
   const [chatId, setChatId] = useState<string | undefined>(undefined)
@@ -611,6 +614,12 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const loadChatGenerationRef = useRef(0)
   const resizeTextarea = useAutoResizeTextarea()
   const { workspace } = useWorkspace()
+
+  useEffect(() => {
+    fetchChatModes()
+      .then(setChatModes)
+      .catch(() => {})
+  }, [])
 
   const virtualItemCount = messages.length + (isAwaitingResponse ? 1 : 0)
 
@@ -872,22 +881,21 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             : index
         const userMsg = updatedUserMessages[resolvedIndex]
         const userContent = userMsg.variants[userMsg.activeVariant].content
-        const modeConfig = getModeByLabel(modeLabel || mode)
         const hellMdContent = await readHellMd()
-        const promptText = buildPrompt(
-          userContent,
-          resolvedIndex,
-          modeConfig,
-          files,
-          dirStructure,
-          hellMdContent
-        )
-              try {
-        await clipboardWriteText(promptText)
-        return true
-      } catch {
-        return false
-      }
+        try {
+          const promptText = await buildPrompt(
+            userContent,
+            resolvedIndex,
+            modeLabel || mode,
+            files,
+            dirStructure,
+            hellMdContent
+          )
+          await clipboardWriteText(promptText)
+          return true
+        } catch {
+          return false
+        }
     },
     async runTask(
         description: string,
@@ -910,23 +918,22 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         messagesRef.current = newMessages
         setIsAwaitingResponse(true)
 
-        const modeConfig = getModeByLabel('Coding')
         const userCount = newMessages.filter((m) => m.role === 'user').length
         const hellMdContent = await readHellMd()
-        const promptText = buildPrompt(
-          description,
-          userCount - 1,
-          modeConfig,
-          files,
-          dirStructure,
-          hellMdContent
-        )
-              try {
-        await clipboardWriteText(promptText)
-        return true
-      } catch {
-        return false
-      }
+        try {
+          const promptText = await buildPrompt(
+            description,
+            userCount - 1,
+            'Coding',
+            files,
+            dirStructure,
+            hellMdContent
+          )
+          await clipboardWriteText(promptText)
+          return true
+        } catch {
+          return false
+        }
     },
         async pasteAsAssistant(): Promise<boolean> {
       try {
@@ -1125,7 +1132,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               rows={1}
             />
             <div className="ai-chat-input-footer">
-              <ModeSelector mode={mode} onChange={setMode} />
+              <ModeSelector mode={mode} modes={chatModes} onChange={setMode} />
             </div>
           </div>
         </div>

@@ -1,11 +1,19 @@
 export async function clipboardWriteText(text: string): Promise<void> {
   if (window.electronAPI?.clipboard) {
-    await window.electronAPI.clipboard.writeText(text)
-    return
+    try {
+      await window.electronAPI.clipboard.writeText(text)
+      return
+    } catch {
+      // fall through to next method
+    }
   }
   if (navigator.clipboard?.writeText) {
-    await navigator.clipboard.writeText(text)
-    return
+    try {
+      await navigator.clipboard.writeText(text)
+      return
+    } catch {
+      // fall through to next method
+    }
   }
   const textarea = document.createElement('textarea')
   textarea.value = text

@@ -13,6 +13,7 @@ builder.Services.AddSingleton<IgnoreRuleService>();
 builder.Services.AddSingleton<FileSystemService>();
 builder.Services.AddSingleton<FileWatcherService>();
 builder.Services.AddSingleton<SettingsService>();
+builder.Services.AddSingleton<PromptEngineService>();
 
 // Set a fixed port for the Electron app to connect to
 builder.WebHost.UseUrls("http://localhost:5158");
@@ -90,6 +91,7 @@ app.MapEndpoints();
 app.MapFileSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapClipboardEndpoints();
+app.MapPromptEndpoints();
 
 app.Run();
 

@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain, session } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -136,6 +136,14 @@ ipcMain.handle('clipboard-read-text', async () => {
 });
 
 app.whenReady().then(async () => {
+  session.defaultSession.setPermissionRequestHandler((webContents, permission, callback) => {
+    if (permission === 'clipboard-sanitized-write' || permission === 'clipboard-read') {
+      callback(true);
+    } else {
+      callback(false);
+    }
+  });
+
   const isDev = !app.isPackaged;
 
   if (isDev) {

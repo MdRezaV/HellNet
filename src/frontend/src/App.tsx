@@ -9,7 +9,7 @@ import { useResizableLayout } from './hooks/useResizableLayout'
 import { deriveTitle, joinWithWorkspace } from './utils/appUtils'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
 import { resetPreprocessCache } from './utils/markdownParser'
-import { CHAT_MODES } from './utils/PromptEngine'
+import { fetchChatModes, type ChatModeInfo } from './utils/PromptEngine'
 import { selectPromptContent } from './utils/promptFileSelection'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { useSettings } from './SettingsContext'
@@ -35,6 +35,7 @@ function App(): React.JSX.Element {
   const [chatHistoryKey, setChatHistoryKey] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
   const [whipActive, setWhipActive] = useState(false)
+  const [chatModes, setChatModes] = useState<ChatModeInfo[]>([])
 
   const copySnapshotRef = useRef<Set<string>>(new Set())
   const lastPasteAddedRef = useRef<Set<string>>(new Set())
@@ -50,6 +51,12 @@ function App(): React.JSX.Element {
   const dirStructureCopiedRef = useRef(false)
   const dirStructureInLastPasteRef = useRef(false)
   const isNewChatRef = useRef(false)
+
+  useEffect(() => {
+    fetchChatModes()
+      .then(setChatModes)
+      .catch(() => {})
+  }, [])
 
   useEffect(() => {
     activeChatIdRef.current = activeChatId
@@ -388,10 +395,10 @@ function App(): React.JSX.Element {
 
   const handleModeKey = useCallback((digit: number): void => {
     const index = digit - 1
-    if (index < 0 || index >= CHAT_MODES.length) return
-    const label = CHAT_MODES[index].label
+    if (index < 0 || index >= chatModes.length) return
+    const label = chatModes[index].label
     chatRef.current?.setMode(label)
-  }, [])
+  }, [chatModes])
 
   const isWelcomeScreen = useCallback((): boolean => {
     return (chatRef.current?.getMessages().length ?? 0) === 0
@@ -460,7 +467,8 @@ function App(): React.JSX.Element {
         // 3. Prepare context and copy
         let dirStructure: string | undefined
         if (includeDirStructure) {
-          dirStructure = await apiPost<string>('/fs/read-directory-tree', { workspace })
+          const dirTreeRes = await apiPost<{ text: string }>('/fs/read-directory-tree', { dirPath: workspace })
+          dirStructure = dirTreeRes.text
           if (transitionDirTag) {
             setDirStructureTag('INQ')
             dirStructureTagRef.current = 'INQ'
@@ -856,7 +864,8 @@ function App(): React.JSX.Element {
         const pendingFiles = results.filter(
           (f): f is { path: string; content: string } => f !== null
         )
-        const dirStructure = await apiPost<string>('/fs/read-directory-tree', { workspace })
+        const dirTreeRes = await apiPost<{ text: string }>('/fs/read-directory-tree', { dirPath: workspace })
+        const dirStructure = dirTreeRes.text
         await chatRef.current?.runTask(description, pendingFiles, dirStructure, detail.taskId)
         copySnapshotRef.current = new Set(matchedPaths)
         // Transition to INQ
