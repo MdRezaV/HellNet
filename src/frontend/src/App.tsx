@@ -101,15 +101,15 @@ function App(): React.JSX.Element {
 
   const applyChatSessionState = useCallback(
     async (
-      session: { workspace_path: string | null; file_states: string; expanded_dirs: string },
+      session: { workspacePath: string | null; fileStates: string; expandedDirs: string },
       targetWorkspace: string
     ): Promise<void> => {
       try {
-        const savedFileStates = JSON.parse(session.file_states || '[]') as Array<{
+        const savedFileStates = JSON.parse(session.fileStates || '[]') as Array<{
           absolutePath: string
           tag: string
         }>
-        const savedExpandedDirs = JSON.parse(session.expanded_dirs || '[]') as string[]
+        const savedExpandedDirs = JSON.parse(session.expandedDirs || '[]') as string[]
         const fsMap = new Map<string, FileTag>()
         const batchStates: Array<{ absolutePath: string; tag: string }> = []
         for (const { absolutePath, tag } of savedFileStates) {
@@ -572,16 +572,16 @@ function App(): React.JSX.Element {
           setActiveChatId(null)
           await new Promise<void>((resolve) => setTimeout(resolve, 0))
           const session = await apiGet<{
-            workspace_path: string | null
-            file_states: string
-            expanded_dirs: string
-            dir_structure_tag: string | null
+            workspacePath: string | null
+            fileStates: string
+            expandedDirs: string
+            dirStructureTag: string | null
             messages: string
             mode: string | null
-            task_id: string | null
+            taskId: string | null
           }>(`/db/chat-session/${id}`)
           if (session) {
-            const sessionWorkspace = session.workspace_path
+            const sessionWorkspace = session.workspacePath
             if (sessionWorkspace && sessionWorkspace !== workspace) {
               setWorkspace(sessionWorkspace)
               await apiPost('/db/touch-workspace', { path: sessionWorkspace })
@@ -590,8 +590,8 @@ function App(): React.JSX.Element {
             if (targetWorkspace) {
               await applyChatSessionState(session, targetWorkspace)
             }
-            const restoredTag = session.dir_structure_tag
-              ? (session.dir_structure_tag as FileTag)
+            const restoredTag = session.dirStructureTag
+              ? (session.dirStructureTag as FileTag)
               : null
             setDirStructureTag(restoredTag)
             dirStructureTagRef.current = restoredTag
@@ -608,7 +608,7 @@ function App(): React.JSX.Element {
               messages,
               session.mode || undefined,
               id,
-              session.task_id || undefined
+              session.taskId || undefined
             )
           }
         } catch (e) {

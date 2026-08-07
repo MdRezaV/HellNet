@@ -29,6 +29,7 @@ import { useAutoResizeTextarea } from '../hooks/useAutoResizeTextarea'
 import { buildPrompt, CHAT_MODES, type FileContext, getModeByLabel } from '../utils/PromptEngine'
 import { useWorkspace } from '../WorkspaceContext'
 import { apiPost } from '../utils/apiClient'
+import { clipboardWriteText, clipboardReadText } from '../utils/clipboard'
 
 export interface MessageVariant {
   content: string
@@ -882,7 +883,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           hellMdContent
         )
               try {
-        await navigator.clipboard.writeText(promptText)
+        await clipboardWriteText(promptText)
         return true
       } catch {
         return false
@@ -921,7 +922,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           hellMdContent
         )
               try {
-        await navigator.clipboard.writeText(promptText)
+        await clipboardWriteText(promptText)
         return true
       } catch {
         return false
@@ -929,7 +930,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     },
         async pasteAsAssistant(): Promise<boolean> {
       try {
-        const text = await navigator.clipboard.readText()
+        const text = await clipboardReadText()
         if (!text) return false
           setIsAwaitingResponse(false)
           setMessages((prev) => {
@@ -1033,7 +1034,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
   const handleCopy = useCallback(async (messageId: string, content: string): Promise<void> => {
     try {
-      await navigator.clipboard.writeText(content)
+      await clipboardWriteText(content)
       setCopiedId(messageId)
       if (copyTimeoutRef.current) {
         clearTimeout(copyTimeoutRef.current)

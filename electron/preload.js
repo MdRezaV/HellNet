@@ -1,5 +1,9 @@
 const { contextBridge, ipcRenderer } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
-  openFolder: () => ipcRenderer.invoke('open-workspace')
+  openFolder: () => ipcRenderer.invoke('open-workspace'),
+  clipboard: {
+    writeText: (text) => ipcRenderer.invoke('clipboard-write-text', text),
+    readText: () => ipcRenderer.invoke('clipboard-read-text')
+  }
 });

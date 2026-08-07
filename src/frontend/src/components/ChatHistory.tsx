@@ -14,12 +14,12 @@ import { apiGet } from '../utils/apiClient'
 
 export interface ChatSession {
   id: string
-  workspace_path: string | null
+  workspacePath: string | null
   title: string
-  created_at: number
-  updated_at: number
+  createdAt: number
+  updatedAt: number
   mode?: string
-  task_id?: string
+  taskId?: string
 }
 
 interface ChatHistoryProps {
@@ -74,7 +74,7 @@ function groupByTime(sessions: ChatSession[]): Map<string, ChatSession[]> {
 
   const groups = new Map<string, ChatSession[]>()
   for (const s of sessions) {
-    const d = new Date(s.created_at)
+    const d = new Date(s.createdAt)
     let key: string
     if (d >= todayStart) key = 'Today'
     else if (d >= yesterdayStart) key = 'Yesterday'
@@ -85,7 +85,7 @@ function groupByTime(sessions: ChatSession[]): Map<string, ChatSession[]> {
     groups.get(key)!.push(s)
   }
   for (const [, items] of groups) {
-    items.sort((a, b) => b.created_at - a.created_at)
+    items.sort((a, b) => b.createdAt - a.createdAt)
   }
   return groups
 }
@@ -123,9 +123,9 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
               {session.mode}
             </span>
           )}
-          {session.task_id && (
+          {session.taskId && (
             <span className="chat-history-item-mode chat-history-item-mode--task">
-              TASK {session.task_id}
+              TASK {session.taskId}
             </span>
           )}
           <span className="chat-history-item-date">{formattedTime}</span>
@@ -244,7 +244,7 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     ).getTime()
     const map = new Map<string, string>()
     for (const s of filtered) {
-      map.set(s.id, formatItemTime(s.created_at, todayStart, yesterdayStart))
+      map.set(s.id, formatItemTime(s.createdAt, todayStart, yesterdayStart))
     }
     return map
   }, [filtered])

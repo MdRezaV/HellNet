@@ -1,4 +1,4 @@
-const { app, BrowserWindow, dialog, ipcMain } = require('electron');
+const { app, BrowserWindow, clipboard, dialog, ipcMain } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
 const http = require('http');
@@ -125,6 +125,14 @@ ipcMain.handle('open-workspace', async () => {
   const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
   if (result.canceled || result.filePaths.length === 0) return null;
   return result.filePaths[0];
+});
+
+ipcMain.handle('clipboard-write-text', async (_, text) => {
+  clipboard.writeText(text);
+});
+
+ipcMain.handle('clipboard-read-text', async () => {
+  return clipboard.readText();
 });
 
 app.whenReady().then(async () => {
