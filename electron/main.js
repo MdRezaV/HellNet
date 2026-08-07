@@ -1,16 +1,32 @@
-const { app, BrowserWindow } = require('electron');
+const { app, BrowserWindow, dialog, ipcMain } = require('electron');
 const path = require('path');
 const { spawn } = require('child_process');
+const http = require('http');
+const net = require('net');
 
 let backendProcess;
+let viteProcess;
 let mainWindow;
+let backendPort;
+let vitePort;
 
-function startBackend() {
+function getFreePort() {
+  return new Promise((resolve, reject) => {
+    const srv = net.createServer();
+    srv.listen(0, '127.0.0.1', () => {
+      const port = srv.address().port;
+      srv.close(() => resolve(port));
+    });
+    srv.on('error', reject);
+  });
+}
+
+function startBackend(port) {
   const isDev = !app.isPackaged;
   
   if (isDev) {
     const backendDir = path.join(__dirname, '../src/backend');
-    backendProcess = spawn('dotnet', ['run', '--project', backendDir], {
+    backendProcess = spawn('dotnet', ['run', '--project', backendDir, '--urls', `http://localhost:${port}`], {
       cwd: backendDir,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -23,7 +39,7 @@ function startBackend() {
       backendExec = path.join(backendDir, 'Hell.Backend');
     }
 
-    backendProcess = spawn(backendExec, {
+    backendProcess = spawn(backendExec, ['--urls', `http://localhost:${port}`], {
       cwd: backendDir,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -34,36 +50,104 @@ function startBackend() {
   backendProcess.on('close', (code) => console.log(`Backend exited with code ${code}`));
 }
 
+function startViteDevServer(port) {
+  const frontendDir = path.join(__dirname, '../src/frontend');
+  viteProcess = spawn('npx', ['vite', '--port', String(port), '--strictPort'], {
+    cwd: frontendDir,
+    stdio: ['ignore', 'pipe', 'pipe'],
+    shell: true
+  });
+
+  viteProcess.stdout.on('data', (data) => console.log(`[Vite]: ${data}`));
+  viteProcess.stderr.on('data', (data) => console.error(`[Vite Error]: ${data}`));
+  viteProcess.on('close', (code) => console.log(`Vite exited with code ${code}`));
+}
+
+function waitForServer(url, timeout = 30000) {
+  return new Promise((resolve, reject) => {
+    const start = Date.now();
+    const check = () => {
+      const req = http.get(url, () => {
+        resolve();
+      });
+      req.on('error', () => {
+        if (Date.now() - start > timeout) {
+          reject(new Error(`Timed out waiting for ${url}`));
+        } else {
+          setTimeout(check, 100);
+        }
+      });
+    };
+    check();
+  });
+}
+
 function createWindow() {
   mainWindow = new BrowserWindow({
     width: 1152,
     height: 864,
+    show: false,
     webPreferences: {
-      nodeIntegration: false,
-      contextIsolation: true
+      preload: path.join(__dirname, 'preload.js'),
+      contextIsolation: true,
+      nodeIntegration: false
     }
   });
 
-  // Wait a bit for the backend to start
-  setTimeout(() => {
-    mainWindow.loadURL('http://localhost:5158');
-  }, 3000);
+  mainWindow.once('ready-to-show', () => mainWindow.show());
+
+  const isDev = !app.isPackaged;
+
+  if (isDev) {
+    // In dev, load the Vite dev server for hot reload
+    waitForServer(`http://localhost:${vitePort}`)
+      .then(() => {
+        mainWindow.loadURL(`http://localhost:${vitePort}`);
+      })
+      .catch((err) => {
+        console.error(err.message);
+        mainWindow.loadURL('data:text/html,<h1>Vite dev server failed to start</h1>');
+      });
+  } else {
+    // In production, wait for backend then load it
+    waitForServer(`http://localhost:${backendPort}`)
+      .then(() => {
+        mainWindow.loadURL(`http://localhost:${backendPort}`);
+      })
+      .catch((err) => {
+        console.error(err.message);
+        mainWindow.loadURL('data:text/html,<h1>Backend failed to start</h1>');
+      });
+  }
 }
 
-app.whenReady().then(() => {
-  startBackend();
+ipcMain.handle('open-workspace', async () => {
+  const result = await dialog.showOpenDialog({ properties: ['openDirectory'] });
+  if (result.canceled || result.filePaths.length === 0) return null;
+  return result.filePaths[0];
+});
+
+app.whenReady().then(async () => {
+  const isDev = !app.isPackaged;
+
+  if (isDev) {
+    [backendPort, vitePort] = await Promise.all([getFreePort(), getFreePort()]);
+    startViteDevServer(vitePort);
+  } else {
+    backendPort = await getFreePort();
+  }
+
+  startBackend(backendPort);
   createWindow();
 });
 
 app.on('window-all-closed', () => {
-  if (backendProcess) {
-    backendProcess.kill();
-  }
+  if (viteProcess) viteProcess.kill();
+  if (backendProcess) backendProcess.kill();
   if (process.platform !== 'darwin') app.quit();
 });
 
 app.on('quit', () => {
-  if (backendProcess) {
-    backendProcess.kill();
-  }
+  if (viteProcess) viteProcess.kill();
+  if (backendProcess) backendProcess.kill();
 });

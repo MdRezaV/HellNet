@@ -12,7 +12,8 @@
     "appId": "com.hell.app",
     "productName": "Hell",
     "files": [
-      "main.js"
+      "main.js",
+      "preload.js"
     ],
     "extraResources": [
       {

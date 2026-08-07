@@ -1,0 +1,599 @@
+.md-content {
+  @apply text-[13px] leading-relaxed text-text break-words min-w-0 overflow-hidden;
+}
+
+.md-content > *:first-child {
+  @apply mt-0;
+}
+
+.md-content > *:last-child {
+  @apply mb-0;
+}
+
+.md-content p {
+  @apply mb-2.5;
+}
+
+.md-content h1,
+.md-content h2,
+.md-content h3,
+.md-content h4,
+.md-content h5,
+.md-content h6 {
+  @apply mt-4 mb-2 font-semibold leading-snug text-text;
+}
+
+.md-content h1 {
+  @apply text-2xl;
+}
+
+.md-content h2 {
+  @apply text-xl;
+}
+
+.md-content h3 {
+  @apply text-[1.1rem];
+}
+
+.md-content h4 {
+  @apply text-sm;
+}
+
+.md-content ul,
+.md-content ol {
+  @apply mb-2.5 pl-[22px];
+}
+
+.md-content ul {
+  @apply list-disc;
+}
+
+.md-content ol {
+  @apply list-decimal;
+}
+
+.md-content li {
+  @apply mb-0.5;
+}
+
+.md-content li > ul,
+.md-content li > ol {
+  @apply mt-0.5 mb-0;
+}
+
+.md-content blockquote {
+  @apply my-2.5 px-3.5 py-1.5 border-l-[3px] border-ctp-lavender bg-surface-0 text-text-secondary rounded-r-sm;
+}
+
+.md-content blockquote p:last-child {
+  @apply mb-0;
+}
+
+.md-content code {
+  @apply font-mono text-[1em] px-1.5 py-0.5 bg-surface-1 rounded-xs text-ctp-peach;
+}
+
+.md-content pre {
+  @apply my-2.5 px-3.5 py-3 bg-background-mute border border-border-subtle rounded-md overflow-x-auto text-[1em] leading-[1.55];
+}
+
+.md-content pre code {
+  @apply p-0 bg-transparent rounded-none text-text;
+}
+
+.md-code-block-wrapper {
+  @apply relative my-2.5 min-w-0 overflow-hidden bg-background-mute border border-border-subtle rounded-md transition-colors duration-normal hover:border-ctp-overlay0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
+  contain: layout style paint;
+}
+
+.md-code-block-top {
+  @apply absolute top-0 right-0 z-10 flex items-center gap-1.5 p-1.5;
+}
+
+.md-code-lang {
+  @apply text-[10px] font-bold uppercase tracking-wider text-text-faint;
+}
+
+.md-code-copy {
+  @apply inline-flex items-center justify-center p-1 rounded-sm cursor-pointer transition-colors duration-fast;
+  background-color: color-mix(in srgb, var(--ctp-blue) 10%, transparent);
+  color: var(--ctp-blue);
+  border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
+}
+
+.md-code-copy:hover {
+  background-color: color-mix(in srgb, var(--ctp-blue) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-blue) 50%, transparent);
+}
+
+.md-code-copy.copied {
+  background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
+  color: var(--ctp-green);
+  border-color: color-mix(in srgb, var(--ctp-green) 40%, transparent);
+}
+
+.md-code-block-wrapper pre {
+  @apply m-0 min-w-0;
+}
+
+.md-command-block {
+  @apply my-2.5 bg-background-mute border border-border-subtle rounded-md overflow-hidden min-w-0 transition-colors duration-normal hover:border-ctp-overlay0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 100px;
+}
+
+.md-command-header {
+  @apply flex items-center justify-between px-2.5 py-1.5 bg-surface-0 border-b border-border-subtle;
+}
+
+.md-content table {
+  @apply my-2.5 w-full border-collapse text-[12.5px];
+}
+
+.md-content th,
+.md-content td {
+  @apply px-3 py-1.5 border border-border-subtle text-left;
+}
+
+.md-content th {
+  @apply bg-surface-0 font-semibold text-text-secondary;
+}
+
+.md-content tr:hover td {
+  @apply bg-surface-0;
+}
+
+.md-content a {
+  @apply text-accent underline underline-offset-2 hover:text-accent-hover;
+}
+
+.md-content hr {
+  @apply my-3.5 border-none h-px bg-border;
+}
+
+.md-content img {
+  @apply max-w-full rounded-md;
+}
+
+.md-content input[type='checkbox'] {
+  @apply mr-1.5;
+}
+
+.chat-bubble-user .md-content code {
+  background-color: color-mix(in srgb, var(--ctp-crust) 20%, transparent);
+}
+
+.md-command-label,
+.md-file-replace-label,
+.md-file-status-label {
+  @apply inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-sm leading-snug;
+}
+
+.md-file-status-label {
+  @apply flex-shrink-0 whitespace-nowrap;
+}
+
+.md-command-label,
+.md-file-replace-label.new,
+.md-file-status-label.created {
+  background-color: color-mix(in srgb, var(--ctp-green) 12%, transparent);
+  color: var(--ctp-green);
+  border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
+}
+
+.md-file-replace-label.old,
+.md-file-status-label.deleted {
+  background-color: color-mix(in srgb, var(--ctp-red) 12%, transparent);
+  color: var(--ctp-red);
+  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-file-status-label.error {
+  background-color: color-mix(in srgb, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
+}
+
+.md-file-status-label.moved {
+  background-color: color-mix(in srgb, var(--ctp-blue) 12%, transparent);
+  color: var(--ctp-blue);
+  border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
+}
+
+.md-file-status-label.task {
+  background-color: color-mix(in srgb, var(--ctp-mauve) 12%, transparent);
+  color: var(--ctp-mauve);
+  border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
+}
+
+.md-command-run,
+.md-file-apply,
+.md-apply-all {
+  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
+  background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
+  color: var(--ctp-green);
+  border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
+}
+
+.md-command-run:hover,
+.md-file-apply:hover,
+.md-apply-all:hover {
+  background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
+}
+
+.md-file-apply.applied,
+.md-apply-all.applied,
+.md-file-include-add.added {
+  background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
+  @apply cursor-default;
+}
+
+.md-file-apply:disabled {
+  @apply opacity-60 cursor-default;
+}
+
+.md-file-apply.error {
+  background-color: color-mix(in srgb, var(--ctp-red) 15%, transparent);
+  color: var(--ctp-red);
+  border-color: color-mix(in srgb, var(--ctp-red) 40%, transparent);
+  @apply cursor-default;
+}
+
+.md-apply-all.warning {
+  background-color: color-mix(in srgb, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  border-color: color-mix(in srgb, var(--ctp-peach) 30%, transparent);
+}
+
+.md-apply-all.warning:hover {
+  background-color: color-mix(in srgb, var(--ctp-peach) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-peach) 50%, transparent);
+}
+
+.md-apply-all:disabled {
+  @apply opacity-60 cursor-default;
+}
+
+.md-file-apply.unapply {
+  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+  color: var(--ctp-red);
+  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-file-apply.unapply:hover {
+  background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
+}
+
+.md-file-apply.unapply.disabled,
+.md-file-apply.unapply:disabled {
+  @apply opacity-50 cursor-default;
+  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-file-copy,
+.md-commit-copy {
+  @apply inline-flex items-center justify-center gap-1 p-1 text-[11px] font-semibold rounded-sm cursor-pointer flex-shrink-0 leading-snug transition-colors duration-fast;
+  background-color: color-mix(in srgb, var(--ctp-blue) 10%, transparent);
+  color: var(--ctp-blue);
+  border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
+}
+
+.md-file-copy:hover,
+.md-commit-copy:hover {
+  background-color: color-mix(in srgb, var(--ctp-blue) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-blue) 50%, transparent);
+}
+
+.md-file-copy.copied,
+.md-commit-copy.copied {
+  background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
+  color: var(--ctp-green);
+  border-color: color-mix(in srgb, var(--ctp-green) 40%, transparent);
+}
+
+.md-file-block {
+  @apply bg-background-mute border border-border-subtle rounded-md overflow-hidden min-w-0 mb-2 transition-colors duration-normal hover:border-ctp-overlay0;
+  content-visibility: auto;
+  contain-intrinsic-size: auto 300px;
+  contain: layout style paint;
+}
+
+.md-file-header {
+  @apply flex items-center justify-between p-1.5 bg-background-mute border-b border-border-subtle gap-2;
+}
+
+.md-file-header-left {
+  @apply flex items-center gap-2 min-w-0;
+}
+
+.md-file-header-actions {
+  @apply flex items-center gap-1.5 flex-shrink-0;
+}
+
+.md-file-path {
+  @apply inline-flex items-center gap-1.5 min-w-0 text-[12px] font-semibold text-ctp-blue overflow-hidden text-ellipsis whitespace-nowrap tracking-wide;
+}
+
+.md-file-path-icon {
+  @apply flex-shrink-0 text-ctp-blue opacity-70;
+}
+
+.md-file-path-text {
+  @apply overflow-hidden text-ellipsis whitespace-nowrap;
+}
+
+.md-file-path-segment {
+  @apply text-text-muted;
+}
+
+.md-file-path-segment:last-child {
+  @apply text-text font-bold;
+}
+
+.md-file-code {
+  @apply flex flex-row overflow-hidden text-[1em] leading-[1.55] max-h-[404px] min-w-0 bg-background-mute;
+}
+
+.md-file-gutter {
+  @apply flex-shrink-0 py-2 mr-2 text-right select-none bg-background-mute border-r border-border-subtle overflow-y-auto scrollbar-hide;
+}
+
+.md-file-gutter .md-file-line-number {
+  @apply block px-3 text-text-muted text-[1em] font-medium leading-[1.55] whitespace-nowrap font-mono;
+}
+
+.md-file-code-scroll {
+  @apply flex-1 min-w-0 min-h-0 overflow-x-auto overflow-y-auto py-2;
+}
+
+.md-file-code-scroll pre {
+  @apply min-w-0;
+}
+
+.md-file-code-lines {
+  @apply min-w-max;
+}
+
+.md-file-line-content {
+  @apply px-4 py-0 pr-3 whitespace-pre leading-[1.55];
+}
+
+.md-file-line-content:hover {
+  background-color: color-mix(in srgb, var(--ctp-blue) 5%, transparent);
+}
+
+.md-file-line-content.md-file-line-removed,
+.md-file-line-number.removed {
+  background-color: color-mix(in srgb, var(--ctp-red) 15%, transparent);
+}
+
+.md-file-line-content.md-file-line-added,
+.md-file-line-number.added {
+  background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
+}
+
+.md-file-line-number.removed {
+  color: var(--ctp-red);
+}
+
+.md-file-line-number.added {
+  color: var(--ctp-green);
+}
+
+.md-file-syntax span.md-file-line-removed {
+  background-color: color-mix(in srgb, var(--ctp-red) 15%, transparent);
+}
+
+.md-file-syntax span.md-file-line-added {
+  background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
+}
+
+.md-file-line-content code {
+  @apply block p-0 bg-transparent rounded-none text-inherit font-[inherit] leading-[inherit];
+}
+
+.md-commit-block {
+  @apply flex items-center justify-between p-1.5 bg-surface-0 border border-border-subtle rounded-md gap-2 leading-snug min-w-0 my-2.5 transition-colors duration-normal hover:border-ctp-overlay0;
+}
+
+.md-commit-text {
+  @apply flex-1 min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis text-text;
+}
+
+.md-commit-icon {
+  @apply flex-shrink-0 text-ctp-mauve;
+}
+
+.md-file-replace-block {
+  @apply w-full min-w-0;
+}
+
+.md-file-diff {
+  @apply flex flex-row bg-background-mute w-full min-w-0;
+}
+
+.md-file-diff-side {
+  @apply flex-1 min-w-0 flex flex-col bg-background-mute;
+}
+
+.md-file-diff-divider {
+  @apply w-px flex-shrink-0 bg-border-subtle self-stretch;
+}
+
+.md-file-diff-header {
+  @apply flex items-center justify-between p-1.5 gap-2 border-b border-dashed border-border-subtle;
+}
+
+.md-file-move-arrow {
+  @apply mx-2 opacity-60 flex-shrink-0;
+}
+
+.md-file-error {
+  @apply px-4 py-3 text-[12px] text-ctp-peach;
+  background-color: color-mix(in srgb, var(--ctp-peach) 5%, transparent);
+}
+
+.md-file-binary-notice {
+  @apply px-4 py-3 text-[12px] text-text-muted italic bg-background-mute;
+}
+
+.md-file-diff-code {
+  @apply bg-transparent flex-1 min-h-0 max-h-none;
+}
+
+.md-file-diff-code .md-file-gutter,
+.md-file-diff-code .md-file-code-scroll {
+  @apply h-full;
+}
+
+.md-file-diff-code .md-file-gutter {
+  @apply bg-transparent;
+}
+
+.md-file-diff-side.old,
+.md-file-diff-side.old .md-file-diff-code {
+  background-color: color-mix(in srgb, var(--ctp-red) 5%, transparent);
+}
+
+.md-file-diff-side.old .md-file-diff-code .md-file-gutter {
+  background-color: color-mix(in srgb, var(--ctp-red) 5%, transparent);
+  border-right-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+}
+
+.md-file-diff-side.new,
+.md-file-diff-side.new .md-file-diff-code {
+  background-color: color-mix(in srgb, var(--ctp-green) 5%, transparent);
+}
+
+.md-file-diff-side.new .md-file-diff-code .md-file-gutter {
+  background-color: color-mix(in srgb, var(--ctp-green) 5%, transparent);
+  border-right-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+}
+
+.md-file-syntax {
+  @apply !m-0 !p-0 !bg-transparent !text-[1em] !leading-[1.55] min-w-max !border-none !overflow-visible;
+}
+
+.md-file-syntax code {
+  @apply !font-[inherit] !text-inherit !leading-[inherit] !bg-transparent !p-0 whitespace-pre;
+}
+
+.md-command-syntax {
+  @apply !m-0 !px-3.5 !py-2.5 !bg-transparent !border-none !rounded-none text-[1em] leading-[1.55];
+}
+
+.md-syntax-block {
+  @apply !m-0 !text-[1em] !leading-[1.55] !bg-transparent;
+  border-radius: 0 0 6px 6px !important;
+}
+
+.md-plain-pre {
+  @apply py-3 px-3.5 overflow-auto whitespace-pre font-mono text-[1em] leading-[1.55];
+  background: var(--color-background-mute);
+  color: var(--ctp-subtext0);
+}
+
+.md-plain-pre code {
+  @apply bg-transparent text-inherit p-0 font-[inherit];
+  font-size: inherit;
+}
+
+.md-command-syntax code,
+.md-syntax-block code {
+  @apply !font-[inherit] !text-inherit !leading-[inherit] !bg-transparent;
+}
+
+.md-apply-all-bar {
+  @apply flex justify-end mt-3 pt-2 border-t border-border-subtle gap-2;
+}
+
+.md-apply-all-bar + .md-apply-all-bar {
+  @apply mt-0 pt-0 border-t-0;
+}
+
+.md-unapply-all {
+  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
+  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+  color: var(--ctp-red);
+  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-unapply-all:hover {
+  background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
+}
+
+.md-unapply-all:disabled {
+  @apply opacity-50 cursor-default;
+  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-file-include {
+  @apply inline-flex items-center gap-1 align-middle whitespace-nowrap;
+}
+
+.md-file-include code {
+  @apply !py-0;
+}
+
+.md-file-include-add {
+  @apply inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-semibold leading-snug rounded-sm cursor-pointer transition-colors duration-fast;
+  background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
+  color: var(--ctp-green);
+  border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
+}
+
+.md-file-include-add:hover {
+  background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
+}
+
+.md-file-include-add.not-found {
+  background-color: color-mix(in srgb, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  border-color: color-mix(in srgb, var(--ctp-peach) 30%, transparent);
+  @apply cursor-default;
+}
+
+.md-file-include-add:disabled {
+  @apply cursor-default;
+}
+
+.md-task-block {
+  @apply border-border bg-background-soft;
+}
+
+.md-task-file-count {
+  @apply text-[11px] text-text-muted ml-2 font-mono;
+}
+
+.md-task-files-list {
+  @apply px-2 py-2 border-t border-border bg-background-soft flex flex-wrap gap-1;
+}
+
+.md-task-file-chip {
+  @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono text-text-secondary bg-background border border-border;
+}
+
+.md-task-no-files {
+  @apply text-[11px] text-text-muted font-mono;
+}
+
+.md-task-description {
+  @apply p-3 text-[13px] leading-relaxed text-text border-t border-border bg-background;
+}
+
+.md-task-paragraph {
+  @apply mt-2;
+}
+
+.md-task-paragraph:first-child {
+  @apply mt-0;
+}

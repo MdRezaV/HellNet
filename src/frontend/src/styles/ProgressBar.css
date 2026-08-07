@@ -1,0 +1,21 @@
+.progress-bar {
+  @apply fixed top-0 left-0 w-full h-0.5 z-[9999] pointer-events-none overflow-hidden opacity-0 transition-opacity duration-[120ms] ease-out;
+}
+
+.progress-bar--active {
+  @apply opacity-100;
+}
+
+.progress-bar__track {
+  @apply absolute inset-y-0 left-0 w-2/5 bg-accent -translate-x-full will-change-transform;
+  animation: progress-slide 1.2s infinite cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+@keyframes progress-slide {
+  0% {
+    transform: translateX(-100%);
+  }
+  100% {
+    transform: translateX(350%);
+  }
+}

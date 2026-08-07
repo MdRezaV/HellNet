@@ -1,0 +1,191 @@
+.settings-backdrop {
+  @apply fixed inset-0 z-50 flex items-center justify-center;
+  background: color-mix(in srgb, var(--ctp-crust) 50%, transparent);
+  backdrop-filter: blur(4px);
+}
+
+.settings-panel {
+  @apply bg-background-soft border border-border rounded-lg shadow-lg w-[640px] h-[480px] overflow-hidden flex flex-col;
+  animation: settingsSlideIn 0.15s ease;
+}
+
+@keyframes settingsSlideIn {
+  from {
+    opacity: 0;
+    transform: translateY(-8px) scale(0.98);
+  }
+  to {
+    opacity: 1;
+    transform: translateY(0) scale(1);
+  }
+}
+
+.settings-header {
+  @apply flex items-center justify-between px-5 py-3.5 border-b border-border flex-shrink-0;
+}
+
+.settings-header h2 {
+  @apply text-[15px] font-semibold text-text m-0;
+}
+
+.settings-close {
+  @apply p-1.5 rounded-md bg-transparent border-none cursor-pointer text-text-secondary hover:bg-surface-0 hover:text-text;
+}
+
+.settings-layout {
+  @apply flex flex-1 overflow-hidden;
+}
+
+.settings-nav {
+  @apply w-[160px] flex-shrink-0 border-r border-border py-3 px-2 flex flex-col gap-0.5;
+}
+
+.settings-nav-item {
+  @apply w-full text-left px-3 py-2 text-[13px] font-medium bg-transparent border-none rounded-md cursor-pointer text-text-secondary transition-colors duration-fast hover:bg-surface-0 hover:text-text;
+}
+
+.settings-nav-item.active {
+  @apply bg-surface-1 text-text;
+}
+
+.settings-content {
+  @apply flex-1 overflow-y-auto px-5 py-4;
+}
+
+.settings-section {
+  @apply mb-5;
+}
+
+.settings-section:last-child {
+  @apply mb-0;
+}
+
+.settings-section h3 {
+  @apply text-[12px] font-semibold text-text-muted uppercase tracking-wider mb-3 m-0;
+}
+
+.settings-presets {
+  @apply grid grid-cols-3 gap-2;
+}
+
+.settings-preset-btn {
+  --preset-accent: var(--color-border);
+  --preset-bg: var(--color-background);
+  @apply flex items-center gap-2 px-2.5 py-2 bg-surface-0 border border-border rounded-md cursor-pointer transition-all duration-fast hover:border-ctp-overlay0 hover:bg-surface-1;
+}
+
+.settings-preset-btn:hover {
+  border-color: var(--preset-accent, var(--color-border));
+}
+
+.settings-preset-swatch {
+  @apply w-3 h-3 rounded-full flex-shrink-0;
+}
+
+.settings-preset-label {
+  @apply text-[11px] text-text-secondary font-medium;
+}
+
+.settings-color-row {
+  @apply flex items-center justify-between py-2;
+}
+
+.settings-color-row label {
+  @apply text-[13px] text-text-secondary;
+}
+
+.settings-color-input {
+  @apply flex items-center gap-2;
+}
+
+.settings-color-input input[type='color'] {
+  @apply w-7 h-7 p-0 border border-border rounded cursor-pointer;
+  -webkit-appearance: none;
+  background: none;
+}
+
+.settings-color-input input[type='color']::-webkit-color-swatch-wrapper {
+  padding: 2px;
+}
+
+.settings-color-input input[type='color']::-webkit-color-swatch {
+  border: none;
+  border-radius: 3px;
+}
+
+.settings-hex-input {
+  @apply w-[72px] px-1.5 py-0.5 text-[11px] font-mono text-text-secondary bg-surface-0 border border-border rounded cursor-text;
+}
+
+.settings-hex-input:focus {
+  @apply outline-none border-accent;
+}
+
+.settings-scale {
+  @apply flex items-center gap-3 mb-3;
+}
+
+.settings-scale input[type='range'] {
+  @apply flex-1;
+}
+
+.settings-scale-value {
+  @apply text-[13px] font-mono text-text-secondary w-[40px] text-right;
+}
+
+.settings-scale-presets {
+  @apply flex gap-1.5;
+}
+
+.settings-scale-btn {
+  @apply px-2.5 py-1 text-[11px] font-medium bg-surface-0 border border-border rounded cursor-pointer transition-colors duration-fast hover:bg-surface-1 hover:border-ctp-overlay0 text-text-secondary;
+}
+
+.settings-scale-btn.active {
+  @apply bg-accent text-accent-text border-accent;
+}
+
+.settings-toggle-row {
+  @apply flex items-center justify-between py-2.5;
+}
+
+.settings-toggle-info {
+  @apply flex flex-col gap-0.5;
+}
+
+.settings-toggle-info label {
+  @apply text-[13px] text-text-secondary font-medium;
+}
+
+.settings-toggle-desc {
+  @apply text-[11px] text-text-muted;
+}
+
+.settings-toggle {
+  @apply relative w-[36px] h-[20px] rounded-full border border-border bg-surface-1 cursor-pointer transition-colors duration-fast flex-shrink-0;
+  padding: 0;
+}
+
+.settings-toggle.active {
+  @apply bg-accent border-accent;
+}
+
+.settings-toggle-knob {
+  @apply absolute top-[2px] left-[2px] w-[14px] h-[14px] rounded-full bg-text-muted transition-transform duration-fast;
+}
+
+.settings-toggle.active .settings-toggle-knob {
+  @apply translate-x-[16px] bg-accent-text;
+}
+
+.settings-footer {
+  @apply flex items-center justify-between px-5 py-3.5 border-t border-border flex-shrink-0;
+}
+
+.settings-reset-btn {
+  @apply flex items-center gap-2 px-3 py-1.5 text-[12px] bg-transparent border border-border rounded-md cursor-pointer text-text-secondary hover:bg-surface-0 hover:text-text hover:border-ctp-overlay0;
+}
+
+.settings-ok-btn {
+  @apply px-5 py-1.5 text-[13px] font-medium bg-accent text-accent-text border border-accent rounded-md cursor-pointer transition-colors duration-fast hover:bg-accent-hover hover:border-accent-hover;
+}
