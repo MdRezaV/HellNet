@@ -14,13 +14,16 @@ public class IgnoreRule
 
 public class IgnoreRuleService
 {
-    public List<IgnoreRule> LoadIgnoreRules(string dir, List<IgnoreRule> parentRules, bool isRoot)
+    public List<IgnoreRule> LoadIgnoreRules(string dir, List<IgnoreRule> parentRules, bool isRoot, string rootDir)
     {
         var rules = new List<IgnoreRule>(parentRules);
 
+        var relDir = Path.GetRelativePath(rootDir, dir).Replace('\\', '/');
+        if (relDir == ".") relDir = "";
+
         if (isRoot)
         {
-            rules.Add(CreateRule(dir, ".git", false));
+            rules.Add(CreateRule(relDir, ".git", false));
         }
 
         foreach (var ignoreFile in new[] { ".gitignore", ".hellignore" })
@@ -35,7 +38,7 @@ public class IgnoreRuleService
                 {
                     var trimmed = line.TrimEnd();
                     if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
-                    rules.Add(CreateRule(dir, trimmed, false));
+                    rules.Add(CreateRule(relDir, trimmed, false));
                 }
             }
             catch

@@ -34,7 +34,7 @@ public class FileWatcherService : IDisposable
         StopWatching();
 
         _workspacePath = Path.GetFullPath(workspacePath);
-        _rules = _ignoreRuleService.LoadIgnoreRules(_workspacePath, new List<IgnoreRule>(), true);
+        _rules = _ignoreRuleService.LoadIgnoreRules(_workspacePath, new List<IgnoreRule>(), true, _workspacePath);
 
         _watcher = new FileSystemWatcher(_workspacePath)
         {
@@ -85,7 +85,8 @@ public class FileWatcherService : IDisposable
 
     private bool IsIgnored(string fullPath)
     {
-        return _ignoreRuleService.IsIgnored(fullPath, Directory.Exists(fullPath), _rules);
+        var rel = Path.GetRelativePath(_workspacePath, fullPath).Replace('\\', '/');
+        return _ignoreRuleService.IsIgnored(rel, Directory.Exists(fullPath), _rules);
     }
 
     private void ScheduleNotify()

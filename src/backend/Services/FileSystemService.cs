@@ -162,7 +162,7 @@ public class FileSystemService
         List<IgnoreRule> currentRules;
         if (isRoot || hasIgnoreFile)
         {
-            currentRules = _ignoreRuleService.LoadIgnoreRules(path, parentRules, isRoot);
+            currentRules = _ignoreRuleService.LoadIgnoreRules(path, parentRules, isRoot, rootDir);
         }
         else
         {
