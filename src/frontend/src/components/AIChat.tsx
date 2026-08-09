@@ -26,9 +26,8 @@ import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { useAutoResizeTextarea } from '../hooks/useAutoResizeTextarea'
-import { buildPrompt, fetchChatModes, type ChatModeInfo, type FileContext } from '../utils/PromptEngine'
+import { buildPrompt, fetchChatModes, type ChatModeInfo } from '../utils/PromptEngine'
 import { useWorkspace } from '../WorkspaceContext'
-import { apiPost } from '../utils/apiClient'
 import { clipboardWriteText, clipboardReadText } from '../utils/clipboard'
 
 export interface MessageVariant {
@@ -557,12 +556,7 @@ const MessageBubble = memo(function MessageBubble({
 })
 
 export interface AIChatHandle {
-  copyByIndex(
-    index?: number,
-    files?: FileContext[],
-    dirStructure?: string,
-    modeLabel?: string
-  ): Promise<boolean>
+  copyByIndex(index?: number, modeLabel?: string): Promise<boolean>
   pasteAsAssistant(): Promise<boolean>
   getResolvedUserIndex(): number
   getMessages(): ChatMessage[]
@@ -570,12 +564,7 @@ export interface AIChatHandle {
   getTaskId(): string
   setMode(mode: string): void
   loadChat(messages: ChatMessage[], mode?: string, chatId?: string, taskId?: string): void
-  runTask(
-    description: string,
-    files: FileContext[],
-    dirStructure?: string,
-    taskId?: string
-  ): Promise<boolean>
+  runTask(description: string, taskId?: string): Promise<boolean>
 }
 
 interface AIChatProps {
@@ -614,6 +603,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const loadChatGenerationRef = useRef(0)
   const resizeTextarea = useAutoResizeTextarea()
   const { workspace } = useWorkspace()
+  const workspaceRef = useRef(workspace)
 
   useEffect(() => {
     fetchChatModes()
@@ -694,20 +684,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     taskIdRef.current = taskId
   }, [taskId])
 
-  const readHellMd = useCallback(async (): Promise<string | null> => {
-    if (!workspace) return null
-    try {
-      const result = await apiPost<{ exists: boolean; error: boolean; content: string | null }>(
-        '/fs/read-file',
-        { workspace, relativePath: 'HELL.md' }
-      )
-      if (result && !result.error && result.exists) {
-        return result.content
-      }
-      return null
-    } catch {
-      return null
-    }
+  useEffect(() => {
+    workspaceRef.current = workspace
   }, [workspace])
 
   useEffect(() => {
@@ -847,12 +825,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           requestAnimationFrame(checkAndScroll)
         })
       },
-      async copyByIndex(
-        index?: number,
-        files: FileContext[] = [],
-        dirStructure?: string,
-        modeLabel?: string
-      ): Promise<boolean> {
+      async copyByIndex(index?: number, modeLabel?: string): Promise<boolean> {
         let currentMessages = messagesRef.current
         const trimmedInput = inputValueRef.current.trim()
 
@@ -881,28 +854,17 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             : index
         const userMsg = updatedUserMessages[resolvedIndex]
         const userContent = userMsg.variants[userMsg.activeVariant].content
-        const hellMdContent = await readHellMd()
+        const ws = workspaceRef.current
+        if (!ws) return false
         try {
-          const promptText = await buildPrompt(
-            userContent,
-            resolvedIndex,
-            modeLabel || mode,
-            files,
-            dirStructure,
-            hellMdContent
-          )
+          const promptText = await buildPrompt(ws, userContent, resolvedIndex, modeLabel || mode)
           await clipboardWriteText(promptText)
           return true
         } catch {
           return false
         }
-    },
-    async runTask(
-        description: string,
-        files: FileContext[],
-        dirStructure?: string,
-        newTaskId?: string
-      ): Promise<boolean> {
+      },
+      async runTask(description: string, newTaskId?: string): Promise<boolean> {
         setMode('Coding')
         modeRef.current = 'Coding'
         setTaskId(newTaskId || '')
@@ -919,22 +881,16 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setIsAwaitingResponse(true)
 
         const userCount = newMessages.filter((m) => m.role === 'user').length
-        const hellMdContent = await readHellMd()
+        const ws = workspaceRef.current
+        if (!ws) return false
         try {
-          const promptText = await buildPrompt(
-            description,
-            userCount - 1,
-            'Coding',
-            files,
-            dirStructure,
-            hellMdContent
-          )
+          const promptText = await buildPrompt(ws, description, userCount - 1, 'Coding')
           await clipboardWriteText(promptText)
           return true
         } catch {
           return false
         }
-    },
+      },
         async pasteAsAssistant(): Promise<boolean> {
       try {
         const text = await clipboardReadText()
@@ -968,7 +924,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
       }
     }
-  }, [mode, readHellMd])
+  }, [mode])
 
   const handleSend = (): void => {
     const trimmed = input.trim()

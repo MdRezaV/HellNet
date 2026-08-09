@@ -7,27 +7,44 @@ public static class ClipboardController
 
     public static void MapClipboardEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/clipboard");
+        RouteGroupBuilder group = app.MapGroup("/api/clipboard");
 
-        group.MapPost("/write-text", async (HttpRequest request) =>
+        group.MapPost("/write-text", async (HttpRequest request, ILoggerFactory loggerFactory) =>
         {
-            using var reader = new StreamReader(request.Body);
-            var body = await reader.ReadToEndAsync();
-            lock (_lock)
+            try
             {
-                _clipboardText = body;
+                var body = await MessagePackHelper.ReadAsync<string>(request);
+                lock (_lock)
+                {
+                    _clipboardText = body ?? "";
+                }
+
+                return MessagePackHelper.Empty();
             }
-            return Results.Ok();
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("ClipboardController").LogError(ex, "Failed to write clipboard");
+                return Results.StatusCode(500);
+            }
         });
 
-        group.MapGet("/read-text", () =>
+        group.MapGet("/read-text", (ILoggerFactory loggerFactory) =>
         {
-            string text;
-            lock (_lock)
+            try
             {
-                text = _clipboardText;
+                string text;
+                lock (_lock)
+                {
+                    text = _clipboardText;
+                }
+
+                return MessagePackHelper.Result(text);
             }
-            return Results.Text(text, "text/plain");
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("ClipboardController").LogError(ex, "Failed to read clipboard");
+                return Results.StatusCode(500);
+            }
         });
     }
 }

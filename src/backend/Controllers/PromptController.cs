@@ -1,3 +1,4 @@
+using Hell.Backend.Models;
 using Hell.Backend.Services;
 
 namespace Hell.Backend.Controllers;
@@ -6,21 +7,90 @@ public static class PromptController
 {
     public static void MapPromptEndpoints(this IEndpointRouteBuilder app)
     {
-        var group = app.MapGroup("/api/prompt");
+        RouteGroupBuilder group = app.MapGroup("/api/prompt");
 
-        group.MapGet("/modes", (PromptEngineService engine) =>
+        group.MapGet("/modes", (PromptEngineService engine, ILoggerFactory loggerFactory) =>
         {
-            return Results.Json(engine.GetModes());
-        });
-
-        group.MapPost("/build", (BuildPromptRequest request, PromptEngineService engine) =>
-        {
-            var prompt = engine.BuildPrompt(request);
-            if (prompt == null)
+            try
             {
-                return Results.NotFound(new { error = $"Unknown mode: {request.ModeLabel}" });
+                return MessagePackHelper.Result(engine.GetModes());
             }
-            return Results.Json(new { prompt });
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("PromptController").LogError(ex, "Failed to get prompt modes");
+                return Results.StatusCode(500);
+            }
         });
+
+        group.MapPost("/build", async (HttpRequest request, PromptEngineService engine, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                var body = await MessagePackHelper.ReadAsync<BuildPromptRequest>(request);
+                            if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                string? prompt = engine.BuildPrompt(body);
+                if (prompt == null) return Results.NotFound();
+                return MessagePackHelper.Result(new { prompt });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("PromptController").LogError(ex, "Failed to build prompt");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapPost("/acknowledge-paste",
+            async (HttpRequest request, PromptEngineService engine, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<AcknowledgePasteRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    engine.AcknowledgePaste(body.WorkspaceId);
+                    return MessagePackHelper.Result(new { success = true });
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("PromptController").LogError(ex, "Failed to acknowledge paste");
+                    return Results.StatusCode(500);
+                }
+            });
+
+
+        group.MapPost("/reset-session",
+            async (HttpRequest request, PromptEngineService engine, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<ResetPromptSessionRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    engine.ResetSession(body.WorkspaceId);
+                    return MessagePackHelper.Result(new { success = true });
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("PromptController").LogError(ex, "Failed to reset prompt session");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/set-mode",
+            async (HttpRequest request, PromptEngineService engine, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<SetModeRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    engine.SetMode(body.WorkspaceId, body.Mode);
+                    return MessagePackHelper.Result(new { success = true });
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("PromptController").LogError(ex, "Failed to set prompt mode");
+                    return Results.StatusCode(500);
+                }
+            });
     }
+
+    public record SetModeRequest(long WorkspaceId, ChatMode Mode);
 }

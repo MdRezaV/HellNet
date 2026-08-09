@@ -1,3 +1,4 @@
+using System.Text;
 using System.Text.RegularExpressions;
 
 namespace Hell.Backend.Services;
@@ -18,25 +19,22 @@ public class IgnoreRuleService
     {
         var rules = new List<IgnoreRule>(parentRules);
 
-        var relDir = Path.GetRelativePath(rootDir, dir).Replace('\\', '/');
+        string relDir = Path.GetRelativePath(rootDir, dir).Replace('\\', '/');
         if (relDir == ".") relDir = "";
 
-        if (isRoot)
-        {
-            rules.Add(CreateRule(relDir, ".git", false));
-        }
+        if (isRoot) rules.Add(CreateRule(relDir, ".git", false));
 
-        foreach (var ignoreFile in new[] { ".gitignore", ".hellignore" })
+        foreach (string ignoreFile in new[] { ".gitignore", ".hellignore" })
         {
-            var filePath = Path.Combine(dir, ignoreFile);
+            string filePath = Path.Combine(dir, ignoreFile);
             if (!File.Exists(filePath)) continue;
 
             try
             {
-                var lines = File.ReadAllLines(filePath);
-                foreach (var line in lines)
+                string[] lines = File.ReadAllLines(filePath);
+                foreach (string line in lines)
                 {
-                    var trimmed = line.TrimEnd();
+                    string trimmed = line.TrimEnd();
                     if (string.IsNullOrEmpty(trimmed) || trimmed.StartsWith('#')) continue;
                     rules.Add(CreateRule(relDir, trimmed, false));
                 }
@@ -52,11 +50,11 @@ public class IgnoreRuleService
 
     private IgnoreRule CreateRule(string dir, string pattern, bool unused)
     {
-        bool negated = false;
-        bool directoryOnly = false;
-        bool rooted = false;
+        var negated = false;
+        var directoryOnly = false;
+        var rooted = false;
 
-        var p = pattern;
+        string p = pattern;
 
         if (p.StartsWith('!'))
         {
@@ -80,7 +78,7 @@ public class IgnoreRuleService
             rooted = true;
         }
 
-        var regex = CompilePattern(p, rooted);
+        Regex regex = CompilePattern(p, rooted);
 
         return new IgnoreRule
         {
@@ -98,13 +96,9 @@ public class IgnoreRuleService
         var regexStr = "";
 
         if (rooted)
-        {
             regexStr = "^";
-        }
         else
-        {
             regexStr = "(^|/)";
-        }
 
         regexStr += GlobToRegex(pattern);
         regexStr += "(/.*)?$";
@@ -114,8 +108,8 @@ public class IgnoreRuleService
 
     private string GlobToRegex(string glob)
     {
-        var sb = new System.Text.StringBuilder();
-        for (int i = 0; i < glob.Length; i++)
+        var sb = new StringBuilder();
+        for (var i = 0; i < glob.Length; i++)
         {
             char c = glob[i];
             switch (c)
@@ -123,13 +117,22 @@ public class IgnoreRuleService
                 case '*':
                     if (i + 1 < glob.Length && glob[i + 1] == '*')
                     {
-                        sb.Append(".*");
-                        i++;
+                        if (i + 2 < glob.Length && glob[i + 2] == '/')
+                        {
+                            sb.Append("(.*/)?");
+                            i += 2;
+                        }
+                        else
+                        {
+                            sb.Append(".*");
+                            i++;
+                        }
                     }
                     else
                     {
                         sb.Append("[^/]*");
                     }
+
                     break;
                 case '?':
                     sb.Append("[^/]");
@@ -152,17 +155,18 @@ public class IgnoreRuleService
                     break;
             }
         }
+
         return sb.ToString();
     }
 
     public bool IsIgnored(string relativePath, bool isDirectory, List<IgnoreRule> rules)
     {
         // Normalize to forward slashes
-        var rel = relativePath.Replace('\\', '/');
+        string rel = relativePath.Replace('\\', '/');
 
-        bool ignored = false;
+        var ignored = false;
 
-        foreach (var rule in rules)
+        foreach (IgnoreRule rule in rules)
         {
             if (rule.DirectoryOnly && !isDirectory) continue;
 
@@ -174,28 +178,19 @@ public class IgnoreRuleService
             }
             else
             {
-                var ruleDirNorm = rule.Dir.Replace('\\', '/');
+                string ruleDirNorm = rule.Dir.Replace('\\', '/');
                 if (!ruleDirNorm.EndsWith('/')) ruleDirNorm += "/";
                 if (rel.StartsWith(ruleDirNorm, StringComparison.Ordinal))
-                {
                     testRel = rel[ruleDirNorm.Length..];
-                }
                 else if (rel == ruleDirNorm[..^1])
-                {
                     testRel = "";
-                }
                 else
-                {
                     continue;
-                }
             }
 
             if (string.IsNullOrEmpty(testRel)) continue;
 
-            if (rule.CompiledRegex.IsMatch(testRel))
-            {
-                ignored = !rule.Negated;
-            }
+            if (rule.CompiledRegex.IsMatch(testRel)) ignored = !rule.Negated;
         }
 
         return ignored;

@@ -1,5 +1,6 @@
 <Solution>
   <Folder Name="/src/">
     <Project Path="src/backend/Hell.Backend.csproj" />
+    <Project Path="src/Hell.Backend.Tests/Hell.Backend.Tests.csproj" />
   </Folder>
 </Solution>

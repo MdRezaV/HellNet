@@ -1,14 +1,18 @@
 using System.Net.WebSockets;
-using System.Text;
-using System.Text.Json;
+using Hell.Backend;
 using Hell.Backend.Controllers;
 using Hell.Backend.Database;
 using Hell.Backend.Services;
+using MessagePack;
+using Microsoft.EntityFrameworkCore;
 
-var builder = WebApplication.CreateBuilder(args);
+WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
-builder.Services.AddSingleton<WorkspaceService>();
-builder.Services.AddSingleton<ChatSessionService>();
+builder.Services.AddDbContext<HellDbContext>(options =>
+    options.UseSqlite($"Data Source={builder.Configuration["Database:Path"] ?? "hell.db"}"));
+
+builder.Services.AddScoped<WorkspaceService>();
+builder.Services.AddScoped<ChatContextService>();
 builder.Services.AddSingleton<IgnoreRuleService>();
 builder.Services.AddSingleton<FileSystemService>();
 builder.Services.AddSingleton<FileWatcherService>();
@@ -18,10 +22,35 @@ builder.Services.AddSingleton<PromptEngineService>();
 // Set a fixed port for the Electron app to connect to
 builder.WebHost.UseUrls("http://localhost:5158");
 
-var app = builder.Build();
+WebApplication app = builder.Build();
 
-// Initialize the SQLite database
-DbInitializer.Initialize(app.Configuration);
+// Global exception handler
+app.Use(async (context, next) =>
+{
+    try
+    {
+        await next();
+    }
+    catch (Exception ex)
+    {
+        ILogger logger = context.RequestServices.GetRequiredService<ILoggerFactory>()
+            .CreateLogger("GlobalExceptionHandler");
+        logger.LogError(ex, "Unhandled exception processing {Method} {Path}", context.Request.Method,
+            context.Request.Path);
+        context.Response.StatusCode = 500;
+        context.Response.ContentType = "application/x-msgpack";
+        byte[] errorBytes =
+            MessagePackSerializer.Serialize(new { error = "Internal server error" }, MessagePackHelper.Options);
+        await context.Response.Body.WriteAsync(errorBytes);
+    }
+});
+
+// Initialize the database via EF Core
+using (IServiceScope scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
+    DbInitializer.EnsureCreated(db);
+}
 
 // Serve the React frontend from wwwroot
 app.UseDefaultFiles();
@@ -30,7 +59,7 @@ app.UseStaticFiles();
 // Enable WebSocket support
 app.UseWebSockets();
 
-app.MapGet("/api/hello", () => "Hello from Hell Backend!");
+app.MapGet("/api/hello", () => MessagePackHelper.Result("Hello from Hell Backend!"));
 
 app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherService) =>
 {
@@ -40,13 +69,10 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
         return;
     }
 
-    using var webSocket = await context.WebSockets.AcceptWebSocketAsync();
+    using WebSocket webSocket = await context.WebSockets.AcceptWebSocketAsync();
     using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
 
-    Action onChange = () =>
-    {
-        _ = SendChangedMessageAsync(webSocket, cts.Token);
-    };
+    Action onChange = () => { _ = SendChangedMessageAsync(webSocket, cts.Token); };
 
     watcherService.RegisterListener(onChange);
 
@@ -55,31 +81,31 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
         var buffer = new byte[4096];
         while (webSocket.State == WebSocketState.Open && !cts.Token.IsCancellationRequested)
         {
-            var result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
+            WebSocketReceiveResult result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
             if (result.MessageType == WebSocketMessageType.Close)
                 break;
 
-            var message = Encoding.UTF8.GetString(buffer, 0, result.Count);
             try
             {
-                var json = JsonSerializer.Deserialize<JsonElement>(message);
-                if (json.TryGetProperty("workspacePath", out var pathElement))
-                {
-                    var path = pathElement.GetString();
-                    if (!string.IsNullOrEmpty(path))
-                    {
-                        watcherService.StartWatching(path);
-                    }
-                }
+                var msgBytes = new byte[result.Count];
+                Array.Copy(buffer, msgBytes, result.Count);
+                var dict = MessagePackSerializer.Deserialize<Dictionary<string, string>>(msgBytes,
+                    MessagePackHelper.Options);
+                if (dict.TryGetValue("workspacePath", out string? path) && !string.IsNullOrEmpty(path))
+                    watcherService.StartWatching(path);
             }
-            catch (JsonException)
+            catch (MessagePackSerializationException)
             {
                 // Ignore malformed messages
             }
         }
     }
-    catch (OperationCanceledException) { }
-    catch (WebSocketException) { }
+    catch (OperationCanceledException)
+    {
+    }
+    catch (WebSocketException)
+    {
+    }
     finally
     {
         watcherService.UnregisterListener(onChange);
@@ -87,7 +113,9 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
     }
 });
 
-app.MapEndpoints();
+app.MapWorkspaceEndpoints();
+app.MapChatContextEndpoints();
+app.MapBlockEndpoints();
 app.MapFileSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapClipboardEndpoints();
@@ -101,9 +129,13 @@ static async Task SendChangedMessageAsync(WebSocket webSocket, CancellationToken
     {
         if (webSocket.State == WebSocketState.Open)
         {
-            var bytes = Encoding.UTF8.GetBytes("{\"type\":\"changed\"}");
-            await webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Text, true, ct);
+            byte[] bytes = MessagePackSerializer.Serialize(
+                new Dictionary<string, string> { ["type"] = "changed" },
+                MessagePackHelper.Options);
+            await webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, ct);
         }
     }
-    catch { }
+    catch
+    {
+    }
 }

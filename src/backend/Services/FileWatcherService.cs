@@ -1,54 +1,85 @@
-using Hell.Backend.Services;
-
 namespace Hell.Backend.Services;
 
 public class FileWatcherService : IDisposable
 {
-    private readonly IgnoreRuleService _ignoreRuleService;
     private readonly int _debounceMs;
-    private FileSystemWatcher? _watcher;
-    private List<IgnoreRule> _rules = new();
-    private string _workspacePath = "";
-    private Timer? _debounceTimer;
+    private readonly IgnoreRuleService _ignoreRuleService;
+    private readonly List<Action> _listeners = [];
     private readonly object _lock = new();
-    private readonly List<Action> _listeners = new();
+    private readonly ILogger<FileWatcherService> _logger;
+    private Timer? _debounceTimer;
+    private List<IgnoreRule> _rules = [];
+    private FileSystemWatcher? _watcher;
+    private string _workspacePath = "";
 
-    public FileWatcherService(IConfiguration configuration, IgnoreRuleService ignoreRuleService)
+    public FileWatcherService(IConfiguration configuration, IgnoreRuleService ignoreRuleService,
+        ILogger<FileWatcherService> logger)
     {
         _ignoreRuleService = ignoreRuleService;
-        _debounceMs = configuration.GetValue<int>("FileWatching:DebounceMs", 200);
+        _logger = logger;
+        _debounceMs = configuration.GetValue("FileWatching:DebounceMs", 200);
+    }
+
+    public void Dispose()
+    {
+        StopWatching();
     }
 
     public void RegisterListener(Action onChange)
     {
-        lock (_lock) { _listeners.Add(onChange); }
+        lock (_lock)
+        {
+            _listeners.Add(onChange);
+        }
     }
 
     public void UnregisterListener(Action onChange)
     {
-        lock (_lock) { _listeners.Remove(onChange); }
+        lock (_lock)
+        {
+            _listeners.Remove(onChange);
+        }
     }
 
     public void StartWatching(string workspacePath)
     {
-        StopWatching();
-
-        _workspacePath = Path.GetFullPath(workspacePath);
-        _rules = _ignoreRuleService.LoadIgnoreRules(_workspacePath, new List<IgnoreRule>(), true, _workspacePath);
-
-        _watcher = new FileSystemWatcher(_workspacePath)
+        try
         {
-            IncludeSubdirectories = true,
-            NotifyFilter = NotifyFilters.FileName
-                         | NotifyFilters.DirectoryName
-                         | NotifyFilters.LastWrite
-        };
+            StopWatching();
+            _workspacePath = Path.GetFullPath(workspacePath);
 
-        _watcher.Created += OnFileSystemEvent;
-        _watcher.Changed += OnFileSystemEvent;
-        _watcher.Deleted += OnFileSystemEvent;
-        _watcher.Renamed += OnRenamedEvent;
-        _watcher.EnableRaisingEvents = true;
+            if (!Directory.Exists(_workspacePath))
+            {
+                _logger.LogWarning("StartWatching: directory does not exist: {Path}", _workspacePath);
+                return;
+            }
+
+            _rules = _ignoreRuleService.LoadIgnoreRules(_workspacePath, [], true, _workspacePath);
+
+            _watcher = new FileSystemWatcher(_workspacePath)
+            {
+                IncludeSubdirectories = true,
+                NotifyFilter = NotifyFilters.FileName
+                               | NotifyFilters.DirectoryName
+                               | NotifyFilters.LastWrite
+            };
+
+            _watcher.Created += OnFileSystemEvent;
+            _watcher.Changed += OnFileSystemEvent;
+            _watcher.Deleted += OnFileSystemEvent;
+            _watcher.Renamed += OnRenamedEvent;
+            _watcher.Error += OnWatcherError;
+            _watcher.EnableRaisingEvents = true;
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to start watching {Path}", workspacePath);
+        }
+    }
+
+    private void OnWatcherError(object sender, ErrorEventArgs e)
+    {
+        _logger.LogError(e.GetException(), "FileSystemWatcher error for {Path}", _workspacePath);
     }
 
     public void StopWatching()
@@ -66,6 +97,7 @@ public class FileWatcherService : IDisposable
             _watcher.Changed -= OnFileSystemEvent;
             _watcher.Deleted -= OnFileSystemEvent;
             _watcher.Renamed -= OnRenamedEvent;
+            _watcher.Error -= OnWatcherError;
             _watcher.Dispose();
             _watcher = null;
         }
@@ -85,7 +117,7 @@ public class FileWatcherService : IDisposable
 
     private bool IsIgnored(string fullPath)
     {
-        var rel = Path.GetRelativePath(_workspacePath, fullPath).Replace('\\', '/');
+        string rel = Path.GetRelativePath(_workspacePath, fullPath).Replace('\\', '/');
         return _ignoreRuleService.IsIgnored(rel, Directory.Exists(fullPath), _rules);
     }
 
@@ -101,12 +133,18 @@ public class FileWatcherService : IDisposable
     private void NotifyListeners()
     {
         List<Action> snapshot;
-        lock (_lock) { snapshot = new List<Action>(_listeners); }
-        foreach (var listener in snapshot)
+        lock (_lock)
         {
-            try { listener(); } catch { }
+            snapshot = [.. _listeners];
         }
-    }
 
-    public void Dispose() => StopWatching();
+        foreach (Action listener in snapshot)
+            try
+            {
+                listener();
+            }
+            catch
+            {
+            }
+    }
 }

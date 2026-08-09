@@ -1,0 +1,362 @@
+using Hell.Backend.Models;
+using Hell.Backend.Services;
+
+namespace Hell.Backend.Controllers;
+
+public static class WorkspaceController
+{
+    public static void MapWorkspaceEndpoints(this IEndpointRouteBuilder app)
+    {
+        RouteGroupBuilder group = app.MapGroup("/api/workspace");
+
+        // ── Workspace CRUD ────────────────────────────────────────────
+
+        group.MapPost("/touch", async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                var body = await MessagePackHelper.ReadAsync<TouchWorkspaceRequest>(request);
+                if (string.IsNullOrWhiteSpace(body.Path)) return Results.BadRequest("Path is required");
+                long id = await ws.TouchWorkspace(body.Path);
+                return MessagePackHelper.Result(new { id });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to touch workspace");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapGet("/list", async (WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                List<WorkspaceDto> workspaces = await ws.GetWorkspaces();
+                return MessagePackHelper.Result(workspaces);
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to list workspaces");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapGet("/last", async (WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                WorkspaceDto? workspace = await ws.GetLastWorkspace();
+                return MessagePackHelper.Result(workspace);
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to get last workspace");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapGet("/{id}", async (long id, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                WorkspaceDto? workspace = await ws.GetWorkspaceById(id);
+                if (workspace == null) return Results.NotFound();
+                return MessagePackHelper.Result(workspace);
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController")
+                    .LogError(ex, "Failed to get workspace {WorkspaceId}", id);
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapGet("/by-path", async (string path, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                if (string.IsNullOrWhiteSpace(path)) return Results.BadRequest("Path is required");
+                WorkspaceDto? workspace = await ws.GetWorkspaceByPath(path);
+                if (workspace == null) return Results.NotFound();
+                return MessagePackHelper.Result(workspace);
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to get workspace by path");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapDelete("/{id}", async (long id, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                await ws.DeleteWorkspace(id);
+                return MessagePackHelper.Empty();
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController")
+                    .LogError(ex, "Failed to delete workspace {WorkspaceId}", id);
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapPost("/update-features",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<UpdateWorkspaceFeaturesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    await ws.UpdateFeatures(body.WorkspaceId, body.Features);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController")
+                        .LogError(ex, "Failed to update workspace features");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        // ── Workspace State ───────────────────────────────────────────
+
+        group.MapGet("/{id}/state", async (long id, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                WorkspaceState state = await ws.GetWorkspaceStateById(id);
+                return MessagePackHelper.Result(new
+                {
+                    fileStates = state.FileStates.Select(f => new
+                    {
+                        relativePath = f.RelativePath,
+                        tag = (int)f.Tag
+                    }).ToList(),
+                    expandedDirs = state.ExpandedDirs
+                });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController")
+                    .LogError(ex, "Failed to get workspace state {WorkspaceId}", id);
+                return Results.StatusCode(500);
+            }
+        });
+
+        // ── File States (relative paths) ──────────────────────────────
+
+        group.MapPost("/file-state/set",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<SetFileStateRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.RelativePath))
+                        return Results.BadRequest("RelativePath is required");
+                    await ws.SetFileState(body.WorkspaceId, body.RelativePath, body.Tag);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to set file state");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/file-state/remove",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<RemoveFileStateRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.RelativePath))
+                        return Results.BadRequest("RelativePath is required");
+                    await ws.RemoveFileState(body.WorkspaceId, body.RelativePath);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to remove file state");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/file-state/batch-set",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchSetFileStatesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (body.States == null || body.States.Count == 0) return Results.BadRequest("States are required");
+                    await ws.BatchSetFileStates(body.WorkspaceId, body.States);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to batch set file states");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/file-state/batch-remove",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchRemoveFileStatesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (body.RelativePaths == null || body.RelativePaths.Count == 0)
+                        return Results.BadRequest("RelativePaths are required");
+                    await ws.BatchRemoveFileStates(body.WorkspaceId, body.RelativePaths);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController")
+                        .LogError(ex, "Failed to batch remove file states");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/file-state/clear",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<ClearFileStatesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    await ws.ClearFileStates(body.WorkspaceId);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to clear file states");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        // ── Dir Expanded (relative paths) ─────────────────────────────
+
+        group.MapPost("/dir-expanded/set",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<SetDirExpandedRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.RelativePath))
+                        return Results.BadRequest("RelativePath is required");
+                    await ws.SetDirExpanded(body.WorkspaceId, body.RelativePath, body.Expanded);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to set dir expanded");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/dir-expanded/batch-set",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchSetDirExpandedRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (body.Entries == null || body.Entries.Count == 0)
+                        return Results.BadRequest("Entries are required");
+                    await ws.BatchSetDirExpanded(body.WorkspaceId, body.Entries);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to batch set dir expanded");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/dir-expanded/clear",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<ClearDirExpandedRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    await ws.ClearDirExpanded(body.WorkspaceId);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to clear dir expanded");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        // ── Prune & Clear ─────────────────────────────────────────────
+
+        group.MapPost("/prune-state", async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                var body = await MessagePackHelper.ReadAsync<PruneWorkspaceStateRequest>(request);
+                if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                await ws.PruneWorkspaceState(body.WorkspaceId, body.ValidFilePaths ?? [],
+                    body.ValidDirPaths ?? []);
+                return MessagePackHelper.Empty();
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to prune workspace state");
+                return Results.StatusCode(500);
+            }
+        });
+
+        group.MapPost("/clear-all", async (ChatContextService chatService, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                await chatService.ClearAllData();
+                return MessagePackHelper.Empty();
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to clear all data");
+                return Results.StatusCode(500);
+            }
+        });
+    }
+
+    // ── DTOs ──────────────────────────────────────────────────────────
+    public record WorkspaceDto(long Id, string Path, long LastOpened, int Features);
+
+    public record TouchWorkspaceRequest(string Path);
+
+    public record UpdateWorkspaceFeaturesRequest(long WorkspaceId, FeatureFlags Features);
+
+    public record SetFileStateRequest(long WorkspaceId, string RelativePath, FileStateTag Tag);
+
+    public record RemoveFileStateRequest(long WorkspaceId, string RelativePath);
+
+    public record BatchSetFileStatesRequest(long WorkspaceId, List<FileStateEntryDto> States);
+
+    public record FileStateEntryDto(string RelativePath, FileStateTag Tag);
+
+    public record BatchRemoveFileStatesRequest(long WorkspaceId, List<string> RelativePaths);
+
+    public record ClearFileStatesRequest(long WorkspaceId);
+
+    public record SetDirExpandedRequest(long WorkspaceId, string RelativePath, bool Expanded);
+
+    public record BatchSetDirExpandedRequest(long WorkspaceId, List<DirExpandedEntryDto> Entries);
+
+    public record DirExpandedEntryDto(string RelativePath, bool Expanded);
+
+    public record ClearDirExpandedRequest(long WorkspaceId);
+
+    public record PruneWorkspaceStateRequest(long WorkspaceId, List<string> ValidFilePaths, List<string> ValidDirPaths);
+}

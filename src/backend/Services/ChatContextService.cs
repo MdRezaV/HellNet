@@ -1,0 +1,1046 @@
+using System.Text.Json;
+using Hell.Backend.Database;
+using Hell.Backend.Models;
+using Microsoft.EntityFrameworkCore;
+
+namespace Hell.Backend.Services;
+
+public record ContentBlockInput(ContentBlockType BlockType, string Data, string SearchText);
+
+public record MessageFileInput(string RelativePath);
+
+public class ChatContextService
+{
+    private readonly HellDbContext _db;
+    private readonly ILogger<ChatContextService> _logger;
+
+    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger)
+    {
+        _db = db;
+        _logger = logger;
+    }
+
+    // ── Context CRUD ──────────────────────────────────────────────────
+
+    public async Task<long> CreateChatContext(
+        long workspaceId,
+        string title,
+        ChatMode mode = ChatMode.Coding,
+        string taskId = "",
+        FileStateTag dirStructureTag = FileStateTag.Pending,
+        string messagesPreview = "",
+        long? parentContextId = null)
+    {
+        Workspace? ws = await _db.Workspaces.FindAsync(workspaceId);
+        if (ws == null)
+        {
+            _logger.LogWarning("Attempted to create context in non-existent workspace {WorkspaceId}", workspaceId);
+            throw new InvalidOperationException($"Workspace not found: {workspaceId}");
+        }
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var context = new ChatContext
+        {
+            WorkspaceId = ws.Id,
+            Title = title,
+            CreatedAt = now,
+            UpdatedAt = now,
+            Mode = mode,
+            TaskId = taskId,
+            DirStructureTag = dirStructureTag,
+            MessagesPreview = messagesPreview,
+            ParentContextId = parentContextId
+        };
+
+        _db.ChatContexts.Add(context);
+        await _db.SaveChangesAsync();
+        await PruneContexts(ws.Id);
+        return context.Id;
+    }
+
+    public async Task UpdateContextFeatures(long contextId, FeatureFlags features)
+    {
+        await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, features));
+    }
+
+    private async Task PruneContexts(long workspaceId)
+    {
+        int count = await _db.ChatContexts.CountAsync(c => c.WorkspaceId == workspaceId);
+        if (count <= ChatContext.MaxPerWorkspace) return;
+
+        int excess = count - ChatContext.MaxPerWorkspace;
+        List<ChatContext> oldest = await _db.ChatContexts
+            .Where(c => c.WorkspaceId == workspaceId)
+            .OrderBy(c => c.UpdatedAt)
+            .Take(excess)
+            .ToListAsync();
+
+        _db.ChatContexts.RemoveRange(oldest);
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task UpdateChatContext(
+        long id,
+        string title,
+        ChatMode mode = ChatMode.Coding,
+        string taskId = "",
+        FileStateTag dirStructureTag = FileStateTag.Pending,
+        string messagesPreview = "")
+    {
+        ChatContext? ctx = await _db.ChatContexts.FindAsync(id);
+        if (ctx == null) return;
+
+        ctx.Title = title;
+        ctx.Mode = mode;
+        ctx.TaskId = taskId;
+        ctx.DirStructureTag = dirStructureTag;
+        ctx.MessagesPreview = messagesPreview;
+        ctx.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<List<ChatContext>> GetChatContexts(long? workspaceId)
+    {
+        IQueryable<ChatContext> query = _db.ChatContexts.AsNoTracking();
+        if (workspaceId.HasValue)
+            query = query.Where(c => c.WorkspaceId == workspaceId.Value);
+
+        return await query
+            .OrderByDescending(c => c.UpdatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<List<ChatContext>> SearchChatContexts(long? workspaceId, string textQuery)
+    {
+        IQueryable<ChatContext> query = _db.ChatContexts.AsNoTracking();
+        if (workspaceId.HasValue)
+            query = query.Where(c => c.WorkspaceId == workspaceId.Value);
+
+        query = query.Where(c =>
+            c.Title.Contains(textQuery)
+            || c.MessagesPreview.Contains(textQuery)
+            || c.Messages.Any(m => m.Variants.Any(v => v.ContentBlocks.Any(b => b.SearchText.Contains(textQuery)))));
+
+        return await query
+            .OrderByDescending(c => c.UpdatedAt)
+            .ToListAsync();
+    }
+
+    public async Task<ChatContext?> GetChatContext(long id)
+    {
+        return await _db.ChatContexts
+            .Include(c => c.Messages)
+            .ThenInclude(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks)
+            .Include(c => c.Messages)
+            .ThenInclude(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .FirstOrDefaultAsync(c => c.Id == id);
+    }
+
+    public async Task DeleteChatContext(long id)
+    {
+        ChatContext? ctx = await _db.ChatContexts.FindAsync(id);
+        if (ctx == null) return;
+
+        _db.ChatContexts.Remove(ctx);
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<List<ChatContext>> GetSubTasks(long parentContextId)
+    {
+        return await _db.ChatContexts
+            .AsNoTracking()
+            .Where(c => c.ParentContextId == parentContextId)
+            .OrderByDescending(c => c.UpdatedAt)
+            .ToListAsync();
+    }
+
+    public async Task ClearAllData()
+    {
+        _db.ContentBlocks.RemoveRange(_db.ContentBlocks);
+        _db.MessageFiles.RemoveRange(_db.MessageFiles);
+        _db.MessageVariants.RemoveRange(_db.MessageVariants);
+        _db.Messages.RemoveRange(_db.Messages);
+        _db.ChatContexts.RemoveRange(_db.ChatContexts);
+        _db.ContextFileStates.RemoveRange(_db.ContextFileStates);
+        _db.ContextExpandedDirs.RemoveRange(_db.ContextExpandedDirs);
+        _db.Workspaces.RemoveRange(_db.Workspaces);
+        await _db.SaveChangesAsync();
+    }
+
+    // ── Message operations ────────────────────────────────────────────
+
+    /// <summary>
+    ///     Adds a new message (tree position) with its first variant.
+    ///     parentVariantId is the variant this message follows. Null for root.
+    /// </summary>
+    public async Task<long> AddMessage(
+        long contextId,
+        long? parentVariantId,
+        ChatRole role,
+        List<ContentBlockInput> blocks,
+        List<MessageFileInput>? files = null)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var message = new Message
+        {
+            ContextId = contextId,
+            ParentVariantId = parentVariantId,
+            Role = role,
+            CreatedAt = now
+        };
+
+        _db.Messages.Add(message);
+        await _db.SaveChangesAsync();
+
+        var variant = new MessageVariant
+        {
+            MessageId = message.Id,
+            VariantIndex = 0,
+            IsActive = true,
+            CreatedAt = now
+        };
+
+        _db.MessageVariants.Add(variant);
+        await _db.SaveChangesAsync();
+
+        await AddBlocks(variant.Id, blocks);
+        await AddMessageFiles(variant.Id, files);
+        await TouchContext(contextId);
+
+        return message.Id;
+    }
+
+    private async Task AddBlocks(long variantId, List<ContentBlockInput> blocks)
+    {
+        for (var i = 0; i < blocks.Count; i++)
+            _db.ContentBlocks.Add(new ContentBlock
+            {
+                MessageVariantId = variantId,
+                BlockType = blocks[i].BlockType,
+                OrderIndex = i,
+                Data = blocks[i].Data,
+                SearchText = blocks[i].SearchText
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task AddMessageFiles(long variantId, List<MessageFileInput>? files)
+    {
+        if (files == null || files.Count == 0) return;
+
+        foreach (MessageFileInput file in files)
+            _db.MessageFiles.Add(new MessageFile
+            {
+                MessageVariantId = variantId,
+                RelativePath = file.RelativePath
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task CopyMessageFiles(long sourceVariantId, long targetVariantId)
+    {
+        List<MessageFile> sourceFiles = await _db.MessageFiles
+            .Where(f => f.MessageVariantId == sourceVariantId)
+            .ToListAsync();
+
+        foreach (MessageFile file in sourceFiles)
+            _db.MessageFiles.Add(new MessageFile
+            {
+                MessageVariantId = targetVariantId,
+                RelativePath = file.RelativePath
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    ///     Edits a message by creating a new variant on the same Message.
+    ///     The new variant has no downstream children (empty branch).
+    ///     Returns the new variant ID.
+    /// </summary>
+    public async Task<long> EditMessage(long messageId, List<ContentBlockInput> newBlocks,
+        List<MessageFileInput>? newFiles = null)
+    {
+        Message? message = await _db.Messages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+        if (message == null)
+        {
+            _logger.LogWarning("Attempted to edit non-existent message {MessageId}", messageId);
+            throw new InvalidOperationException($"Message not found: {messageId}");
+        }
+
+        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+
+        int nextIndex = message.Variants.Count > 0
+            ? message.Variants.Max(v => v.VariantIndex) + 1
+            : 0;
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        // Deactivate current active variant
+        if (activeVariant != null) activeVariant.IsActive = false;
+
+        var newVariant = new MessageVariant
+        {
+            MessageId = messageId,
+            VariantIndex = nextIndex,
+            IsActive = true,
+            CreatedAt = now
+        };
+
+        _db.MessageVariants.Add(newVariant);
+        await _db.SaveChangesAsync();
+
+        await AddBlocks(newVariant.Id, newBlocks);
+
+        if (newFiles != null)
+            await AddMessageFiles(newVariant.Id, newFiles);
+        else if (activeVariant != null)
+            await CopyMessageFiles(activeVariant.Id, newVariant.Id);
+
+        await TouchContext(message.ContextId);
+        return newVariant.Id;
+    }
+
+    /// <summary>
+    ///     Deletes a message and all its variants (cascading to blocks, files, and downstream).
+    /// </summary>
+    public async Task DeleteMessage(long messageId)
+    {
+        Message? message = await _db.Messages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+
+        if (message == null) return;
+
+        // Collect all descendant message IDs recursively
+        var toDelete = new List<long> { messageId };
+        await CollectDescendantMessageIds(messageId, toDelete);
+
+        List<Message> messages = await _db.Messages
+            .Where(m => toDelete.Contains(m.Id))
+            .ToListAsync();
+
+        _db.Messages.RemoveRange(messages);
+        await _db.SaveChangesAsync();
+        await TouchContext(message.ContextId);
+    }
+
+    private async Task CollectDescendantMessageIds(long messageId, List<long> accumulator)
+    {
+        // Get all variants of this message
+        List<long> variantIds = await _db.MessageVariants
+            .Where(v => v.MessageId == messageId)
+            .Select(v => v.Id)
+            .ToListAsync();
+
+        // Get all children messages that follow any of these variants
+        List<long> childIds = await _db.Messages
+            .Where(m => m.ParentVariantId != null && variantIds.Contains(m.ParentVariantId.Value))
+            .Select(m => m.Id)
+            .ToListAsync();
+
+        foreach (long childId in childIds)
+        {
+            accumulator.Add(childId);
+            await CollectDescendantMessageIds(childId, accumulator);
+        }
+    }
+
+    /// <summary>
+    ///     Returns the active conversation path (ordered messages with active variants, blocks, and files).
+    /// </summary>
+    public async Task<List<Message>> GetActivePath(long contextId)
+    {
+        // Find root message
+        Message? root = await _db.Messages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .FirstOrDefaultAsync(m => m.ContextId == contextId && m.ParentVariantId == null);
+
+        if (root == null) return [];
+
+        var path = new List<Message> { root };
+        MessageVariant? activeVariant = root.Variants.FirstOrDefault(v => v.IsActive);
+        if (activeVariant == null) return path;
+
+        long? currentVariantId = activeVariant.Id;
+
+        while (currentVariantId.HasValue)
+        {
+            Message? next = await _db.Messages
+                .Include(m => m.Variants)
+                .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+                .Include(m => m.Variants)
+                .ThenInclude(v => v.Files)
+                .FirstOrDefaultAsync(m => m.ParentVariantId == currentVariantId.Value);
+
+            if (next == null) break;
+
+            path.Add(next);
+            MessageVariant? nextActive = next.Variants.FirstOrDefault(v => v.IsActive);
+            currentVariantId = nextActive?.Id;
+        }
+
+        return path;
+    }
+
+    /// <summary>
+    ///     Returns all messages in a context (for tree visualization).
+    /// </summary>
+    public async Task<List<Message>> GetAllMessages(long contextId)
+    {
+        return await _db.Messages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.CreatedAt)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Gets a single message by ID with variants, blocks, and files.
+    /// </summary>
+    public async Task<Message?> GetMessage(long messageId)
+    {
+        return await _db.Messages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+    }
+
+    /// <summary>
+    ///     Gets a single variant by ID with blocks and files.
+    /// </summary>
+    public async Task<MessageVariant?> GetVariant(long variantId)
+    {
+        return await _db.MessageVariants
+            .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync(v => v.Id == variantId);
+    }
+
+    /// <summary>
+    ///     Gets all variants for a message.
+    /// </summary>
+    public async Task<List<MessageVariant>> GetVariantsForMessage(long messageId)
+    {
+        return await _db.MessageVariants
+            .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(v => v.Files)
+            .Where(v => v.MessageId == messageId)
+            .OrderBy(v => v.VariantIndex)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Adds files to the active variant of a message.
+    /// </summary>
+    public async Task AddFilesToMessage(long messageId, List<MessageFileInput> files)
+    {
+        Message? message = await _db.Messages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+        if (message == null) return;
+
+        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        if (activeVariant == null) return;
+
+        await AddMessageFiles(activeVariant.Id, files);
+    }
+
+    /// <summary>
+    ///     Deletes a message file by ID.
+    /// </summary>
+    public async Task DeleteMessageFile(long fileId)
+    {
+        MessageFile? file = await _db.MessageFiles.FindAsync(fileId);
+        if (file == null) return;
+        _db.MessageFiles.Remove(file);
+        await _db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    ///     Switches the active variant for a message.
+    /// </summary>
+    public async Task SetActiveVariant(long variantId)
+    {
+        MessageVariant? variant = await _db.MessageVariants
+            .Include(v => v.Message)
+            .FirstOrDefaultAsync(v => v.Id == variantId);
+        if (variant == null) return;
+
+        // Deactivate all other variants on the same message
+        await _db.MessageVariants
+            .Where(v => v.MessageId == variant.MessageId && v.Id != variantId && v.IsActive)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsActive, false));
+
+        variant.IsActive = true;
+        await _db.SaveChangesAsync();
+        await TouchContext(variant.Message.ContextId);
+    }
+
+    // ── Block actions ────────────────────────────────────────────────
+
+    public async Task<ContentBlock?> GetBlock(long blockId)
+    {
+        return await _db.ContentBlocks.FindAsync(blockId);
+    }
+
+    public async Task<List<ContentBlock>> GetBlocksForVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.MessageVariantId == variantId)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<List<ContentBlock>> GetAppliedBlocksForVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.MessageVariantId == variantId && b.IsApplied)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<List<ContentBlock>> GetPendingBlocksForVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.MessageVariantId == variantId && !b.IsApplied)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<long> AddBlock(long variantId, ContentBlockType blockType, string data, string searchText,
+        int orderIndex)
+    {
+        var block = new ContentBlock
+        {
+            MessageVariantId = variantId,
+            BlockType = blockType,
+            Data = data,
+            SearchText = searchText,
+            OrderIndex = orderIndex
+        };
+        _db.ContentBlocks.Add(block);
+        await _db.SaveChangesAsync();
+        return block.Id;
+    }
+
+    public async Task UpdateBlock(long blockId, string data, string searchText)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null) return;
+        block.Data = data;
+        block.SearchText = searchText;
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task DeleteBlock(long blockId)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null) return;
+        _db.ContentBlocks.Remove(block);
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<bool> ApplyBlock(long blockId, long workspaceId, FileSystemService fs)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null)
+        {
+            _logger.LogWarning("ApplyBlock: block {BlockId} not found", blockId);
+            return false;
+        }
+
+        string? workspace = await GetWorkspacePath(workspaceId);
+        if (workspace == null)
+        {
+            _logger.LogWarning("ApplyBlock: workspace {WorkspaceId} not found", workspaceId);
+            return false;
+        }
+
+        bool success = block.BlockType switch
+        {
+            ContentBlockType.FileCreate => ApplyFileCreate(block, workspace, fs),
+            ContentBlockType.FileReplace => ApplyFileReplace(block, workspace, fs),
+            ContentBlockType.FileDelete => ApplyFileDelete(block, workspace, fs),
+            ContentBlockType.FileMove => ApplyFileMove(block, workspace, fs),
+            ContentBlockType.FileCopy => ApplyFileCopy(block, workspace, fs),
+            _ => false
+        };
+
+        if (success)
+        {
+            block.IsApplied = true;
+            await _db.SaveChangesAsync();
+        }
+
+        return success;
+    }
+
+    public async Task<bool> UnApplyBlock(long blockId, long workspaceId, FileSystemService fs)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null || !block.IsApplied)
+        {
+            _logger.LogWarning("UnApplyBlock: block {BlockId} not found or not applied", blockId);
+            return false;
+        }
+
+        string? workspace = await GetWorkspacePath(workspaceId);
+        if (workspace == null)
+        {
+            _logger.LogWarning("UnApplyBlock: workspace {WorkspaceId} not found", workspaceId);
+            return false;
+        }
+
+        bool success = block.BlockType switch
+        {
+            ContentBlockType.FileCreate => UnApplyFileCreate(block, workspace, fs),
+            ContentBlockType.FileReplace => UnApplyFileReplace(block, workspace, fs),
+            ContentBlockType.FileDelete => UnApplyFileDelete(block, workspace, fs),
+            ContentBlockType.FileMove => UnApplyFileMove(block, workspace, fs),
+            ContentBlockType.FileCopy => UnApplyFileCopy(block, workspace, fs),
+            _ => false
+        };
+
+        if (success)
+        {
+            block.IsApplied = false;
+            await _db.SaveChangesAsync();
+        }
+
+        return success;
+    }
+
+    public async Task<bool> RunBlock(long blockId, long workspaceId, FileSystemService fs)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null)
+        {
+            _logger.LogWarning("RunBlock: block {BlockId} not found", blockId);
+            return false;
+        }
+
+        string? workspace = await GetWorkspacePath(workspaceId);
+        if (workspace == null)
+        {
+            _logger.LogWarning("RunBlock: workspace {WorkspaceId} not found", workspaceId);
+            return false;
+        }
+
+        bool success = block.BlockType switch
+        {
+            ContentBlockType.ShellCommand => true,
+            ContentBlockType.Grep => true,
+            ContentBlockType.Find => true,
+            ContentBlockType.Include => true,
+            ContentBlockType.Task => true,
+            ContentBlockType.FeatureRequest => true,
+            _ => false
+        };
+
+        if (success)
+        {
+            block.IsExecuted = true;
+            await _db.SaveChangesAsync();
+
+            if (block.BlockType == ContentBlockType.FeatureRequest)
+                await ApplyFeatureRequest(block);
+        }
+
+        return success;
+    }
+
+    private async Task<string?> GetWorkspacePath(long workspaceId)
+    {
+        return await _db.Workspaces
+            .Where(w => w.Id == workspaceId)
+            .Select(w => w.Path)
+            .FirstOrDefaultAsync();
+    }
+
+    /// <summary>
+    ///     Applies a FeatureRequest block: updates the variant's diff fields
+    ///     and recalculates the context's accumulated feature state.
+    /// </summary>
+    private async Task ApplyFeatureRequest(ContentBlock block)
+    {
+        FeatureRequestData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FeatureRequestData>(block.Data);
+        }
+        catch (Exception ex)
+        {
+            _logger.LogError(ex, "Failed to deserialize FeatureRequest data for block {BlockId}", block.Id);
+            return;
+        }
+
+        if (data == null) return;
+        if (!Enum.TryParse(data.Feature, true, out FeatureFlags flag))
+        {
+            _logger.LogWarning("Unknown feature flag '{Feature}' in block {BlockId}", data.Feature, block.Id);
+            return;
+        }
+
+        MessageVariant? variant = await _db.MessageVariants
+            .Include(v => v.Message)
+            .FirstOrDefaultAsync(v => v.Id == block.MessageVariantId);
+        if (variant == null) return;
+
+        if (data.IsAdd)
+            variant.AddedFeatures |= flag;
+        else
+            variant.RemovedFeatures |= flag;
+
+        await _db.SaveChangesAsync();
+
+        // Recalculate context features by walking the active path
+        long contextId = variant.Message.ContextId;
+        List<Message> path = await GetActivePath(contextId);
+        var accumulated = FeatureFlags.None;
+
+        foreach (Message msg in path)
+        {
+            MessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (active == null) continue;
+            accumulated |= active.AddedFeatures;
+            accumulated &= ~active.RemovedFeatures;
+        }
+
+        await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, accumulated));
+    }
+
+    public async Task BatchApplyBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
+    {
+        foreach (long id in blockIds)
+            await ApplyBlock(id, workspaceId, fs);
+    }
+
+    public async Task BatchUnApplyBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
+    {
+        foreach (long id in blockIds)
+            await UnApplyBlock(id, workspaceId, fs);
+    }
+
+    public async Task BatchRunBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
+    {
+        foreach (long id in blockIds)
+            await RunBlock(id, workspaceId, fs);
+    }
+
+    // ── Block action implementations ───────────────────────────────
+
+    private static bool ApplyFileCreate(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileCreateData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileCreateData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
+        return result.Success;
+    }
+
+    private static bool UnApplyFileCreate(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileCreateData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileCreateData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.DeleteFile(workspace, data.Path);
+        return result.Success;
+    }
+
+    private static bool ApplyFileReplace(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileReplaceData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
+        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
+
+        int index = readResult.Content.IndexOf(data.Search, StringComparison.Ordinal);
+        if (index < 0) return false;
+
+        string newContent = readResult.Content[..index] + data.Replace +
+                            readResult.Content[(index + data.Search.Length)..];
+        FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
+        return result.Success;
+    }
+
+    private static bool UnApplyFileReplace(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileReplaceData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
+        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
+
+        int index = readResult.Content.IndexOf(data.Replace, StringComparison.Ordinal);
+        if (index < 0) return false;
+
+        string newContent = readResult.Content[..index] + data.Search +
+                            readResult.Content[(index + data.Replace.Length)..];
+        FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
+        return result.Success;
+    }
+
+    private static bool ApplyFileDelete(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileDeleteData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.DeleteFile(workspace, data.Path);
+        return result.Success;
+    }
+
+    private static bool UnApplyFileDelete(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileDeleteData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null || string.IsNullOrEmpty(data.Content)) return false;
+        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
+        return result.Success;
+    }
+
+    private static bool ApplyFileMove(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileMoveData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileMoveData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.MoveFile(workspace, data.OldPath, data.NewPath);
+        return result.Success;
+    }
+
+    private static bool UnApplyFileMove(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileMoveData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileMoveData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.MoveFile(workspace, data.NewPath, data.OldPath);
+        return result.Success;
+    }
+
+    private static bool ApplyFileCopy(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileCopyData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileCopyData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        FileReadResult readResult = fs.ReadFileContent(workspace, data.SourcePath);
+        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
+
+        FileOperationResult result = fs.WriteFile(workspace, data.DestPath, readResult.Content);
+        return result.Success;
+    }
+
+    private static bool UnApplyFileCopy(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        FileCopyData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FileCopyData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+        FileOperationResult result = fs.DeleteFile(workspace, data.DestPath);
+        return result.Success;
+    }
+
+    // ── Context File States ──────────────────────────────────────────
+    /// <summary>
+    ///     Copies all workspace-level file states (ChatContextId == 0) into context-level states.
+    /// </summary>
+    public async Task CopyWorkspaceFileStatesToContext(long workspaceId, long contextId)
+    {
+        List<ContextFileState> wsStates = await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .ToListAsync();
+        foreach (ContextFileState ws in wsStates)
+            _db.ContextFileStates.Add(new ContextFileState
+            {
+                WorkspaceId = workspaceId,
+                ChatContextId = contextId,
+                RelativePath = ws.RelativePath,
+                Tag = ws.Tag
+            });
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task<List<ContextFileState>> GetContextFileStates(long contextId)
+    {
+        return await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId)
+            .ToListAsync();
+    }
+
+    public async Task SetContextFileState(long contextId, string relativePath, FileStateTag tag)
+    {
+        ContextFileState? existing = await _db.ContextFileStates
+            .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
+        if (existing != null)
+        {
+            existing.Tag = tag;
+        }
+        else
+        {
+            long workspaceId = await _db.ChatContexts
+                .Where(c => c.Id == contextId)
+                .Select(c => c.WorkspaceId)
+                .FirstAsync();
+            _db.ContextFileStates.Add(new ContextFileState
+                { WorkspaceId = workspaceId, ChatContextId = contextId, RelativePath = relativePath, Tag = tag });
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+    public async Task BatchSetContextFileStates(long contextId, List<(string RelativePath, FileStateTag Tag)> states)
+    {
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstAsync();
+        foreach ((string relPath, FileStateTag tag) in states)
+        {
+            ContextFileState? existing = await _db.ContextFileStates
+                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relPath);
+            if (existing != null)
+                existing.Tag = tag;
+            else
+                _db.ContextFileStates.Add(new ContextFileState
+                    { WorkspaceId = workspaceId, ChatContextId = contextId, RelativePath = relPath, Tag = tag });
+        }
+
+        await _db.SaveChangesAsync();
+    }
+
+// ── Helpers ───────────────────────────────────────────────────────
+    private async Task TouchContext(long contextId)
+    {
+        await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .ExecuteUpdateAsync(s =>
+                s.SetProperty(c => c.UpdatedAt, DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()));
+    }
+
+    public static string ExtractPreview(List<ContentBlockInput> blocks)
+    {
+        var textParts = new List<string>();
+        foreach (ContentBlockInput block in blocks)
+            if (block.BlockType == ContentBlockType.Text && !string.IsNullOrWhiteSpace(block.SearchText))
+                textParts.Add(block.SearchText);
+
+        string joined = string.Join("\n", textParts);
+        return joined.Length > 500 ? joined[..500] : joined;
+    }
+
+    // ── JSON DTOs for block Data deserialization ─────────────────────
+
+    private record FileCreateData(string Path, string Content);
+
+    private record FileReplaceData(string Path, string Search, string Replace);
+
+    private record FileDeleteData(string Path, string? Content = null);
+
+    private record FileMoveData(string OldPath, string NewPath);
+
+    private record FileCopyData(string SourcePath, string DestPath);
+
+    private record FeatureRequestData(string Feature, bool IsAdd);
+}

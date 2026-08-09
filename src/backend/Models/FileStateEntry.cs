@@ -1,3 +1,3 @@
 namespace Hell.Backend.Models;
 
-public record FileStateEntry(string AbsolutePath, string Tag);
+public record FileStateEntry(string AbsolutePath, FileStateTag Tag);

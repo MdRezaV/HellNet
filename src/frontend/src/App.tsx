@@ -9,8 +9,13 @@ import { useResizableLayout } from './hooks/useResizableLayout'
 import { deriveTitle, joinWithWorkspace } from './utils/appUtils'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
 import { resetPreprocessCache } from './utils/markdownParser'
-import { fetchChatModes, type ChatModeInfo } from './utils/PromptEngine'
-import { selectPromptContent } from './utils/promptFileSelection'
+import {
+  fetchChatModes,
+  acknowledgePaste,
+  setDirStructureTag as syncDirStructureTag,
+  resetPromptSession,
+  type ChatModeInfo
+} from './utils/PromptEngine'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { useSettings } from './SettingsContext'
 import ChatHistory, { type ChatHistoryHandle } from './components/ChatHistory'
@@ -37,9 +42,6 @@ function App(): React.JSX.Element {
   const [whipActive, setWhipActive] = useState(false)
   const [chatModes, setChatModes] = useState<ChatModeInfo[]>([])
 
-  const copySnapshotRef = useRef<Set<string>>(new Set())
-  const lastPasteAddedRef = useRef<Set<string>>(new Set())
-  const lastCopiedUserIndexRef = useRef<number>(-1)
   const chatRef = useRef<AIChatHandle>(null)
   const fileExplorerRef = useRef<FileExplorerHandle>(null)
   const chatHistoryRef = useRef<ChatHistoryHandle>(null)
@@ -48,8 +50,6 @@ function App(): React.JSX.Element {
   const fileStatesRef = useRef<FileStates>(new Map())
   const expandedDirsRef = useRef<Set<string>>(new Set())
   const dirStructureTagRef = useRef<FileTag | null>('PND')
-  const dirStructureCopiedRef = useRef(false)
-  const dirStructureInLastPasteRef = useRef(false)
   const isNewChatRef = useRef(false)
 
   useEffect(() => {
@@ -101,39 +101,58 @@ function App(): React.JSX.Element {
       setExpandedDirs(expSet)
       setDirStructureTag('PND')
       dirStructureTagRef.current = 'PND'
+      syncDirStructureTag(path, 'PND').catch(() => {})
     } catch (e) {
       console.error('Failed to load workspace state:', e)
     }
   }, [])
 
-  const applyChatSessionState = useCallback(
+    const applyChatSessionState = useCallback(
     async (
       session: { workspacePath: string | null; fileStates: string; expandedDirs: string },
       targetWorkspace: string
     ): Promise<void> => {
       try {
-        const savedFileStates = JSON.parse(session.fileStates || '[]') as Array<{
-          absolutePath: string
+        const parsedFileStates = JSON.parse(session.fileStates || '[]') as Array<{
+          absolutePath?: string
+          relativePath?: string
           tag: string
         }>
-        const savedExpandedDirs = JSON.parse(session.expandedDirs || '[]') as string[]
+        const parsedExpandedDirs = JSON.parse(session.expandedDirs || '[]') as Array<string | { relativePath: string }>
+
         const fsMap = new Map<string, FileTag>()
         const batchStates: Array<{ absolutePath: string; tag: string }> = []
-        for (const { absolutePath, tag } of savedFileStates) {
-          fsMap.set(absolutePath, tag as FileTag)
-          batchStates.push({ absolutePath, tag })
+
+        for (const entry of parsedFileStates) {
+          const absPath = entry.absolutePath ?? (entry.relativePath ? joinWithWorkspace(targetWorkspace, entry.relativePath) : null)
+          if (!absPath) continue
+          fsMap.set(absPath, entry.tag as FileTag)
+          batchStates.push({ absolutePath: absPath, tag: entry.tag })
         }
+
+        const expSet = new Set<string>()
+        for (const entry of parsedExpandedDirs) {
+          if (typeof entry === 'string') {
+            expSet.add(entry)
+          } else if (entry && entry.relativePath) {
+            expSet.add(joinWithWorkspace(targetWorkspace, entry.relativePath))
+          }
+        }
+
+        await apiPost('/db/clear-file-states', { workspacePath: targetWorkspace })
+
         if (batchStates.length > 0) {
           await apiPost('/db/batch-set-file-states', {
             workspacePath: targetWorkspace,
             states: batchStates
           })
         }
-        const expSet = new Set<string>(savedExpandedDirs)
+
         setFileStates(fsMap)
         setExpandedDirs(expSet)
         setDirStructureTag('PND')
         dirStructureTagRef.current = 'PND'
+        syncDirStructureTag(targetWorkspace, 'PND').catch(() => {})
       } catch (e) {
         console.error('Failed to apply chat session state:', e)
       }
@@ -207,9 +226,8 @@ function App(): React.JSX.Element {
           setActiveChatId(null)
           chatRef.current?.loadChat([])
           setWorkspace(path)
-          setFilePaths(new Set())
-          setAllDirPaths(new Set())
-          copySnapshotRef.current = new Set()
+setFilePaths(new Set())
+setAllDirPaths(new Set())
           if (path) {
             await apiPost('/db/touch-workspace', { path })
             if (restore) {
@@ -219,6 +237,7 @@ function App(): React.JSX.Element {
               setExpandedDirs(new Set())
               setDirStructureTag('PND')
               dirStructureTagRef.current = 'PND'
+              syncDirStructureTag(path, 'PND').catch(() => {})
             }
           } else {
             setFileStates(new Map())
@@ -331,11 +350,6 @@ function App(): React.JSX.Element {
         }
         return next
       })
-      copySnapshotRef.current = new Set()
-      lastPasteAddedRef.current = new Set()
-      dirStructureCopiedRef.current = false
-      dirStructureInLastPasteRef.current = false
-      lastCopiedUserIndexRef.current = -1
     } catch (e) {
       console.error('Failed to clear selections:', e)
     }
@@ -411,76 +425,25 @@ function App(): React.JSX.Element {
     latestCopyFnRef.current = async (): Promise<void> => {
       try {
         if (!workspace) return
-        const currentUserIndex = chatRef.current?.getResolvedUserIndex() ?? 0
-        if (currentUserIndex !== lastCopiedUserIndexRef.current) {
-          lastPasteAddedRef.current = new Set()
-          dirStructureInLastPasteRef.current = false
-          lastCopiedUserIndexRef.current = currentUserIndex
-        }
-        const currentFileStates = fileStatesRef.current
-        const currentDirStructureTag = dirStructureTagRef.current
-        // 1. Determine what to include in the prompt
-        const { pathsToInclude, pathsToMarkInq, includeDirStructure, transitionDirTag } =
-          selectPromptContent(
-            currentFileStates,
-            filePaths,
-            lastPasteAddedRef.current,
-            currentDirStructureTag,
-            dirStructureInLastPasteRef.current
-          )
-        if (pathsToMarkInq.length > 0) {
-          setFileStates((prev) => {
-            const next = new Map(prev)
-            for (const p of pathsToMarkInq) {
-              next.set(p, 'INQ')
-            }
-            return next
-          })
-          await apiPost('/db/batch-set-file-states', {
-            workspacePath: workspace,
-            states: pathsToMarkInq.map((p) => ({ absolutePath: p, tag: 'INQ' }))
-          })
-        }
-        // Record which paths are newly transitioned for copySnapshotRef
-        copySnapshotRef.current = new Set(pathsToInclude)
-        dirStructureCopiedRef.current = includeDirStructure
-        // 2. Read file contents for all targeted paths
-        const pendingFilesPromises = pathsToInclude.map(async (absolutePath) => {
-          let relativePath = absolutePath
-          if (relativePath.startsWith(workspace)) {
-            relativePath = relativePath.substring(workspace.length)
-            if (relativePath.startsWith('/') || relativePath.startsWith('\\')) {
-              relativePath = relativePath.substring(1)
-            }
-          }
-          const res: { exists: boolean; error: boolean; content: string | null } =
-            await apiPost('/fs/read-file', { workspace, relativePath })
-          if (!res.exists) return null
-          if (res.error) return { path: relativePath, content: 'ERROR READING FILE' }
-          if (res.content !== null) return { path: relativePath, content: res.content }
-          return null
-        })
-        const results = await Promise.all(pendingFilesPromises)
-        const pendingFiles = results.filter(
-          (f): f is { path: string; content: string } => f !== null
-        )
-        // 3. Prepare context and copy
-        let dirStructure: string | undefined
-        if (includeDirStructure) {
-          const dirTreeRes = await apiPost<{ text: string }>('/fs/read-directory-tree', { dirPath: workspace })
-          dirStructure = dirTreeRes.text
-          if (transitionDirTag) {
-            setDirStructureTag('INQ')
-            dirStructureTagRef.current = 'INQ'
-          }
-        }
-        const success = await chatRef.current?.copyByIndex(undefined, pendingFiles, dirStructure)
+        const success = await chatRef.current?.copyByIndex()
         if (!success) return
+        // Optimistic UI update: PND → INQ
+        setFileStates((prev) => {
+          const next = new Map(prev)
+          next.forEach((state, path) => {
+            if (state === 'PND') next.set(path, 'INQ')
+          })
+          return next
+        })
+        if (dirStructureTagRef.current === 'PND') {
+          setDirStructureTag('INQ')
+          dirStructureTagRef.current = 'INQ'
+        }
       } catch (e) {
         console.error('Failed to copy context:', e)
       }
     }
-  }, [workspace, filePaths])
+  }, [workspace])
 
   const handleCopy = useCallback(() => {
     latestCopyFnRef.current?.()
@@ -505,32 +468,24 @@ function App(): React.JSX.Element {
       const savedDirStructureTag = dirStructureTagRef.current ?? ''
       resetPreprocessCache()
       chatRef.current?.loadChat([])
-      copySnapshotRef.current = new Set()
-      lastPasteAddedRef.current = new Set()
-      dirStructureCopiedRef.current = false
-      dirStructureInLastPasteRef.current = false
-      lastCopiedUserIndexRef.current = -1
       if (dirStructureTag === 'ADD' || dirStructureTag === 'INQ') {
         setDirStructureTag('PND')
         dirStructureTagRef.current = 'PND'
       }
       setActiveChatId(null)
-      const toConvert: string[] = []
-      const nextFileStates = new Map(fileStates)
-      fileStates.forEach((state, path) => {
-        if (state === 'ADD' || state === 'INQ') {
-          nextFileStates.set(path, 'PND')
-          toConvert.push(path)
-        }
-      })
-      setFileStates(nextFileStates)
       const currentWorkspace = workspaceRef.current
-      if (currentWorkspace && toConvert.length > 0) {
-        apiPost('/db/batch-set-file-states', {
-          workspacePath: currentWorkspace,
-          states: toConvert.map((p) => ({ absolutePath: p, tag: 'PND' }))
-        }).catch((e) => console.error('Failed to convert file states to PND on new chat:', e))
+      if (currentWorkspace) {
+        resetPromptSession(currentWorkspace).catch((e) =>
+          console.error('Failed to reset prompt session:', e)
+        )
       }
+      const nextFileStates = new Map(fileStates)
+fileStates.forEach((state, path) => {
+if (state === 'ADD' || state === 'INQ') {
+nextFileStates.set(path, 'PND')
+}
+})
+setFileStates(nextFileStates)
       if (currentMessages.length > 0) {
         const title = deriveTitle(currentMessages)
         const ws = workspaceRef.current
@@ -603,6 +558,9 @@ function App(): React.JSX.Element {
               : null
             setDirStructureTag(restoredTag)
             dirStructureTagRef.current = restoredTag
+            if (targetWorkspace) {
+              syncDirStructureTag(targetWorkspace, restoredTag).catch(() => {})
+            }
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
             const messages = JSON.parse(session.messages).map((m: ChatMessage) => ({
               ...m,
@@ -677,44 +635,27 @@ function App(): React.JSX.Element {
         }
         await chatRef.current?.pasteAsAssistant()
         await saveCurrentChat()
-        const snapshot = copySnapshotRef.current
-        const newlyAdded = new Set(snapshot)
-        fileStatesRef.current.forEach((state, path) => {
-          if (state === 'INQ') newlyAdded.add(path)
-        })
-        lastPasteAddedRef.current = newlyAdded
-        dirStructureInLastPasteRef.current = dirStructureCopiedRef.current
+        if (workspace) {
+          await acknowledgePaste(workspace)
+        }
         setFileStates((prev) => {
           const next = new Map(prev)
-          const toAdd = new Set<string>()
-          snapshot.forEach((path) => {
-            next.set(path, 'ADD')
-            toAdd.add(path)
-          })
           next.forEach((state, path) => {
             if (state === 'INQ') {
               next.set(path, 'ADD')
-              toAdd.add(path)
             }
           })
-          if (workspace && toAdd.size > 0) {
-            apiPost('/db/batch-set-file-states', {
-              workspacePath: workspace,
-              states: [...toAdd].map((p) => ({ absolutePath: p, tag: 'ADD' }))
-            }).catch((e) => console.error('Failed to batch set file states on paste:', e))
-          }
           return next
         })
-        if (dirStructureTag === 'INQ') {
+        if (dirStructureTagRef.current === 'INQ') {
           setDirStructureTag('ADD')
           dirStructureTagRef.current = 'ADD'
         }
-        copySnapshotRef.current = new Set()
       } catch (e) {
         console.error('Failed to paste:', e)
       }
     }
-  }, [workspace, saveCurrentChat, dirStructureTag])
+  }, [workspace, saveCurrentChat])
 
   const handlePaste = useCallback(() => {
     latestPasteFnRef.current?.()
@@ -723,6 +664,12 @@ function App(): React.JSX.Element {
   const handleDirStructureTagChange = useCallback((tag: FileTag | null) => {
     setDirStructureTag(tag)
     dirStructureTagRef.current = tag
+    const ws = workspaceRef.current
+    if (ws) {
+      syncDirStructureTag(ws, tag).catch((e) =>
+        console.error('Failed to sync dir structure tag:', e)
+      )
+    }
   }, [])
 
   const handleToggleWhip = useCallback(() => {
@@ -782,18 +729,13 @@ function App(): React.JSX.Element {
         }
         if (bestMatch) matchedPaths.push(bestMatch)
       }
-      // 2. Reset chat & states (similar to handleNewChat)
+      // 2. Reset chat & states
       isNewChatRef.current = true
       try {
         const currentMessages = chatRef.current?.getMessages() ?? []
         const prevActiveChatId = activeChatIdRef.current
         const savedDirStructureTag = dirStructureTagRef.current ?? ''
         chatRef.current?.loadChat([])
-        copySnapshotRef.current = new Set()
-        lastPasteAddedRef.current = new Set()
-        dirStructureCopiedRef.current = false
-        dirStructureInLastPasteRef.current = false
-        lastCopiedUserIndexRef.current = -1
         setDirStructureTag('PND')
         dirStructureTagRef.current = 'PND'
         setActiveChatId(null)
@@ -826,7 +768,8 @@ function App(): React.JSX.Element {
           }
         }
         setChatHistoryKey((k) => k + 1)
-        // 3. Set file states
+        // 3. Reset prompt session and set file states
+        await resetPromptSession(workspace)
         if (filePaths.size > 0) {
           await apiPost('/db/batch-remove-file-states', {
             workspacePath: workspace,
@@ -844,42 +787,14 @@ function App(): React.JSX.Element {
             states: matchedPaths.map((p) => ({ absolutePath: p, tag: 'PND' }))
           })
         }
-        // 4. Read files and run task
-        const pendingFilesPromises = matchedPaths.map(async (absolutePath) => {
-          let relativePath = absolutePath
-          if (relativePath.startsWith(workspace)) {
-            relativePath = relativePath.substring(workspace.length)
-            if (relativePath.startsWith('/') || relativePath.startsWith('\\')) {
-              relativePath = relativePath.substring(1)
-            }
-          }
-          const res: { exists: boolean; error: boolean; content: string | null } =
-            await apiPost('/fs/read-file', { workspace, relativePath })
-          if (!res.exists) return null
-          if (res.error) return { path: relativePath, content: 'ERROR READING FILE' }
-          if (res.content !== null) return { path: relativePath, content: res.content }
-          return null
-        })
-        const results = await Promise.all(pendingFilesPromises)
-        const pendingFiles = results.filter(
-          (f): f is { path: string; content: string } => f !== null
-        )
-        const dirTreeRes = await apiPost<{ text: string }>('/fs/read-directory-tree', { dirPath: workspace })
-        const dirStructure = dirTreeRes.text
-        await chatRef.current?.runTask(description, pendingFiles, dirStructure, detail.taskId)
-        copySnapshotRef.current = new Set(matchedPaths)
-        // Transition to INQ
+        // 4. Run task (backend resolves files, dir structure, HELL.md)
+        await chatRef.current?.runTask(description, detail.taskId)
+        // Optimistic UI update: PND → INQ
         setFileStates((prev) => {
           const next = new Map(prev)
           for (const p of matchedPaths) next.set(p, 'INQ')
           return next
         })
-        if (matchedPaths.length > 0) {
-          await apiPost('/db/batch-set-file-states', {
-            workspacePath: workspace,
-            states: matchedPaths.map((p) => ({ absolutePath: p, tag: 'INQ' }))
-          })
-        }
         setDirStructureTag('INQ')
         dirStructureTagRef.current = 'INQ'
       } catch (err) {
