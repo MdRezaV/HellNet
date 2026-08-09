@@ -8,8 +8,8 @@ namespace Hell.Backend.Tests;
 
 public class ChatContextServiceTests : IDisposable
 {
-    private readonly HellDbContext _db;
     private readonly SqliteConnection _connection;
+    private readonly HellDbContext _db;
     private readonly ChatContextService _service;
     private readonly string _tempDir;
 
@@ -25,17 +25,12 @@ public class ChatContextServiceTests : IDisposable
     {
         _db.Dispose();
         _connection.Dispose();
-        if (Directory.Exists(_tempDir))
-            Directory.Delete(_tempDir, true);
+        if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true);
     }
 
     private async Task<Workspace> SeedWorkspace(string? path = null)
     {
-        var ws = new Workspace
-        {
-            Path = path ?? _tempDir,
-            LastOpened = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-        };
+        var ws = new Workspace { Path = path ?? _tempDir, LastOpened = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
         _db.Workspaces.Add(ws);
         await _db.SaveChangesAsync();
         return ws;
@@ -43,13 +38,7 @@ public class ChatContextServiceTests : IDisposable
 
     private async Task<ChatContext> SeedContext(long workspaceId)
     {
-        var ctx = new ChatContext
-        {
-            WorkspaceId = workspaceId,
-            Title = "Test Context",
-            CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
-            UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
-        };
+        var ctx = new ChatContext { WorkspaceId = workspaceId, Title = "Test Context", CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
         return ctx;
@@ -75,8 +64,7 @@ public class ChatContextServiceTests : IDisposable
     [Fact]
     public async Task CreateChatContext_NonExistentWorkspace_ThrowsInvalidOperationException()
     {
-        await Assert.ThrowsAsync<InvalidOperationException>(
-            () => _service.CreateChatContext(99999, "Orphan"));
+        await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateChatContext(99999, "Orphan"));
     }
 
     // ── (2) AddMessage ────────────────────────────────────────────────
@@ -87,20 +75,13 @@ public class ChatContextServiceTests : IDisposable
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var blocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello"),
-            new(ContentBlockType.Text, "{\"text\":\"world\"}", "world")
-        };
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello"), new(ContentBlockType.Text, "{\"text\":\"world\"}", "world") };
 
         long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
 
         Assert.True(messageId > 0);
 
-        Message? msg = await _db.Messages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.ContentBlocks)
-            .FirstOrDefaultAsync(m => m.Id == messageId);
+        Message? msg = await _db.Messages.Include(m => m.Variants).ThenInclude(v => v.ContentBlocks).FirstOrDefaultAsync(m => m.Id == messageId);
 
         Assert.NotNull(msg);
         Assert.Equal(ctx.Id, msg.ContextId);
@@ -122,22 +103,14 @@ public class ChatContextServiceTests : IDisposable
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var originalBlocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"original\"}", "original")
-        };
+        var originalBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"original\"}", "original") };
 
         long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, originalBlocks);
 
-        Message msgBefore = await _db.Messages
-            .Include(m => m.Variants)
-            .FirstAsync(m => m.Id == messageId);
+        Message msgBefore = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == messageId);
         long originalVariantId = msgBefore.Variants.Single().Id;
 
-        var editedBlocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited")
-        };
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited") };
 
         long newVariantId = await _service.EditMessage(messageId, editedBlocks);
 
@@ -147,10 +120,7 @@ public class ChatContextServiceTests : IDisposable
         // Detach tracked entities to get fresh state
         _db.ChangeTracker.Clear();
 
-        Message msgAfter = await _db.Messages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.ContentBlocks)
-            .FirstAsync(m => m.Id == messageId);
+        Message msgAfter = await _db.Messages.Include(m => m.Variants).ThenInclude(v => v.ContentBlocks).FirstAsync(m => m.Id == messageId);
 
         Assert.Equal(2, msgAfter.Variants.Count);
 
@@ -174,10 +144,7 @@ public class ChatContextServiceTests : IDisposable
         ChatContext ctx = await SeedContext(ws.Id);
 
         // Root message
-        var blocks1 = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"msg1\"}", "msg1")
-        };
+        var blocks1 = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"msg1\"}", "msg1") };
         long msg1Id = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks1);
 
         // Get the active variant of msg1
@@ -186,10 +153,7 @@ public class ChatContextServiceTests : IDisposable
         long variant1Id = msg1.Variants.Single(v => v.IsActive).Id;
 
         // Second message follows variant1
-        var blocks2 = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"msg2\"}", "msg2")
-        };
+        var blocks2 = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"msg2\"}", "msg2") };
         long msg2Id = await _service.AddMessage(ctx.Id, variant1Id, ChatRole.Assistant, blocks2);
 
         _db.ChangeTracker.Clear();
@@ -197,10 +161,7 @@ public class ChatContextServiceTests : IDisposable
         long variant2Id = msg2.Variants.Single(v => v.IsActive).Id;
 
         // Third message follows variant2
-        var blocks3 = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"msg3\"}", "msg3")
-        };
+        var blocks3 = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"msg3\"}", "msg3") };
         await _service.AddMessage(ctx.Id, variant2Id, ChatRole.User, blocks3);
 
         _db.ChangeTracker.Clear();
@@ -223,10 +184,7 @@ public class ChatContextServiceTests : IDisposable
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var blocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"to delete\"}", "to delete")
-        };
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"to delete\"}", "to delete") };
         long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
 
         _db.ChangeTracker.Clear();
@@ -244,8 +202,7 @@ public class ChatContextServiceTests : IDisposable
         int variantCount = await _db.MessageVariants.CountAsync(v => v.MessageId == messageId);
         Assert.Equal(0, variantCount);
 
-        int blockCount = await _db.ContentBlocks.CountAsync(b =>
-            _db.MessageVariants.Where(v => v.MessageId == messageId).Select(v => v.Id).Contains(b.MessageVariantId));
+        int blockCount = await _db.ContentBlocks.CountAsync(b => _db.MessageVariants.Where(v => v.MessageId == messageId).Select(v => v.Id).Contains(b.MessageVariantId));
         Assert.Equal(0, blockCount);
     }
 
@@ -257,17 +214,11 @@ public class ChatContextServiceTests : IDisposable
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var blocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"v0\"}", "v0")
-        };
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"v0\"}", "v0") };
         long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
 
         // Create a second variant via EditMessage
-        var editedBlocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"v1\"}", "v1")
-        };
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"v1\"}", "v1") };
         long newVariantId = await _service.EditMessage(messageId, editedBlocks);
 
         _db.ChangeTracker.Clear();
@@ -295,10 +246,7 @@ public class ChatContextServiceTests : IDisposable
         Workspace ws = await SeedWorkspace(_tempDir);
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var blocks = new List<ContentBlockInput>
-        {
-            new(ContentBlockType.Text, "{\"text\":\"setup\"}", "setup")
-        };
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"setup\"}", "setup") };
         long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
 
         _db.ChangeTracker.Clear();
@@ -306,7 +254,7 @@ public class ChatContextServiceTests : IDisposable
         long variantId = msg.Variants.Single().Id;
 
         // Add a FileCreate block
-        string fileData = "{\"Path\":\"sub/hello.txt\",\"Content\":\"Hello, World!\"}";
+        var fileData = "{\"Path\":\"sub/hello.txt\",\"Content\":\"Hello, World!\"}";
         long blockId = await _service.AddBlock(variantId, ContentBlockType.FileCreate, fileData, "sub/hello.txt", 1);
 
         var ignoreService = new IgnoreRuleService();

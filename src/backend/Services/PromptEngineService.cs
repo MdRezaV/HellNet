@@ -103,6 +103,23 @@ public class PromptEngineService(WorkspaceService workspaceService, FileSystemSe
             //First message: create a new chat context and copy workspace file states
             long contextId = await chatService.CreateChatContext(workspaceId, "New Chat");
             await chatService.CopyWorkspaceFileStatesToContext(workspaceId, contextId);
+
+            // Copy workspace feature flags to the new context.
+            // Use a projection query to read from DB directly (ExecuteUpdateAsync bypasses the tracker).
+            FeatureFlags wsFeatures = await db.Workspaces
+                .Where(w => w.Id == workspaceId)
+                .Select(w => w.Features)
+                .FirstOrDefaultAsync();
+            if (wsFeatures != FeatureFlags.None)
+            {
+                ChatContext? newCtx = await db.ChatContexts.FindAsync(contextId);
+                if (newCtx != null)
+                {
+                    newCtx.Features = wsFeatures;
+                    await db.SaveChangesAsync();
+                }
+            }
+
             return (ChatMode.Coding, 0, contextId);
         }
 
@@ -570,13 +587,13 @@ public class PromptEngineService(WorkspaceService workspaceService, FileSystemSe
                You may include explanatory text before, after, or between code edits. However, all file modifications MUST use the EXACT formats below. Any deviation will break the automated parsing system.
 
                CRITICAL TAG RULES:
-               - Column 0: All `@@` tags (for example, `@@FILE`, `@@END`, `@@SEARCH`, `@@REPLACE`) MUST start at the beginning of the line (column 0). Never indent any tag.
+               - Column 0: All `@@` tags (for example, `@@FILE`, `@@END`, `@@SEARCH`, `@@EDIT`) MUST start at the beginning of the line (column 0). Never indent any tag.
                - Raw Plain Text: NEVER wrap `@@` tags or the file contents inside them in backticks or any markdown formatting (```...```). Output everything as raw plain text.
                - Verbatim Search Blocks: The `@@SEARCH` block MUST contain an exact, verbatim copy of the original code. NEVER omit, skip, summarize, or truncate any lines.
                - Whitespace Exactness: Preserve exact indentation (tabs versus spaces). Do not normalize whitespace. Ensure no trailing whitespace is added by accident.
                - Uniqueness: Every `@@SEARCH` block MUST match exactly one location in the file. Include more surrounding context if the match is ambiguous.
-               - No Overlapping Edits: Multiple `@@SEARCH`/`@@WITH` blocks for the same file MUST NOT overlap. Apply them from top to bottom.
-               - Usage Logic: Use `@@REPLACE` for modifying existing files. Use `@@FILE` ONLY for creating new files or performing complete rewrites of existing ones.
+               - No Overlapping Edits: Multiple `@@SEARCH`/`@@REPLACE` blocks for the same file MUST NOT overlap. Apply them from top to bottom.
+               - Usage Logic: Use `@@EDIT` for modifying existing files. Use `@@FILE` ONLY for creating new files or performing complete rewrites of existing ones.
 
                ANTI-PATTERNS (these will break parsing):
                Wrapping tags in backticks:
@@ -601,10 +618,10 @@ public class PromptEngineService(WorkspaceService workspaceService, FileSystemSe
                @@END
 
                - Partial edit using SEARCH/WITH:
-               @@REPLACE path/to/file.ext
+               @@EDIT path/to/file.ext
                @@SEARCH
                (exact code to find, including whitespace)
-               @@WITH
+               @@REPLACE
                (replacement code; leave empty to delete)
                @@END
 
@@ -632,16 +649,16 @@ public class PromptEngineService(WorkspaceService workspaceService, FileSystemSe
                This is the new overview.
                @@END
                Next, I'll fix a title and insert an import.
-               @@REPLACE index.html
+               @@EDIT index.html
                @@SEARCH
                  <title>My Appliction</title>
-               @@WITH
+               @@REPLACE
                  <title>My Application</title>
                @@END
-               @@REPLACE js/app.js
+               @@EDIT js/app.js
                @@SEARCH
                import { init } from './core';
-               @@WITH
+               @@REPLACE
                import { init } from './core';
                import { helper } from './utils';
                @@END

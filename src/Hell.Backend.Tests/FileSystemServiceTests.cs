@@ -5,13 +5,19 @@ namespace Hell.Backend.Tests;
 
 public class FileSystemServiceTests : IDisposable
 {
-    private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
     private readonly FileSystemService _service = new(new IgnoreRuleService());
+    private readonly string _tempDir = Directory.CreateTempSubdirectory().FullName;
 
     public void Dispose()
     {
-        try { Directory.Delete(_tempDir, true); }
-        catch { /* best effort cleanup */ }
+        try
+        {
+            Directory.Delete(_tempDir, true);
+        }
+        catch
+        {
+            /* best effort cleanup */
+        }
     }
 
     // ─── FormatTreeText ───────────────────────────────────────────────
@@ -26,10 +32,7 @@ public class FileSystemServiceTests : IDisposable
     [Fact]
     public void FormatTreeText_SingleFile_ReturnsNameWithNewline()
     {
-        var nodes = new List<FileNode>
-        {
-            new() { Name = "readme.md", Path = "/readme.md", Type = "file" }
-        };
+        var nodes = new List<FileNode> { new() { Name = "readme.md", Path = "/readme.md", Type = "file" } };
 
         Assert.Equal("readme.md\n", FileSystemService.FormatTreeText(nodes));
     }
@@ -37,10 +40,7 @@ public class FileSystemServiceTests : IDisposable
     [Fact]
     public void FormatTreeText_SingleDirectory_ReturnsNameWithSlashAndNewline()
     {
-        var nodes = new List<FileNode>
-        {
-            new() { Name = "src", Path = "/src", Type = "directory", Children = [] }
-        };
+        var nodes = new List<FileNode> { new() { Name = "src", Path = "/src", Type = "directory", Children = [] } };
 
         Assert.Equal("src/\n", FileSystemService.FormatTreeText(nodes));
     }
@@ -48,33 +48,9 @@ public class FileSystemServiceTests : IDisposable
     [Fact]
     public void FormatTreeText_NestedStructure_ProducesCorrectIndentation()
     {
-        var nodes = new List<FileNode>
-        {
-            new()
-            {
-                Name = "src", Path = "/src", Type = "directory",
-                Children =
-                [
-                    new FileNode { Name = "index.ts", Path = "/src/index.ts", Type = "file" },
-                    new FileNode
-                    {
-                        Name = "utils", Path = "/src/utils", Type = "directory",
-                        Children =
-                        [
-                            new FileNode { Name = "helper.ts", Path = "/src/utils/helper.ts", Type = "file" }
-                        ]
-                    }
-                ]
-            },
-            new() { Name = "package.json", Path = "/package.json", Type = "file" }
-        };
+        var nodes = new List<FileNode> { new() { Name = "src", Path = "/src", Type = "directory", Children = [new FileNode { Name = "index.ts", Path = "/src/index.ts", Type = "file" }, new FileNode { Name = "utils", Path = "/src/utils", Type = "directory", Children = [new FileNode { Name = "helper.ts", Path = "/src/utils/helper.ts", Type = "file" }] }] }, new() { Name = "package.json", Path = "/package.json", Type = "file" } };
 
-        string expected =
-            "src/\n" +
-            "  index.ts\n" +
-            "  utils/\n" +
-            "    helper.ts\n" +
-            "package.json\n";
+        string expected = "src/\n" + "  index.ts\n" + "  utils/\n" + "    helper.ts\n" + "package.json\n";
 
         Assert.Equal(expected, FileSystemService.FormatTreeText(nodes));
     }
@@ -82,10 +58,7 @@ public class FileSystemServiceTests : IDisposable
     [Fact]
     public void FormatTreeText_DirectoryWithNullChildren_PrintsOnlyDirectoryName()
     {
-        var nodes = new List<FileNode>
-        {
-            new() { Name = "empty", Path = "/empty", Type = "directory", Children = null }
-        };
+        var nodes = new List<FileNode> { new() { Name = "empty", Path = "/empty", Type = "directory", Children = null } };
 
         Assert.Equal("empty/\n", FileSystemService.FormatTreeText(nodes));
     }

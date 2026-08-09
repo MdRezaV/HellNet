@@ -9,8 +9,8 @@ namespace Hell.Backend.Tests;
 
 public class WorkspaceServiceTests : IDisposable
 {
-    private readonly HellDbContext _db;
     private readonly SqliteConnection _connection;
+    private readonly HellDbContext _db;
     private readonly WorkspaceService _service;
 
     public WorkspaceServiceTests()
@@ -80,11 +80,7 @@ public class WorkspaceServiceTests : IDisposable
     [Fact]
     public async Task GetWorkspaces_ReturnsOrderedByLastOpenedDescending()
     {
-        _db.Workspaces.AddRange(
-            new Workspace { Path = "/ws/old", LastOpened = 1000 },
-            new Workspace { Path = "/ws/newest", LastOpened = 3000 },
-            new Workspace { Path = "/ws/mid", LastOpened = 2000 }
-        );
+        _db.Workspaces.AddRange(new Workspace { Path = "/ws/old", LastOpened = 1000 }, new Workspace { Path = "/ws/newest", LastOpened = 3000 }, new Workspace { Path = "/ws/mid", LastOpened = 2000 });
         await _db.SaveChangesAsync();
 
         List<WorkspaceController.WorkspaceDto> result = await _service.GetWorkspaces();
@@ -107,11 +103,7 @@ public class WorkspaceServiceTests : IDisposable
     [Fact]
     public async Task GetLastWorkspace_ReturnsMostRecentlyTouched()
     {
-        _db.Workspaces.AddRange(
-            new Workspace { Path = "/ws/a", LastOpened = 100 },
-            new Workspace { Path = "/ws/b", LastOpened = 999 },
-            new Workspace { Path = "/ws/c", LastOpened = 500 }
-        );
+        _db.Workspaces.AddRange(new Workspace { Path = "/ws/a", LastOpened = 100 }, new Workspace { Path = "/ws/b", LastOpened = 999 }, new Workspace { Path = "/ws/c", LastOpened = 500 });
         await _db.SaveChangesAsync();
 
         WorkspaceController.WorkspaceDto? result = await _service.GetLastWorkspace();
@@ -157,8 +149,7 @@ public class WorkspaceServiceTests : IDisposable
 
         await _service.SetFileState(wsId, "src/main.cs", FileStateTag.Added);
 
-        ContextFileState? entry = await _db.ContextFileStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.RelativePath == "src/main.cs");
+        ContextFileState? entry = await _db.ContextFileStates.FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.RelativePath == "src/main.cs");
 
         Assert.NotNull(entry);
         Assert.Equal(FileStateTag.Added, entry.Tag);
@@ -175,8 +166,7 @@ public class WorkspaceServiceTests : IDisposable
         int count = _db.ContextFileStates.Count(f => f.WorkspaceId == wsId && f.RelativePath == "file.txt");
         Assert.Equal(1, count);
 
-        ContextFileState entry = await _db.ContextFileStates
-            .FirstAsync(f => f.WorkspaceId == wsId && f.RelativePath == "file.txt");
+        ContextFileState entry = await _db.ContextFileStates.FirstAsync(f => f.WorkspaceId == wsId && f.RelativePath == "file.txt");
         Assert.Equal(FileStateTag.InQueue, entry.Tag);
     }
 

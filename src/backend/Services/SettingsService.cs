@@ -2,12 +2,12 @@ namespace Hell.Backend.Services;
 
 public class SettingsService
 {
-    private static readonly string SettingsDir = Path.Combine(
+    private static string SettingsDir = Path.Combine(
         Environment.GetFolderPath(Environment.SpecialFolder.ApplicationData), "Hell");
 
-    private static readonly string SettingsPath = Path.Combine(SettingsDir, "settings.json");
+    private static string SettingsPath = Path.Combine(SettingsDir, "settings.json");
 
-    public string? LoadSettings()
+    public virtual string? LoadSettings()
     {
         try
         {
@@ -20,7 +20,7 @@ public class SettingsService
         }
     }
 
-    public void SaveSettings(string json)
+    public virtual void SaveSettings(string json)
     {
         Directory.CreateDirectory(SettingsDir);
         File.WriteAllText(SettingsPath, json);
