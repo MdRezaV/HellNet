@@ -15,5 +15,4 @@ public class ContextFileState
     [MaxLength(2048)] public string RelativePath { get; set; } = "";
     public FileStateTag Tag { get; set; }
     [ForeignKey(nameof(WorkspaceId))] public Workspace Workspace { get; set; } = null!;
-    [ForeignKey(nameof(ChatContextId))] public ChatContext? ChatContext { get; set; }
 }

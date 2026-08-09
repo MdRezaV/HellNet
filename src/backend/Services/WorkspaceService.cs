@@ -180,7 +180,7 @@ public class WorkspaceService
             existing.Tag = tag;
         else
             _db.ContextFileStates.Add(new ContextFileState
-                { WorkspaceId = workspaceId, RelativePath = relativePath, Tag = tag });
+                { WorkspaceId = workspaceId, ChatContextId = 0, RelativePath = relativePath, Tag = tag });
 
         await _db.SaveChangesAsync();
     }
@@ -208,7 +208,7 @@ public class WorkspaceService
                 existing.Tag = entry.Tag;
             else
                 _db.ContextFileStates.Add(new ContextFileState
-                    { WorkspaceId = workspaceId, RelativePath = entry.RelativePath, Tag = entry.Tag });
+                    { WorkspaceId = workspaceId, ChatContextId = 0, RelativePath = entry.RelativePath, Tag = entry.Tag });
         }
 
         await _db.SaveChangesAsync();

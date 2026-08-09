@@ -102,10 +102,6 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<ContextFileState>(entity =>
         {
             entity.HasKey(e => new { e.WorkspaceId, e.ChatContextId, e.RelativePath });
-            entity.HasOne(e => e.ChatContext)
-                .WithMany()
-                .HasForeignKey(e => e.ChatContextId)
-                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ContextExpandedDir>(entity =>
