@@ -1,3 +1,5 @@
+using System.Diagnostics;
+using System.IO;
 using System.Text.Json;
 using Hell.Backend.Database;
 using Hell.Backend.Models;
@@ -747,12 +749,13 @@ public class ChatContextService
 
         bool success = block.BlockType switch
         {
-            ContentBlockType.ShellCommand => true,
-            ContentBlockType.Grep => true,
-            ContentBlockType.Find => true,
-            ContentBlockType.Include => true,
-            ContentBlockType.Task => true,
-            ContentBlockType.FeatureRequest => true,
+            ContentBlockType.ShellCommand => await RunShellCommand(block, workspace),
+            ContentBlockType.Grep => await RunGrep(block, workspace),
+            ContentBlockType.Find => await RunFind(block, workspace),
+            ContentBlockType.Include => await RunInclude(block, workspace, fs),
+            ContentBlockType.Task => await RunTask(block, workspaceId),
+            ContentBlockType.Review => await RunReview(block, workspaceId),
+            ContentBlockType.FeatureRequest => await ApplyFeatureRequest(block),
             _ => false
         };
 
@@ -760,12 +763,197 @@ public class ChatContextService
         {
             block.IsExecuted = true;
             await _db.SaveChangesAsync();
-
-            if (block.BlockType == ContentBlockType.FeatureRequest)
-                await ApplyFeatureRequest(block);
         }
 
         return success;
+    }
+
+    private async Task<bool> RunShellCommand(ContentBlock block, string workspace)
+    {
+        ShellCommandData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<ShellCommandData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null || string.IsNullOrWhiteSpace(data.Command)) return false;
+        return await ExecuteShellCommand(workspace, data.Command);
+    }
+
+    private async Task<bool> RunGrep(ContentBlock block, string workspace)
+    {
+        GrepData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<GrepData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        string path = string.IsNullOrEmpty(data.Path) ? "." : data.Path;
+        string command = OperatingSystem.IsWindows()
+            ? $"Select-String -Path \"{Path.Combine(path, "*")}\" -Pattern \"{data.Search}\" -Recurse"
+            : $"grep -rn \"{data.Search}\" \"{path}\"";
+
+        return await ExecuteShellCommand(workspace, command);
+    }
+
+    private async Task<bool> RunFind(ContentBlock block, string workspace)
+    {
+        FindData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<FindData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        string path = string.IsNullOrEmpty(data.Path) ? "." : data.Path;
+        string search = string.IsNullOrEmpty(data.Search) ? "*" : data.Search;
+
+        string command = OperatingSystem.IsWindows()
+            ? $"Get-ChildItem -Path \"{path}\" -Filter \"{search}\" -Recurse | Select-Object FullName"
+            : $"find \"{path}\" -name \"{search}\"";
+
+        return await ExecuteShellCommand(workspace, command);
+    }
+
+    private async Task<bool> RunInclude(ContentBlock block, string workspace, FileSystemService fs)
+    {
+        IncludeData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<IncludeData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null || string.IsNullOrWhiteSpace(data.Path)) return false;
+        if (!fs.FileExists(workspace, data.Path)) return false;
+
+        long contextId = await _db.MessageVariants
+            .Where(v => v.Id == block.MessageVariantId)
+            .Select(v => v.Message.ContextId)
+            .FirstOrDefaultAsync();
+
+        if (contextId == 0) return false;
+
+        await SetContextFileState(contextId, data.Path, FileStateTag.Pending);
+        return true;
+    }
+
+    private async Task<bool> RunTask(ContentBlock block, long workspaceId)
+    {
+        TaskData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<TaskData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        long contextId = await _db.MessageVariants
+            .Where(v => v.Id == block.MessageVariantId)
+            .Select(v => v.Message.ContextId)
+            .FirstOrDefaultAsync();
+
+        if (contextId == 0) return false;
+
+        string title = string.IsNullOrWhiteSpace(data.Description) ? "New Task" : data.Description;
+        await CreateChatContext(
+            workspaceId,
+            title,
+            ChatMode.Coding,
+            block.Id.ToString(),
+            SubContextType.Task,
+            FileStateTag.Pending,
+            "",
+            contextId);
+        return true;
+    }
+
+    private async Task<bool> RunReview(ContentBlock block, long workspaceId)
+    {
+        ReviewData? data;
+        try
+        {
+            data = JsonSerializer.Deserialize<ReviewData>(block.Data);
+        }
+        catch
+        {
+            return false;
+        }
+
+        if (data == null) return false;
+
+        long contextId = await _db.MessageVariants
+            .Where(v => v.Id == block.MessageVariantId)
+            .Select(v => v.Message.ContextId)
+            .FirstOrDefaultAsync();
+
+        if (contextId == 0) return false;
+
+        string title = string.IsNullOrWhiteSpace(data.Criteria) ? "New Review" : data.Criteria;
+        await CreateChatContext(
+            workspaceId,
+            title,
+            ChatMode.Coding,
+            block.Id.ToString(),
+            SubContextType.Review,
+            FileStateTag.Pending,
+            "",
+            contextId);
+        return true;
+    }
+
+    private static async Task<bool> ExecuteShellCommand(string workspace, string command)
+    {
+        string fileName = OperatingSystem.IsWindows() ? "powershell" : "bash";
+        string args = OperatingSystem.IsWindows()
+            ? $"-NoProfile -Command \"{command}\""
+            : $"-c \"{command}\"";
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = args,
+                WorkingDirectory = workspace,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using Process? process = Process.Start(psi);
+            if (process == null) return false;
+
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     private async Task<string?> GetWorkspacePath(long workspaceId)
@@ -780,7 +968,7 @@ public class ChatContextService
     ///     Applies a FeatureRequest block: updates the variant's diff fields
     ///     and recalculates the context's accumulated feature state.
     /// </summary>
-    private async Task ApplyFeatureRequest(ContentBlock block)
+    private async Task<bool> ApplyFeatureRequest(ContentBlock block)
     {
         FeatureRequestData? data;
         try
@@ -790,20 +978,20 @@ public class ChatContextService
         catch (Exception ex)
         {
             _logger.LogError(ex, "Failed to deserialize FeatureRequest data for block {BlockId}", block.Id);
-            return;
+            return false;
         }
 
-        if (data == null) return;
+        if (data == null) return false;
         if (!Enum.TryParse(data.Feature, true, out FeatureFlags flag))
         {
             _logger.LogWarning("Unknown feature flag '{Feature}' in block {BlockId}", data.Feature, block.Id);
-            return;
+            return false;
         }
 
         MessageVariant? variant = await _db.MessageVariants
             .Include(v => v.Message)
             .FirstOrDefaultAsync(v => v.Id == block.MessageVariantId);
-        if (variant == null) return;
+        if (variant == null) return false;
 
         if (data.IsAdd)
             variant.AddedFeatures |= flag;
@@ -828,6 +1016,7 @@ public class ChatContextService
         await _db.ChatContexts
             .Where(c => c.Id == contextId)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, accumulated));
+        return true;
     }
 
     public async Task BatchApplyBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
@@ -1242,4 +1431,11 @@ public class ChatContextService
     private record FileCopyData(string SourcePath, string DestPath);
 
     private record FeatureRequestData(string Feature, bool IsAdd);
+
+    private record ShellCommandData(string Command);
+    private record GrepData(string Path, string Search);
+    private record FindData(string Path, string Search);
+    private record IncludeData(string Path);
+    private record ReviewData(List<string> Files, string Criteria);
+    private record TaskData(List<string> Files, string Description);
 }
