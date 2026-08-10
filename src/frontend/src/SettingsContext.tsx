@@ -281,12 +281,13 @@ export function SettingsProvider({ children }: { children: React.ReactNode }): R
 
   useEffect(() => {
     let cancelled = false
-    apiGet<SettingsState | null>('/settings/load')
+    apiGet<string | null>('/settings/load')
       .then((saved) => {
         if (cancelled) return
         ipcLoadedRef.current = true
         if (saved) {
-          setSettings((prev) => ({ ...prev, ...saved }))
+          const parsed = JSON.parse(saved) as Partial<SettingsState>
+          setSettings((prev) => ({ ...prev, ...parsed }))
         }
       })
       .catch((e) => {
@@ -307,7 +308,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }): R
     } catch (e) {
       console.error('Failed to persist settings to localStorage:', e)
     }
-    apiPost('/settings/save', settings).catch((e) => {
+    apiPost('/settings/save', JSON.stringify(settings)).catch((e) => {
       console.error('Failed to persist settings:', e)
     })
   }, [settings])

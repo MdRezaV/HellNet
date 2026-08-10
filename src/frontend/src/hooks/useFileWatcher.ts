@@ -1,4 +1,5 @@
 import { useEffect, useRef } from 'react'
+import { encode, decode } from '@msgpack/msgpack'
 
 export function useFileWatcher(
   workspacePath: string | null,
@@ -18,15 +19,16 @@ export function useFileWatcher(
     const connect = (): void => {
       if (disposed) return
       ws = new WebSocket('ws://localhost:5158/api/fs/watch')
+      ws.binaryType = 'arraybuffer'
 
       ws.onopen = () => {
         reconnectDelay = 1000
-        ws?.send(JSON.stringify({ workspacePath }))
+        ws?.send(encode({ workspacePath }))
       }
 
       ws.onmessage = (event: MessageEvent) => {
         try {
-          const data = JSON.parse(event.data as string)
+          const data = decode(event.data as ArrayBuffer) as Record<string, string>
           if (data.type === 'changed') {
             onChangeRef.current()
           }
