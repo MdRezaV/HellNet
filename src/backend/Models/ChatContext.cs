@@ -35,9 +35,12 @@ public class ChatContext
     /// <summary>Chat mode (Coding, Planning, Initialize).</summary>
     public ChatMode Mode { get; set; }
 
-    /// <summary>Optional external task identifier.</summary>
+    /// <summary>Optional external sub-context identifier.</summary>
     [MaxLength(256)]
-    public string TaskId { get; set; } = "";
+    public string SubContextId { get; set; } = "";
+
+    /// <summary>Type of sub-context (Task, Review, etc.).</summary>
+    public SubContextType SubContextType { get; set; }
 
     /// <summary>FK to the parent context when this is a sub-task.</summary>
     public long? ParentContextId { get; set; }

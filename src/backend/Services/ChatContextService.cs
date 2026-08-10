@@ -13,11 +13,13 @@ public class ChatContextService
 {
     private readonly HellDbContext _db;
     private readonly ILogger<ChatContextService> _logger;
+    private readonly OutputParserService _parser;
 
-    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger)
+    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger, OutputParserService parser)
     {
         _db = db;
         _logger = logger;
+        _parser = parser;
     }
 
     // ── Context CRUD ──────────────────────────────────────────────────
@@ -26,7 +28,8 @@ public class ChatContextService
         long workspaceId,
         string title,
         ChatMode mode = ChatMode.Coding,
-        string taskId = "",
+        string subContextId = "",
+        SubContextType subContextType = SubContextType.None,
         FileStateTag dirStructureTag = FileStateTag.Pending,
         string messagesPreview = "",
         long? parentContextId = null)
@@ -47,7 +50,8 @@ public class ChatContextService
             CreatedAt = now,
             UpdatedAt = now,
             Mode = mode,
-            TaskId = taskId,
+            SubContextId = subContextId,
+            SubContextType = subContextType,
             DirStructureTag = dirStructureTag,
             MessagesPreview = messagesPreview,
             ParentContextId = parentContextId
@@ -86,7 +90,8 @@ public class ChatContextService
         long id,
         string title,
         ChatMode mode = ChatMode.Coding,
-        string taskId = "",
+        string subContextId = "",
+        SubContextType subContextType = SubContextType.None,
         FileStateTag dirStructureTag = FileStateTag.Pending,
         string messagesPreview = "")
     {
@@ -95,7 +100,8 @@ public class ChatContextService
 
         ctx.Title = title;
         ctx.Mode = mode;
-        ctx.TaskId = taskId;
+        ctx.SubContextId = subContextId;
+        ctx.SubContextType = subContextType;
         ctx.DirStructureTag = dirStructureTag;
         ctx.MessagesPreview = messagesPreview;
         ctx.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
@@ -493,6 +499,93 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
         await TouchContext(variant.Message.ContextId);
+    }
+
+    // ── AI Response Processing ────────────────────────────────────────
+
+    /// <summary>
+    ///     Parses raw AI output text, creates a new variant on the specified message,
+    ///     transitions InQueue context files to Added, and attaches them as diff files
+    ///     on the last user message's active variant.
+    /// </summary>
+    public async Task<long> ProcessAIResponse(long messageId, long workspaceId, string rawText)
+    {
+        Message? message = await _db.Messages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+        if (message == null)
+        {
+            _logger.LogWarning("ProcessAIResponse: message {MessageId} not found", messageId);
+            throw new InvalidOperationException($"Message not found: {messageId}");
+        }
+
+        long contextId = message.ContextId;
+
+        // 1. Parse raw text into content blocks
+        ParseResult parseResult = _parser.Parse(rawText);
+
+        // 2. Create a new variant with parsed blocks
+        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        if (activeVariant != null) activeVariant.IsActive = false;
+
+        int nextIndex = message.Variants.Count > 0
+            ? message.Variants.Max(v => v.VariantIndex) + 1
+            : 0;
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        var newVariant = new MessageVariant
+        {
+            MessageId = messageId,
+            VariantIndex = nextIndex,
+            IsActive = true,
+            CreatedAt = now
+        };
+
+        _db.MessageVariants.Add(newVariant);
+        await _db.SaveChangesAsync();
+
+        await AddBlocks(newVariant.Id, parseResult.Blocks);
+
+        // 3. Query InQueue context file states for this context
+        List<ContextFileState> inQueueFiles = await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId && f.Tag == FileStateTag.InQueue)
+            .ToListAsync();
+
+        // 4. Transition InQueue → Added
+        foreach (ContextFileState fileState in inQueueFiles)
+            fileState.Tag = FileStateTag.Added;
+
+        if (inQueueFiles.Count > 0)
+            await _db.SaveChangesAsync();
+
+        // 5. Find the last user message in the active path and attach files to its active variant
+        if (inQueueFiles.Count > 0)
+        {
+            List<Message> path = await GetActivePath(contextId);
+            Message? lastUserMessage = path.LastOrDefault(m => m.Role == ChatRole.User);
+
+            if (lastUserMessage != null)
+            {
+                MessageVariant? lastUserActiveVariant =
+                    lastUserMessage.Variants.FirstOrDefault(v => v.IsActive);
+
+                if (lastUserActiveVariant != null)
+                {
+                    foreach (ContextFileState fileState in inQueueFiles)
+                        _db.MessageFiles.Add(new MessageFile
+                        {
+                            MessageVariantId = lastUserActiveVariant.Id,
+                            RelativePath = fileState.RelativePath
+                        });
+
+                    await _db.SaveChangesAsync();
+                }
+            }
+        }
+
+        await TouchContext(contextId);
+        return newVariant.Id;
     }
 
     // ── Block actions ────────────────────────────────────────────────

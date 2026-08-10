@@ -280,6 +280,65 @@ public class TaskBlockTests
 
 #endregion
 
+#region ReviewBlock
+
+public class ReviewBlockTests
+{
+    [Fact]
+    public void DefaultProperties()
+    {
+        var block = new ReviewBlock();
+        Assert.Empty(block.Files);
+        Assert.Equal("", block.Criteria);
+        Assert.False(block.IsExecuted);
+    }
+
+    [Fact]
+    public async Task Run_CompletesSuccessfully()
+    {
+        var block = new ReviewBlock();
+        var fs = new FileSystemService(new IgnoreRuleService());
+        await block.Run("/tmp", fs);
+        Assert.True(true);
+    }
+
+    [Fact]
+    public void Clear_ResetsIsExecuted()
+    {
+        var block = new ReviewBlock { IsExecuted = true };
+        block.Clear();
+        Assert.False(block.IsExecuted);
+    }
+
+    [Fact]
+    public void Clear_DoesNotResetFilesOrCriteria()
+    {
+        var block = new ReviewBlock { Files = ["a.cs", "b.cs"], Criteria = "Check for null refs", IsExecuted = true };
+        block.Clear();
+        Assert.False(block.IsExecuted);
+        Assert.Equal(["a.cs", "b.cs"], block.Files);
+        Assert.Equal("Check for null refs", block.Criteria);
+    }
+
+    [Fact]
+    public void Properties_CanBeSet()
+    {
+        var block = new ReviewBlock { Files = ["file1.cs", "file2.cs"], Criteria = "Review error handling", IsExecuted = true };
+        Assert.Equal(["file1.cs", "file2.cs"], block.Files);
+        Assert.Equal("Review error handling", block.Criteria);
+        Assert.True(block.IsExecuted);
+    }
+
+    [Fact]
+    public void Implements_IRunnableBlock()
+    {
+        var block = new ReviewBlock();
+        Assert.IsAssignableFrom<IRunnableBlock>(block);
+    }
+}
+
+#endregion
+
 #region FeatureBlock
 
 public class FeatureBlockTests
@@ -1014,7 +1073,7 @@ public class ActionBlockInterfaceTests : IDisposable
 
     public static TheoryData<IActionBlock> AllActionBlocks => [new FileCreateBlock(), new FileReplaceBlock(), new FileDeleteBlock(), new FileMoveBlock(), new FileCopyBlock()];
 
-    public static TheoryData<IRunnableBlock> AllRunnableBlocks => [new ShellCommandBlock(), new GrepBlock(), new FindBlock(), new IncludeBlock(), new TaskBlock(), new FeatureBlock()];
+    public static TheoryData<IRunnableBlock> AllRunnableBlocks => [new ShellCommandBlock(), new GrepBlock(), new FindBlock(), new IncludeBlock(), new TaskBlock(), new FeatureBlock(), new ReviewBlock()];
 
     public void Dispose()
     {

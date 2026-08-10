@@ -178,7 +178,7 @@ public class ChatContextControllerTests : IAsyncLifetime
         Workspace ws = await SeedWorkspace();
         ChatContext parent = await SeedContext(ws.Id, "Parent");
 
-        var request = new ChatContextController.CreateContextRequest(ws.Id, "Sub Task", ChatMode.Planning, "task-123", FileStateTag.Added, "preview text", parent.Id);
+        var request = new ChatContextController.CreateContextRequest(ws.Id, "Sub Task", ChatMode.Planning, "task-123", SubContextType.Task, FileStateTag.Added, "preview text", parent.Id);
 
         HttpResponseMessage response = await PostMsgPack("/api/chat/context/create", request);
 
@@ -216,7 +216,7 @@ public class ChatContextControllerTests : IAsyncLifetime
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var request = new ChatContextController.UpdateContextRequest(ctx.Id, "Updated", ChatMode.Initialize, "task-456", FileStateTag.InQueue, "new preview");
+        var request = new ChatContextController.UpdateContextRequest(ctx.Id, "Updated", ChatMode.Initialize, "task-456", SubContextType.Task, FileStateTag.InQueue, "new preview");
 
         HttpResponseMessage response = await PostMsgPack("/api/chat/context/update", request);
 
@@ -1110,7 +1110,8 @@ public class ChatContextControllerTests : IAsyncLifetime
         Assert.True(summary.ContainsKey("updatedAt"));
         Assert.Equal((int)FileStateTag.Pending, Convert.ToInt32(summary["dirStructureTag"]));
         Assert.Equal((int)ChatMode.Coding, Convert.ToInt32(summary["mode"]));
-        Assert.Equal("", summary["taskId"].ToString());
+        Assert.Equal("", summary["subContextId"].ToString());
+        Assert.Equal((int)SubContextType.None, Convert.ToInt32(summary["subContextType"]));
         Assert.True(summary.ContainsKey("parentContextId"));
         Assert.Equal("", summary["messagesPreview"].ToString());
         Assert.Equal((int)FeatureFlags.None, Convert.ToInt32(summary["features"]));
@@ -1136,7 +1137,8 @@ public class ChatContextControllerTests : IAsyncLifetime
         Assert.True(full.ContainsKey("updatedAt"));
         Assert.True(full.ContainsKey("dirStructureTag"));
         Assert.True(full.ContainsKey("mode"));
-        Assert.True(full.ContainsKey("taskId"));
+        Assert.True(full.ContainsKey("subContextId"));
+        Assert.True(full.ContainsKey("subContextType"));
         Assert.True(full.ContainsKey("parentContextId"));
         Assert.True(full.ContainsKey("messagesPreview"));
         Assert.True(full.ContainsKey("features"));
@@ -1305,8 +1307,129 @@ public class ChatContextControllerTests : IAsyncLifetime
         Assert.Equal(2, path3.Count);
     }
 
-    // ── Integration: Context pruning ───────────────────────────────────
+        // ── POST /api/chat/message/add-ai-variant ──────────────────────────
+    [Fact]
+    public async Task AddAiVariant_ValidRequest_ReturnsVariantId()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+        (long messageId, _) = await SeedMessage(ctx.Id, ChatRole.User);
 
+        var rawText = "@@FILE test.txt\nhello\n@@END\n@@COMMIT add test";
+        var request = new ChatContextController.AddAIVariantRequest(messageId, ws.Id, rawText);
+        HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var result = await DeserializeResponse<Dictionary<string, object>>(response);
+        Assert.True(Convert.ToInt64(result["variantId"]) > 0);
+    }
+
+    [Fact]
+    public async Task AddAiVariant_InvalidMessageId_ReturnsBadRequest()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        var request = new ChatContextController.AddAIVariantRequest(0, ws.Id, "some text");
+        HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AddAiVariant_EmptyRawText_ReturnsBadRequest()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+        (long messageId, _) = await SeedMessage(ctx.Id, ChatRole.User);
+
+        var request = new ChatContextController.AddAIVariantRequest(messageId, ws.Id, "");
+        HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
+
+        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AddAiVariant_TransitionsInQueueToAdded()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+        (long messageId, _) = await SeedMessage(ctx.Id, ChatRole.User);
+
+        // Seed an InQueue file state
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
+            db.ContextFileStates.Add(new ContextFileState
+            {
+                WorkspaceId = ws.Id,
+                ChatContextId = ctx.Id,
+                RelativePath = "src/new-file.cs",
+                Tag = FileStateTag.InQueue
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var rawText = "@@FILE test.txt\nhello\n@@END\n@@COMMIT add test";
+        var request = new ChatContextController.AddAIVariantRequest(messageId, ws.Id, rawText);
+        HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        // Verify the file state transitioned to Added
+        using IServiceScope verifyScope = _app.Services.CreateScope();
+        var verifyDb = verifyScope.ServiceProvider.GetRequiredService<HellDbContext>();
+        ContextFileState? state = verifyDb.ContextFileStates
+            .FirstOrDefault(f => f.ChatContextId == ctx.Id && f.RelativePath == "src/new-file.cs");
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task AddAiVariant_AddsFilesToLastUserVariant()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+        (long userMsgId, long userVariantId) = await SeedMessage(ctx.Id, ChatRole.User);
+
+        // Add an assistant message after the user message
+        var blocks = new List<ChatContextController.ContentBlockDto> { new(ContentBlockType.Text, "{\"text\":\"reply\"}", "reply") };
+        var addReq = new ChatContextController.AddMessageRequest(ctx.Id, userVariantId, ChatRole.Assistant, blocks);
+        HttpResponseMessage addResp = await PostMsgPack("/api/chat/message/add", addReq);
+        var addResult = await DeserializeResponse<Dictionary<string, object>>(addResp);
+        long assistantMsgId = Convert.ToInt64(addResult["messageId"]);
+
+        // Seed an InQueue file state
+        using (IServiceScope scope = _app.Services.CreateScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
+            db.ContextFileStates.Add(new ContextFileState
+            {
+                WorkspaceId = ws.Id,
+                ChatContextId = ctx.Id,
+                RelativePath = "src/generated.cs",
+                Tag = FileStateTag.InQueue
+            });
+            await db.SaveChangesAsync();
+        }
+
+        var rawText = "@@FILE test.txt\nhello\n@@END\n@@COMMIT add test";
+        var request = new ChatContextController.AddAIVariantRequest(assistantMsgId, ws.Id, rawText);
+        HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
+
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+
+        // Verify the file was attached to the last user message's active variant
+        HttpResponseMessage msgResponse = await _client.GetAsync($"/api/chat/message/{userMsgId}");
+        var msg = await DeserializeResponse<Dictionary<string, object>>(msgResponse);
+        var variants = ((IEnumerable<object>)msg["variants"]).ToList();
+        var variant = AsStringDict(variants[0]);
+        var fileList = ((IEnumerable<object>)variant["files"]).ToList();
+        Assert.Single(fileList);
+        var fileDict = AsStringDict(fileList[0]);
+        Assert.Equal("src/generated.cs", fileDict["relativePath"].ToString());
+    }
+
+    // ── Integration: Context pruning ───────────────────────────────────
     [Fact]
     public async Task CreateContext_ExceedingMaxPerWorkspace_PrunesOldest()
     {

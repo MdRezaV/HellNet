@@ -23,10 +23,17 @@ public class ChatContextTests
     }
 
     [Fact]
-    public void Default_TaskId_IsEmptyString()
+    public void Default_SubContextId_IsEmptyString()
     {
         var ctx = new ChatContext();
-        Assert.Equal("", ctx.TaskId);
+        Assert.Equal("", ctx.SubContextId);
+    }
+
+    [Fact]
+    public void Default_SubContextType_IsNone()
+    {
+        var ctx = new ChatContext();
+        Assert.Equal(SubContextType.None, ctx.SubContextType);
     }
 
     [Fact]
@@ -127,6 +134,20 @@ public class ChatContextTests
     {
         var ctx = new ChatContext { Mode = ChatMode.Initialize };
         Assert.Equal(ChatMode.Initialize, ctx.Mode);
+    }
+
+    [Fact]
+    public void SubContextId_CanBeSet()
+    {
+        var ctx = new ChatContext { SubContextId = "task-123" };
+        Assert.Equal("task-123", ctx.SubContextId);
+    }
+
+    [Fact]
+    public void SubContextType_CanBeSetToReview()
+    {
+        var ctx = new ChatContext { SubContextType = SubContextType.Review };
+        Assert.Equal(SubContextType.Review, ctx.SubContextType);
     }
 
     [Fact]
@@ -1031,16 +1052,45 @@ public class ContentBlockTypeTests
     [InlineData(ContentBlockType.Include, 10)]
     [InlineData(ContentBlockType.Task, 11)]
     [InlineData(ContentBlockType.FeatureRequest, 12)]
+    [InlineData(ContentBlockType.Review, 13)]
     public void HasExpectedValue(ContentBlockType type, int expected)
     {
         Assert.Equal(expected, (int)type);
     }
 
     [Fact]
-    public void HasExactlyThirteenValues()
+    public void HasExactlyFourteenValues()
     {
         ContentBlockType[] values = Enum.GetValues<ContentBlockType>();
-        Assert.Equal(13, values.Length);
+        Assert.Equal(14, values.Length);
+    }
+}
+
+public class SubContextTypeTests
+{
+    [Fact]
+    public void None_HasValue0()
+    {
+        Assert.Equal(0, (int)SubContextType.None);
+    }
+
+    [Fact]
+    public void Task_HasValue1()
+    {
+        Assert.Equal(1, (int)SubContextType.Task);
+    }
+
+    [Fact]
+    public void Review_HasValue2()
+    {
+        Assert.Equal(2, (int)SubContextType.Review);
+    }
+
+    [Fact]
+    public void HasExactlyThreeValues()
+    {
+        SubContextType[] values = Enum.GetValues<SubContextType>();
+        Assert.Equal(3, values.Length);
     }
 }
 

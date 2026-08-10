@@ -75,6 +75,23 @@ public class IncludeBlock : IRunnableBlock
     }
 }
 
+public class ReviewBlock : IRunnableBlock
+{
+    public List<string> Files { get; set; } = [];
+    public string Criteria { get; set; } = "";
+    public bool IsExecuted { get; set; }
+
+    public Task Run(string workspace, FileSystemService fs)
+    {
+        return Task.CompletedTask;
+    }
+
+    public void Clear()
+    {
+        IsExecuted = false;
+    }
+}
+
 public class TaskBlock : IRunnableBlock
 {
     public List<string> Files { get; set; } = [];

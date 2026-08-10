@@ -16,7 +16,7 @@ namespace Hell.Backend.Tests;
 /// <summary>
 ///     Identifiers for every entity created by <see cref="TestHelpers.CreateSeededDbContextAsync" />.
 /// </summary>
-public record SeededData(long WorkspaceId, long ContextId, long MessageId, long VariantId, List<long> BlockIds);
+public record SeededData(long WorkspaceId, long ContextId, long MessageId, long VariantId, List<long> BlockIds, SubContextType SubContextType);
 
 public static class TestHelpers
 {
@@ -104,6 +104,7 @@ public static class TestHelpers
         builder.Services.AddSingleton<FileSystemService>();
         builder.Services.AddSingleton<SettingsService>();
         builder.Services.AddSingleton<PromptEngineService>();
+        builder.Services.AddSingleton<OutputParserService>();
 
         configureServices?.Invoke(builder.Services);
 
@@ -175,7 +176,7 @@ public static class TestHelpers
         foreach (ContentBlock block in blocks) context.ContentBlocks.Add(block);
         await context.SaveChangesAsync();
 
-        var data = new SeededData(workspace.Id, chatContext.Id, message.Id, variant.Id, [.. blocks.Select(b => b.Id)]);
+        var data = new SeededData(workspace.Id, chatContext.Id, message.Id, variant.Id, [.. blocks.Select(b => b.Id)], chatContext.SubContextType);
 
         return (context, connection, data);
     }

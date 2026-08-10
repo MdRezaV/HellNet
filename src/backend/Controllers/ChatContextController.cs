@@ -23,7 +23,8 @@ public static class ChatContextController
                         body.WorkspaceId,
                         body.Title,
                         body.Mode,
-                        body.TaskId ?? "",
+                        body.SubContextId ?? "",
+                        body.SubContextType,
                         body.DirStructureTag,
                         body.MessagesPreview ?? "",
                         body.ParentContextId);
@@ -52,7 +53,8 @@ public static class ChatContextController
                         body.Id,
                         body.Title,
                         body.Mode,
-                        body.TaskId ?? "",
+                        body.SubContextId ?? "",
+                        body.SubContextType,
                         body.DirStructureTag,
                         body.MessagesPreview ?? "");
                     return MessagePackHelper.Empty();
@@ -186,6 +188,30 @@ public static class ChatContextController
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to add message");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/message/add-ai-variant",
+            async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<AddAIVariantRequest>(request);
+                    if (body.MessageId <= 0) return Results.BadRequest("Invalid messageId");
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.RawText)) return Results.BadRequest("RawText is required");
+                    long variantId = await chatService.ProcessAIResponse(body.MessageId, body.WorkspaceId, body.RawText);
+                    return MessagePackHelper.Result(new { variantId });
+                }
+                catch (InvalidOperationException ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController").LogWarning(ex, "AI variant processing failed");
+                    return Results.NotFound(ex.Message);
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to process AI response");
                     return Results.StatusCode(500);
                 }
             });
@@ -379,7 +405,8 @@ public static class ChatContextController
             updatedAt = c.UpdatedAt,
             dirStructureTag = (int)c.DirStructureTag,
             mode = (int)c.Mode,
-            taskId = c.TaskId,
+            subContextId = c.SubContextId,
+            subContextType = (int)c.SubContextType,
             parentContextId = c.ParentContextId,
             messagesPreview = c.MessagesPreview,
             features = (int)c.Features
@@ -397,7 +424,8 @@ public static class ChatContextController
             updatedAt = c.UpdatedAt,
             dirStructureTag = (int)c.DirStructureTag,
             mode = (int)c.Mode,
-            taskId = c.TaskId,
+            subContextId = c.SubContextId,
+            subContextType = (int)c.SubContextType,
             parentContextId = c.ParentContextId,
             messagesPreview = c.MessagesPreview,
             features = (int)c.Features,
@@ -452,7 +480,8 @@ public static class ChatContextController
         long WorkspaceId,
         string Title,
         ChatMode Mode = ChatMode.Coding,
-        string? TaskId = null,
+        string? SubContextId = null,
+        SubContextType SubContextType = SubContextType.None,
         FileStateTag DirStructureTag = FileStateTag.Pending,
         string? MessagesPreview = null,
         long? ParentContextId = null);
@@ -461,7 +490,8 @@ public static class ChatContextController
         long Id,
         string Title,
         ChatMode Mode = ChatMode.Coding,
-        string? TaskId = null,
+        string? SubContextId = null,
+        SubContextType SubContextType = SubContextType.None,
         FileStateTag DirStructureTag = FileStateTag.Pending,
         string? MessagesPreview = null);
 
@@ -480,6 +510,8 @@ public static class ChatContextController
         List<MessageFileDto>? Files = null);
 
     public record AddMessageFilesRequest(List<MessageFileDto> Files);
+
+    public record AddAIVariantRequest(long MessageId, long WorkspaceId, string RawText);
 
     public record ContentBlockDto(ContentBlockType BlockType, string Data, string SearchText);
 

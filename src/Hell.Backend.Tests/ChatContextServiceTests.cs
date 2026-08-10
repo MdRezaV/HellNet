@@ -16,7 +16,7 @@ public class ChatContextServiceTests : IDisposable
     public ChatContextServiceTests()
     {
         (_db, _connection) = TestHelpers.CreateInMemoryDbContext();
-        _service = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        _service = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), new OutputParserService());
         _tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(_tempDir);
     }
@@ -38,7 +38,7 @@ public class ChatContextServiceTests : IDisposable
 
     private async Task<ChatContext> SeedContext(long workspaceId)
     {
-        var ctx = new ChatContext { WorkspaceId = workspaceId, Title = "Test Context", CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds() };
+        var ctx = new ChatContext { WorkspaceId = workspaceId, Title = "Test Context", CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(), SubContextId = "", SubContextType = SubContextType.None };
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
         return ctx;
@@ -65,6 +65,36 @@ public class ChatContextServiceTests : IDisposable
     public async Task CreateChatContext_NonExistentWorkspace_ThrowsInvalidOperationException()
     {
         await Assert.ThrowsAsync<InvalidOperationException>(() => _service.CreateChatContext(99999, "Orphan"));
+    }
+
+    [Fact]
+    public async Task CreateChatContext_WithSubContext_SetsFields()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        long id = await _service.CreateChatContext(ws.Id, "Sub Context", subContextId: "task-123", subContextType: SubContextType.Task);
+
+        Assert.True(id > 0);
+
+        ChatContext? ctx = await _db.ChatContexts.FindAsync(id);
+        Assert.NotNull(ctx);
+        Assert.Equal("task-123", ctx.SubContextId);
+        Assert.Equal(SubContextType.Task, ctx.SubContextType);
+    }
+
+    [Fact]
+    public async Task CreateChatContext_WithSubContext_ReviewType_SetsFields()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        long id = await _service.CreateChatContext(ws.Id, "Review Context", subContextId: "review-456", subContextType: SubContextType.Review);
+
+        Assert.True(id > 0);
+
+        ChatContext? ctx = await _db.ChatContexts.FindAsync(id);
+        Assert.NotNull(ctx);
+        Assert.Equal("review-456", ctx.SubContextId);
+        Assert.Equal(SubContextType.Review, ctx.SubContextType);
     }
 
     // ── (2) AddMessage ────────────────────────────────────────────────

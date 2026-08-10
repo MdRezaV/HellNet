@@ -16,6 +16,7 @@ public class PromptEngineServiceTests : IDisposable
     private readonly PromptEngineService _engine;
     private readonly FileSystemService _fileSystemService;
     private readonly IgnoreRuleService _ignoreRuleService;
+    private readonly OutputParserService _outputParserService;
     private readonly IServiceScopeFactory _scopeFactory;
     private readonly ServiceProvider _serviceProvider;
     private readonly string _tempWorkspace;
@@ -27,11 +28,13 @@ public class PromptEngineServiceTests : IDisposable
 
         _ignoreRuleService = new IgnoreRuleService();
         _fileSystemService = new FileSystemService(_ignoreRuleService);
+        _outputParserService = new OutputParserService();
 
         var services = new ServiceCollection();
         services.AddSingleton(_db);
         services.AddSingleton(_fileSystemService);
         services.AddSingleton(_ignoreRuleService);
+        services.AddSingleton(_outputParserService);
         services.AddScoped<WorkspaceService>();
         services.AddScoped<ChatContextService>();
         services.AddSingleton<SettingsService>();
@@ -41,7 +44,7 @@ public class PromptEngineServiceTests : IDisposable
         _serviceProvider = services.BuildServiceProvider();
         _scopeFactory = TestHelpers.CreateMockScopeFactory(_serviceProvider);
 
-        _workspaceService = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>());
+        _workspaceService = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>(), _fileSystemService);
         _engine = new PromptEngineService(_workspaceService, _fileSystemService, _scopeFactory, TestHelpers.CreateMockLogger<PromptEngineService>());
 
         _tempWorkspace = Path.Combine(Path.GetTempPath(), $"hell_prompt_test_{Guid.NewGuid()}");
@@ -343,7 +346,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "file1.ts"), "content1");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "file1.ts", FileStateTag.Pending);
 
@@ -361,7 +364,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "queued.ts"), "queued content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "queued.ts", FileStateTag.InQueue);
 
@@ -377,7 +380,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "added.ts"), "added content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
@@ -392,7 +395,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "pending.ts"), "pending content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
@@ -410,7 +413,7 @@ public class PromptEngineServiceTests : IDisposable
         File.WriteAllText(Path.Combine(_tempWorkspace, "b.ts"), "b");
         File.WriteAllText(Path.Combine(_tempWorkspace, "c.ts"), "c");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.Pending);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
@@ -430,7 +433,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "variant-file.ts"), "variant content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message with file
@@ -450,7 +453,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         File.WriteAllText(Path.Combine(_tempWorkspace, "variant-file2.ts"), "variant content 2");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         long userMsgId = await chatService.AddMessage(contextId, null, ChatRole.User, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello")], [new MessageFileInput("variant-file2.ts")]);
@@ -467,7 +470,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "nonexistent.ts", FileStateTag.InQueue);
 
@@ -483,7 +486,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         ChatContext? ctx = await _db.ChatContexts.FindAsync(contextId);
@@ -503,7 +506,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
@@ -516,7 +519,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message
@@ -542,7 +545,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Set context features
@@ -575,7 +578,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message only (last message is user, not assistant)
@@ -600,7 +603,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "file.ts", FileStateTag.InQueue);
 
@@ -617,7 +620,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
@@ -634,7 +637,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
@@ -651,7 +654,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.InQueue);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
@@ -689,7 +692,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
@@ -706,7 +709,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "queued.ts", FileStateTag.InQueue);
 
@@ -723,7 +726,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
@@ -740,7 +743,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.Added);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
@@ -777,7 +780,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Test");
 
         _engine.SetMode(workspaceId, ChatMode.Planning);
@@ -793,7 +796,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Test");
 
         _engine.SetMode(workspaceId, ChatMode.Initialize);
@@ -809,7 +812,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long firstId = await chatService.CreateChatContext(workspaceId, "First");
 
         // Small delay to ensure different timestamps
@@ -1137,7 +1140,7 @@ public class PromptEngineServiceTests : IDisposable
         ChatContext? ctx = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
         Assert.NotNull(ctx);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         List<Message> path = await chatService.GetActivePath(ctx.Id);
         if (path.Count > 0)
         {
@@ -1172,7 +1175,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Empty");
 
         Exception? exception = await Record.ExceptionAsync(() => Task.Run(() => _engine.AcknowledgePaste(workspaceId)));
@@ -1184,7 +1187,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>());
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Empty");
 
         Exception? exception = await Record.ExceptionAsync(() => Task.Run(() => _engine.ResetSession(workspaceId)));

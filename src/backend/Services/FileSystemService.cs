@@ -162,6 +162,28 @@ public class FileSystemService
         return File.Exists(fullPath);
     }
 
+    public List<string> ListFilesInDirectory(string workspace, string relativeDirPath)
+    {
+        var results = new List<string>();
+        string dirPath = Path.Combine(workspace, relativeDirPath);
+        if (!Directory.Exists(dirPath)) return results;
+
+        try
+        {
+            foreach (string file in Directory.EnumerateFiles(dirPath, "*", SearchOption.AllDirectories))
+            {
+                string rel = Path.GetRelativePath(workspace, file).Replace('\\', '/');
+                results.Add(rel);
+            }
+        }
+        catch
+        {
+            // Directory not accessible
+        }
+
+        return results;
+    }
+
     public List<string> SearchFilesByName(string workspace, string pattern)
     {
         var results = new List<string>();

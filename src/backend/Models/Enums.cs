@@ -27,7 +27,15 @@ public enum ContentBlockType
     Find = 9,
     Include = 10,
     Task = 11,
-    FeatureRequest = 12
+    FeatureRequest = 12,
+    Review = 13
+}
+
+public enum SubContextType
+{
+    None = 0,
+    Task = 1,
+    Review = 2
 }
 
 public enum FileStateTag

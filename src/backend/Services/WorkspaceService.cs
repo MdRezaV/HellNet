@@ -8,12 +8,14 @@ namespace Hell.Backend.Services;
 public class WorkspaceService
 {
     private readonly HellDbContext _db;
+    private readonly FileSystemService _fs;
     private readonly ILogger<WorkspaceService> _logger;
 
-    public WorkspaceService(HellDbContext db, ILogger<WorkspaceService> logger)
+    public WorkspaceService(HellDbContext db, ILogger<WorkspaceService> logger, FileSystemService fs)
     {
         _db = db;
         _logger = logger;
+        _fs = fs;
     }
 
     public static string NormalizeWorkspacePath(string path)
@@ -275,6 +277,103 @@ public class WorkspaceService
 
         _db.ContextExpandedDirs.RemoveRange(all);
         await _db.SaveChangesAsync();
+    }
+
+    // ── Toggle ───────────────────────────────────────────────────────
+    public async Task<(bool Success, string? Error)> ToggleFileState(long workspaceId, string relativePath,
+        bool isDirectory, bool isChecked)
+    {
+        string? workspacePath = await GetWorkspacePath(workspaceId);
+        if (workspacePath == null) return (false, "Workspace not found");
+
+        if (isChecked)
+        {
+            if (isDirectory)
+            {
+                List<string> files = _fs.ListFilesInDirectory(workspacePath, relativePath);
+                List<ContextFileState> existingStates = await _db.ContextFileStates
+                    .Where(f => f.WorkspaceId == workspaceId && files.Contains(f.RelativePath))
+                    .ToListAsync();
+                Dictionary<string, ContextFileState> stateMap = existingStates.ToDictionary(f => f.RelativePath);
+
+                foreach (string file in files)
+                {
+                    if (stateMap.TryGetValue(file, out ContextFileState? state))
+                    {
+                        if (state.Tag == FileStateTag.Added) continue;
+                        state.Tag = FileStateTag.Pending;
+                    }
+                    else
+                    {
+                        _db.ContextFileStates.Add(new ContextFileState
+                        {
+                            WorkspaceId = workspaceId, ChatContextId = 0,
+                            RelativePath = file, Tag = FileStateTag.Pending
+                        });
+                    }
+                }
+            }
+            else
+            {
+                ContextFileState? existing = await _db.ContextFileStates
+                    .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+
+                if (existing != null)
+                {
+                    if (existing.Tag != FileStateTag.Added)
+                        existing.Tag = FileStateTag.Pending;
+                }
+                else
+                {
+                    _db.ContextFileStates.Add(new ContextFileState
+                    {
+                        WorkspaceId = workspaceId, ChatContextId = 0,
+                        RelativePath = relativePath, Tag = FileStateTag.Pending
+                    });
+                }
+            }
+
+            await _db.SaveChangesAsync();
+            return (true, null);
+        }
+
+        // Uncheck
+        if (!isDirectory)
+        {
+            ContextFileState? existing = await _db.ContextFileStates
+                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+
+            if (existing != null && existing.Tag == FileStateTag.Added)
+                return (false, "Cannot uncheck a file in Added state");
+
+            if (existing != null)
+            {
+                _db.ContextFileStates.Remove(existing);
+                await _db.SaveChangesAsync();
+            }
+
+            return (true, null);
+        }
+
+        // Directory uncheck
+        List<string> dirFiles = _fs.ListFilesInDirectory(workspacePath, relativePath);
+        if (dirFiles.Count == 0) return (true, null);
+
+        List<ContextFileState> dirStates = await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath))
+            .ToListAsync();
+
+        Dictionary<string, FileStateTag> tagMap = dirStates.ToDictionary(f => f.RelativePath, f => f.Tag);
+        bool allAdded = dirFiles.All(f => tagMap.TryGetValue(f, out FileStateTag tag) && tag == FileStateTag.Added);
+
+        if (allAdded)
+            return (false, "Cannot uncheck: all files in directory are in Added state");
+
+        List<ContextFileState> toRemove = dirStates.Where(f => f.Tag != FileStateTag.Added).ToList();
+        _db.ContextFileStates.RemoveRange(toRemove);
+        await _db.SaveChangesAsync();
+
+        return (true, null);
     }
 
     // ── Prune ─────────────────────────────────────────────────────────

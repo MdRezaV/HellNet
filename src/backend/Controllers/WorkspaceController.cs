@@ -223,6 +223,29 @@ public static class WorkspaceController
                 }
             });
 
+        group.MapPost("/file-state/toggle",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<ToggleFileStateRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.RelativePath))
+                        return Results.BadRequest("RelativePath is required");
+
+                    (bool success, string? error) = await ws.ToggleFileState(
+                        body.WorkspaceId, body.RelativePath, body.IsDirectory, body.IsChecked);
+
+                    if (!success) return Results.Conflict(new { error });
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to toggle file state");
+                    return Results.StatusCode(500);
+                }
+            });
+
         group.MapPost("/file-state/clear",
             async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
             {
@@ -347,6 +370,8 @@ public static class WorkspaceController
     public record FileStateEntryDto(string RelativePath, FileStateTag Tag);
 
     public record BatchRemoveFileStatesRequest(long WorkspaceId, List<string> RelativePaths);
+
+    public record ToggleFileStateRequest(long WorkspaceId, string RelativePath, bool IsDirectory, bool IsChecked);
 
     public record ClearFileStatesRequest(long WorkspaceId);
 

@@ -12,6 +12,7 @@ public class WorkspaceControllerTests : IAsyncLifetime
     private WebApplication _app = null!;
     private HttpClient _client = null!;
     private string _dbPath = null!;
+    private string _tempDir = null!;
 
     public async Task InitializeAsync()
     {
@@ -20,6 +21,8 @@ public class WorkspaceControllerTests : IAsyncLifetime
         await _app.StartAsync();
         string address = _app.Urls.First();
         _client = new HttpClient { BaseAddress = new Uri(address) };
+        _tempDir = Path.Combine(Path.GetTempPath(), $"hell-toggle-test-{Guid.NewGuid():N}");
+        Directory.CreateDirectory(_tempDir);
     }
 
     public async Task DisposeAsync()
@@ -28,6 +31,7 @@ public class WorkspaceControllerTests : IAsyncLifetime
         await _app.StopAsync();
         await _app.DisposeAsync();
         if (File.Exists(_dbPath)) File.Delete(_dbPath);
+        if (Directory.Exists(_tempDir)) Directory.Delete(_tempDir, true);
     }
 
     // ── HTTP helpers ─────────────────────────────────────────────────
@@ -62,6 +66,33 @@ public class WorkspaceControllerTests : IAsyncLifetime
         resp.EnsureSuccessStatusCode();
         var result = await ReadMsgPack<Dictionary<string, long>>(resp);
         return result["id"];
+    }
+
+    private async Task<Dictionary<string, int>> GetFileStateTags(long workspaceId)
+    {
+        HttpResponseMessage resp = await GetMsgPack($"/api/workspace/{workspaceId}/state");
+        resp.EnsureSuccessStatusCode();
+        byte[] bytes = await resp.Content.ReadAsByteArrayAsync();
+        var state = MessagePackSerializer.Deserialize<Dictionary<string, object>>(bytes, MessagePackHelper.Options);
+
+        var result = new Dictionary<string, int>();
+        if (state == null) return result;
+        if (!state.TryGetValue("fileStates", out object? fsObj) || fsObj == null) return result;
+
+        if (fsObj is IEnumerable<object> items)
+        {
+            foreach (object? item in items)
+            {
+                if (item is Dictionary<object, object> entry)
+                {
+                    string path = entry.GetValueOrDefault("relativePath")?.ToString() ?? "";
+                    int tag = Convert.ToInt32(entry.GetValueOrDefault("tag") ?? 0);
+                    if (!string.IsNullOrEmpty(path)) result[path] = tag;
+                }
+            }
+        }
+
+        return result;
     }
 
     // ── POST /api/workspace/touch ────────────────────────────────────
@@ -934,5 +965,156 @@ public class WorkspaceControllerTests : IAsyncLifetime
         var list = await ReadMsgPack<List<WorkspaceController.WorkspaceDto>>(resp);
 
         Assert.True(list.Count <= Workspace.MaxCount);
+    }
+
+    // ── POST /api/workspace/file-state/toggle ─────────────────────────
+
+    [Fact]
+    public async Task ToggleFileState_CheckFile_SetsPending()
+    {
+        long id = await TouchWorkspace("/tmp/toggle-check-file");
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "file.txt", false, true));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.True(tags.ContainsKey("file.txt"));
+        Assert.Equal((int)FileStateTag.Pending, tags["file.txt"]);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_UncheckFile_RemovesState()
+    {
+        long id = await TouchWorkspace("/tmp/toggle-uncheck-file");
+
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "file.txt", FileStateTag.Pending));
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "file.txt", false, false));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.False(tags.ContainsKey("file.txt"));
+    }
+
+    [Fact]
+    public async Task ToggleFileState_UncheckAddedFile_DoesNotRemove()
+    {
+        long id = await TouchWorkspace("/tmp/toggle-uncheck-added");
+
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "file.txt", FileStateTag.Added));
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "file.txt", false, false));
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.True(tags.ContainsKey("file.txt"));
+        Assert.Equal((int)FileStateTag.Added, tags["file.txt"]);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_CheckDirectory_SetsAllFilesPending()
+    {
+        string subDir = Path.Combine(_tempDir, "checkdir");
+        Directory.CreateDirectory(subDir);
+        await File.WriteAllTextAsync(Path.Combine(subDir, "a.txt"), "a");
+        await File.WriteAllTextAsync(Path.Combine(subDir, "b.txt"), "b");
+
+        long id = await TouchWorkspace(_tempDir);
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "checkdir", true, true));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.True(tags.ContainsKey("checkdir/a.txt"));
+        Assert.Equal((int)FileStateTag.Pending, tags["checkdir/a.txt"]);
+        Assert.True(tags.ContainsKey("checkdir/b.txt"));
+        Assert.Equal((int)FileStateTag.Pending, tags["checkdir/b.txt"]);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_UncheckDirectory_RemovesNonAddedFiles()
+    {
+        string subDir = Path.Combine(_tempDir, "uncheckdir");
+        Directory.CreateDirectory(subDir);
+        await File.WriteAllTextAsync(Path.Combine(subDir, "x.txt"), "x");
+        await File.WriteAllTextAsync(Path.Combine(subDir, "y.txt"), "y");
+        await File.WriteAllTextAsync(Path.Combine(subDir, "z.txt"), "z");
+
+        long id = await TouchWorkspace(_tempDir);
+
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "uncheckdir/x.txt", FileStateTag.Pending));
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "uncheckdir/y.txt", FileStateTag.Pending));
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "uncheckdir/z.txt", FileStateTag.Added));
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "uncheckdir", true, false));
+
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.False(tags.ContainsKey("uncheckdir/x.txt"));
+        Assert.False(tags.ContainsKey("uncheckdir/y.txt"));
+        Assert.True(tags.ContainsKey("uncheckdir/z.txt"));
+        Assert.Equal((int)FileStateTag.Added, tags["uncheckdir/z.txt"]);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_UncheckDirectory_AllAdded_Rejects()
+    {
+        string subDir = Path.Combine(_tempDir, "alladded");
+        Directory.CreateDirectory(subDir);
+        await File.WriteAllTextAsync(Path.Combine(subDir, "p.txt"), "p");
+        await File.WriteAllTextAsync(Path.Combine(subDir, "q.txt"), "q");
+
+        long id = await TouchWorkspace(_tempDir);
+
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "alladded/p.txt", FileStateTag.Added));
+        await PostMsgPack("/api/workspace/file-state/set",
+            new WorkspaceController.SetFileStateRequest(id, "alladded/q.txt", FileStateTag.Added));
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "alladded", true, false));
+
+        Assert.Equal(HttpStatusCode.Conflict, resp.StatusCode);
+
+        Dictionary<string, int> tags = await GetFileStateTags(id);
+        Assert.True(tags.ContainsKey("alladded/p.txt"));
+        Assert.Equal((int)FileStateTag.Added, tags["alladded/p.txt"]);
+        Assert.True(tags.ContainsKey("alladded/q.txt"));
+        Assert.Equal((int)FileStateTag.Added, tags["alladded/q.txt"]);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_InvalidWorkspaceId_Returns400()
+    {
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(0, "file.txt", false, true));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task ToggleFileState_EmptyRelativePath_Returns400()
+    {
+        long id = await TouchWorkspace("/tmp/toggle-empty-path");
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
+            new WorkspaceController.ToggleFileStateRequest(id, "", false, true));
+
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 }

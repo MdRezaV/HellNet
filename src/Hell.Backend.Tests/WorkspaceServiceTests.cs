@@ -11,12 +11,14 @@ public class WorkspaceServiceTests : IDisposable
 {
     private readonly SqliteConnection _connection;
     private readonly HellDbContext _db;
+    private readonly FileSystemService _fileSystemService;
     private readonly WorkspaceService _service;
 
     public WorkspaceServiceTests()
     {
         (_db, _connection) = TestHelpers.CreateInMemoryDbContext();
-        _service = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>());
+        _fileSystemService = new FileSystemService(new IgnoreRuleService());
+        _service = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>(), _fileSystemService);
     }
 
     public void Dispose()
