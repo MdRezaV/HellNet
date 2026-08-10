@@ -392,6 +392,72 @@ public static class ChatContextController
                     return Results.StatusCode(500);
                 }
             });
+
+        // ── Context File States ──────────────────────────────────────
+
+        group.MapGet("/context/{id}/file-states",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    List<ContextFileState> states = await chatService.GetContextFileStates(id);
+                    return MessagePackHelper.Result(states.Select(s => new
+                    {
+                        relativePath = s.RelativePath,
+                        tag = (int)s.Tag
+                    }).ToList());
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to get file states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/file-state/toggle",
+            async (long id, HttpRequest request, ChatContextService chatService, FileSystemService fs,
+                ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<ToggleContextFileStateRequest>(request);
+                    if (string.IsNullOrWhiteSpace(body.RelativePath))
+                        return Results.BadRequest("RelativePath is required");
+
+                    (bool success, string? error) = await chatService.ToggleContextFileState(
+                        id, body.RelativePath, body.IsDirectory, body.IsChecked, fs);
+
+                    if (!success) return Results.Conflict(new { error });
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to toggle file state for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/file-state/batch-set",
+            async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchSetContextFileStatesRequest>(request);
+                    if (body.States == null || body.States.Count == 0)
+                        return Results.BadRequest("States are required");
+                    await chatService.BatchSetContextFileStates(id,
+                        [.. body.States.Select(s => (s.RelativePath, s.Tag))]);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to batch set file states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
     }
 
     private static object MapContextSummary(ChatContext c)
@@ -516,4 +582,10 @@ public static class ChatContextController
     public record ContentBlockDto(ContentBlockType BlockType, string Data, string SearchText);
 
     public record MessageFileDto(string RelativePath);
+
+    public record ToggleContextFileStateRequest(string RelativePath, bool IsDirectory, bool IsChecked);
+
+    public record BatchSetContextFileStatesRequest(List<ContextFileStateDto> States);
+
+    public record ContextFileStateDto(string RelativePath, FileStateTag Tag);
 }

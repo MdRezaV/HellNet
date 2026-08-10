@@ -1103,6 +1103,105 @@ public class ChatContextService
         await _db.SaveChangesAsync();
     }
 
+    public async Task<(bool Success, string? Error)> ToggleContextFileState(
+        long contextId, string relativePath, bool isDirectory, bool isChecked, FileSystemService fs)
+    {
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstOrDefaultAsync();
+
+        string? workspacePath = await GetWorkspacePath(workspaceId);
+        if (workspacePath == null) return (false, "Workspace not found");
+
+        if (isChecked)
+        {
+            if (isDirectory)
+            {
+                List<string> files = fs.ListFilesInDirectory(workspacePath, relativePath);
+                List<ContextFileState> existingStates = await _db.ContextFileStates
+                    .Where(f => f.ChatContextId == contextId && files.Contains(f.RelativePath))
+                    .ToListAsync();
+                Dictionary<string, ContextFileState> stateMap = existingStates.ToDictionary(f => f.RelativePath);
+
+                foreach (string file in files)
+                {
+                    if (stateMap.TryGetValue(file, out ContextFileState? state))
+                    {
+                        if (state.Tag == FileStateTag.Added) continue;
+                        state.Tag = FileStateTag.Pending;
+                    }
+                    else
+                    {
+                        _db.ContextFileStates.Add(new ContextFileState
+                        {
+                            WorkspaceId = workspaceId, ChatContextId = contextId,
+                            RelativePath = file, Tag = FileStateTag.Pending
+                        });
+                    }
+                }
+            }
+            else
+            {
+                ContextFileState? existing = await _db.ContextFileStates
+                    .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
+
+                if (existing != null)
+                {
+                    if (existing.Tag != FileStateTag.Added)
+                        existing.Tag = FileStateTag.Pending;
+                }
+                else
+                {
+                    _db.ContextFileStates.Add(new ContextFileState
+                    {
+                        WorkspaceId = workspaceId, ChatContextId = contextId,
+                        RelativePath = relativePath, Tag = FileStateTag.Pending
+                    });
+                }
+            }
+
+            await _db.SaveChangesAsync();
+            return (true, null);
+        }
+
+        if (!isDirectory)
+        {
+            ContextFileState? existing = await _db.ContextFileStates
+                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
+
+            if (existing != null && existing.Tag == FileStateTag.Added)
+                return (false, "Cannot uncheck a file in Added state");
+
+            if (existing != null)
+            {
+                _db.ContextFileStates.Remove(existing);
+                await _db.SaveChangesAsync();
+            }
+
+            return (true, null);
+        }
+
+        List<string> dirFiles = fs.ListFilesInDirectory(workspacePath, relativePath);
+        if (dirFiles.Count == 0) return (true, null);
+
+        List<ContextFileState> dirStates = await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId && dirFiles.Contains(f.RelativePath))
+            .ToListAsync();
+
+        Dictionary<string, FileStateTag> tagMap = dirStates.ToDictionary(f => f.RelativePath, f => f.Tag);
+        bool allAdded = dirFiles.All(f => tagMap.TryGetValue(f, out FileStateTag tag) && tag == FileStateTag.Added);
+
+        if (allAdded)
+            return (false, "Cannot uncheck: all files in directory are in Added state");
+
+        List<ContextFileState> toRemove = dirStates.Where(f => f.Tag != FileStateTag.Added).ToList();
+        _db.ContextFileStates.RemoveRange(toRemove);
+        await _db.SaveChangesAsync();
+
+        return (true, null);
+    }
+
 // ── Helpers ───────────────────────────────────────────────────────
     private async Task TouchContext(long contextId)
     {
