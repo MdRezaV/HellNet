@@ -5,11 +5,16 @@ namespace Hell.Backend.Models.Actions;
 public class FileCreateBlock : IActionBlock
 {
     public string Path { get; set; } = "";
+    public string OldContent { get; set; } = "";
     public string Content { get; set; } = "";
     public bool IsApplied { get; set; }
 
     public Task Apply(string workspace, FileSystemService fs)
     {
+        FileReadResult result = fs.ReadFileContent(workspace, Path);
+        if (result is { Exists: true, Error: false, Content: not null })
+            OldContent = result.Content;
+        
         fs.WriteFile(workspace, Path, Content);
         IsApplied = true;
         return Task.CompletedTask;
@@ -17,8 +22,17 @@ public class FileCreateBlock : IActionBlock
 
     public Task UnApply(string workspace, FileSystemService fs)
     {
-        fs.DeleteFile(workspace, Path);
+        if (string.IsNullOrEmpty(OldContent))
+        {
+            fs.DeleteFile(workspace, Path);
+        }
+        else
+        {
+            fs.WriteFile(workspace, Path, OldContent);
+        }
+        
         IsApplied = false;
+
         return Task.CompletedTask;
     }
 
