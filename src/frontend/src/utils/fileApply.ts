@@ -16,31 +16,31 @@ export const FILE_CACHE_MAX = 256
 
 export const fileContentCache = new Map<string, Promise<FileState>>()
 
-export function invalidateFileContentCache(workspace: string, path: string): void {
-  fileContentCache.delete(`${workspace}::${path}`)
-  window.dispatchEvent(new CustomEvent('file-content-invalidated', { detail: { workspace, path } }))
+export function invalidateFileContentCache(workspaceId: number, path: string): void {
+  fileContentCache.delete(`${workspaceId}::${path}`)
+  window.dispatchEvent(new CustomEvent('file-content-invalidated', { detail: { workspaceId, path } }))
 }
 
-export function invalidateWorkspaceFileCache(workspace: string): void {
+export function invalidateWorkspaceFileCache(workspaceId: number): void {
   for (const key of fileContentCache.keys()) {
-    if (key.startsWith(`${workspace}::`)) {
+    if (key.startsWith(`${workspaceId}::`)) {
       fileContentCache.delete(key)
     }
   }
-  window.dispatchEvent(new CustomEvent('workspace-files-invalidated', { detail: { workspace } }))
+  window.dispatchEvent(new CustomEvent('workspace-files-invalidated', { detail: { workspaceId } }))
 }
 
-export async function readFile(workspace: string, path: string): Promise<FileState> {
-  return apiPost<FileState>('/fs/read-file', { workspace, relativePath: path })
+export async function readFile(workspaceId: number, path: string): Promise<FileState> {
+  return apiPost<FileState>('/fs/read-file', { WorkspaceId: workspaceId, RelativePath: path })
 }
 
 export async function applyFileWrite(
-  workspace: string,
+  workspaceId: number,
   path: string,
   content: string
 ): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/write-file', { workspace, relativePath: path, content })
+    return await apiPost<ApplyResult>('/fs/write-file', { WorkspaceId: workspaceId, RelativePath: path, Content: content })
   } catch (e) {
     console.error('Failed to write file:', e)
     return { success: false, error: String(e) }
@@ -48,13 +48,13 @@ export async function applyFileWrite(
 }
 
 export async function applyFileReplace(
-  workspace: string,
+  workspaceId: number,
   path: string,
   oldCode: string,
   newCode: string
 ): Promise<ApplyResult> {
   try {
-    const fileResult = await readFile(workspace, path)
+    const fileResult = await readFile(workspaceId, path)
     if (!fileResult.exists || fileResult.content === null) {
       return { success: false, error: 'File not found' }
     }
@@ -68,14 +68,14 @@ export async function applyFileReplace(
         content.slice(0, exactIdx) +
         normalizedNewCode +
         content.slice(exactIdx + normalizedOldCode.length)
-      return applyFileWrite(workspace, path, newContent)
+      return applyFileWrite(workspaceId, path, newContent)
     }
 
     const loose = findLooseMatch(content, normalizedOldCode)
     if (loose) {
       const newContent =
         content.slice(0, loose.start) + normalizedNewCode + content.slice(loose.end)
-      return applyFileWrite(workspace, path, newContent)
+      return applyFileWrite(workspaceId, path, newContent)
     }
 
     return { success: false, error: 'Search text not found in file' }
@@ -86,13 +86,13 @@ export async function applyFileReplace(
 }
 
 export async function unapplyFileReplace(
-  workspace: string,
+  workspaceId: number,
   path: string,
   oldCode: string,
   newCode: string
 ): Promise<ApplyResult> {
   try {
-    const fileResult = await readFile(workspace, path)
+    const fileResult = await readFile(workspaceId, path)
     if (!fileResult.exists || fileResult.content === null) {
       return { success: false, error: 'File not found' }
     }
@@ -106,7 +106,7 @@ export async function unapplyFileReplace(
         content.slice(0, exactIdx) +
         normalizedOldCode +
         content.slice(exactIdx + normalizedNewCode.length)
-      return applyFileWrite(workspace, path, newContent)
+      return applyFileWrite(workspaceId, path, newContent)
     }
 
     return { success: false, error: 'Applied text not found in file' }
@@ -162,21 +162,21 @@ export function detectReplaceState(
 }
 
 export async function applyFileMove(
-  workspace: string,
+  workspaceId: number,
   oldPath: string,
   newPath: string
 ): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/move-file', { workspace, oldPath, newPath })
+    return await apiPost<ApplyResult>('/fs/move-file', { WorkspaceId: workspaceId, OldPath: oldPath, NewPath: newPath })
   } catch (e) {
     console.error('Failed to apply move:', e)
     return { success: false, error: String(e) }
   }
 }
 
-export async function applyFileDelete(workspace: string, path: string): Promise<ApplyResult> {
+export async function applyFileDelete(workspaceId: number, path: string): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/delete-file', { workspace, relativePath: path })
+    return await apiPost<ApplyResult>('/fs/delete-file', { WorkspaceId: workspaceId, RelativePath: path })
   } catch (e) {
     console.error('Failed to delete file:', e)
     return { success: false, error: String(e) }

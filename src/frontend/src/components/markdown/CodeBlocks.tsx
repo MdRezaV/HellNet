@@ -59,6 +59,8 @@ const catppuccinPrism: Record<string, CSSProperties> = {
 import { useCopyToClipboard } from '@renderer/hooks/useCopyToClipboard.ts'
 import { normalizeLineEndings } from '@/utils/markdownParser.ts'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
+import { useWorkspace } from '../../WorkspaceContext'
+import { apiPost } from '@/utils/apiClient'
 
 function dedentCode(code: string): string {
   const lines = code.split('\n')
@@ -177,16 +179,25 @@ export const LinesDisplay = memo(function LinesDisplay({
 })
 
 export const CommandBlock = memo(function CommandBlock({
+  blockId,
   code
 }: {
+  blockId: number
   code: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
+  const { workspaceId } = useWorkspace()
   const memoizedCode = useMemo(() => dedentCode(code), [code])
 
   const handleRun = useCallback(async (): Promise<void> => {
-    await copy(code)
-  }, [copy, code])
+    if (!workspaceId) return
+    try {
+      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      await copy(code)
+    } catch (e) {
+      console.error('Failed to run command:', e)
+    }
+  }, [workspaceId, blockId, code, copy])
 
   return (
     <div className="md-command-block">
@@ -222,14 +233,23 @@ export const CommandBlock = memo(function CommandBlock({
 })
 
 export const CommitBlock = memo(function CommitBlock({
+  blockId,
   code
 }: {
+  blockId: number
   code: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
+  const { workspaceId } = useWorkspace()
   const handleCopy = useCallback(async (): Promise<void> => {
+    if (!workspaceId) return
+    try {
+      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+    } catch (e) {
+      console.error('Failed to run commit:', e)
+    }
     await copy(code)
-  }, [copy, code])
+  }, [workspaceId, blockId, code, copy])
 
   return (
     <div className="md-commit-block">

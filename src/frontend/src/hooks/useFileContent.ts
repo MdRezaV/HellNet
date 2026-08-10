@@ -6,7 +6,7 @@ import { apiPost } from '../utils/apiClient'
 interface FileStateCache {
   data: FileState
   path: string
-  workspace: string
+  workspaceId: number
 }
 
 const NO_WORKSPACE_STATE: FileState = { exists: false, content: null }
@@ -17,25 +17,25 @@ function normalizeContent(content: string | null): string | null {
 }
 
 export function useFileContent(path: string): FileState | null {
-  const { workspace } = useWorkspace()
+  const { workspaceId } = useWorkspace()
   const [cache, setCache] = useState<FileStateCache | null>(null)
   const [refreshKey, setRefreshKey] = useState(0)
   const [stableState, setStableState] = useState<FileState | null>(null)
   const [prevPath, setPrevPath] = useState(path)
-  const [prevWorkspace, setPrevWorkspace] = useState(workspace)
+  const [prevWorkspaceId, setPrevWorkspaceId] = useState(workspaceId)
   const [prevCache, setPrevCache] = useState<FileStateCache | null>(null)
 
   useEffect(() => {
-    if (!workspace) return
+    if (!workspaceId) return
     const handler = (e: Event): void => {
-      const detail = (e as CustomEvent).detail as { workspace: string; path: string }
-      if (detail.workspace === workspace && detail.path === path) {
+      const detail = (e as CustomEvent).detail as { workspaceId: number; path: string }
+      if (detail.workspaceId === workspaceId && detail.path === path) {
         setRefreshKey((k) => k + 1)
       }
     }
     const wsHandler = (e: Event): void => {
-      const detail = (e as CustomEvent).detail as { workspace: string }
-      if (detail.workspace === workspace) {
+      const detail = (e as CustomEvent).detail as { workspaceId: number }
+      if (detail.workspaceId === workspaceId) {
         setRefreshKey((k) => k + 1)
       }
     }
@@ -45,20 +45,20 @@ export function useFileContent(path: string): FileState | null {
       window.removeEventListener('file-content-invalidated', handler)
       window.removeEventListener('workspace-files-invalidated', wsHandler)
     }
-  }, [workspace, path])
+  }, [workspaceId, path])
 
   useEffect(() => {
-    if (!workspace) return
-    const cacheKey = `${workspace}::${path}`
+    if (!workspaceId) return
+    const cacheKey = `${workspaceId}::${path}`
     let cancelled = false
 
     const existingPromise = fileContentCache.get(cacheKey)
     if (existingPromise) {
       existingPromise.then((result) => {
-        if (!cancelled) setCache({ data: result, path, workspace })
+        if (!cancelled) setCache({ data: result, path, workspaceId })
       })
     } else {
-      const promise = apiPost<FileState>('/fs/read-file', { workspace, relativePath: path }).catch(
+      const promise = apiPost<FileState>('/fs/read-file', { WorkspaceId: workspaceId, RelativePath: path }).catch(
         (e) => {
           console.error(`Failed to read file ${path}:`, e)
           return { exists: false, content: null }
@@ -70,23 +70,23 @@ export function useFileContent(path: string): FileState | null {
       }
       fileContentCache.set(cacheKey, promise)
       promise.then((result) => {
-        if (!cancelled) setCache({ data: result, path, workspace })
+        if (!cancelled) setCache({ data: result, path, workspaceId })
       })
     }
 
     return () => {
       cancelled = true
     }
-  }, [workspace, path, refreshKey])
+  }, [workspaceId, path, refreshKey])
 
-  if (path !== prevPath || workspace !== prevWorkspace) {
+  if (path !== prevPath || workspaceId !== prevWorkspaceId) {
     setPrevPath(path)
-    setPrevWorkspace(workspace)
+    setPrevWorkspaceId(workspaceId)
     setStableState(null)
     setPrevCache(null)
   } else if (cache !== prevCache) {
     setPrevCache(cache)
-    if (!cache || cache.path !== path || cache.workspace !== workspace) {
+    if (!cache || cache.path !== path || cache.workspaceId !== workspaceId) {
       setStableState(null)
     } else {
       const next = cache.data
@@ -102,11 +102,11 @@ export function useFileContent(path: string): FileState | null {
     }
   }
 
-  if (!workspace) {
+  if (!workspaceId) {
     return NO_WORKSPACE_STATE
   }
 
-  if (!cache || cache.path !== path || cache.workspace !== workspace) {
+  if (!cache || cache.path !== path || cache.workspaceId !== workspaceId) {
     return null
   }
 

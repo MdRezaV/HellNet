@@ -24,14 +24,10 @@ import { useWorkspace } from '../../WorkspaceContext'
 import { getLanguageFromPath } from '@/utils/markdownLanguages.ts'
 import { normalizeLineEndings } from '@/utils/markdownParser.ts'
 import {
-  applyFileDelete,
-  applyFileMove,
-  applyFileReplace,
-  applyFileWrite,
   detectReplaceState,
-  invalidateFileContentCache,
-  unapplyFileReplace
+  invalidateFileContentCache
 } from '@/utils/fileApply.ts'
+import { apiPost } from '@/utils/apiClient'
 import { LinesDisplay, type LineHighlight } from './CodeBlocks'
 import { ApplyBlockStatus, useApplyRegistration } from '@renderer/hooks/useApplyAll'
 import { useFileIncludeContext } from './ApplyAll'
@@ -142,22 +138,26 @@ export function FilePathDisplay({ path }: { path: string }): React.JSX.Element {
 }
 
 export const FileReplaceBlock = memo(function FileReplaceBlock({
+  blockId,
   path,
   oldCode,
   newCode,
-  isStreaming = false
+  isStreaming = false,
+  initialApplied = false
 }: {
+  blockId: number
   path: string
   oldCode: string
   newCode: string
   isStreaming?: boolean
+  initialApplied?: boolean
 }): React.JSX.Element {
   const { copied: copiedOld, copy: copyOld } = useCopyToClipboard()
   const { copied: copiedNew, copy: copyNew } = useCopyToClipboard()
   const { leftRef, rightRef, handleLeftScroll, handleRightScroll } = useScrollSync()
   const fileState = useFileContent(path)
-  const { workspace } = useWorkspace()
-  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>('idle')
+  const { workspaceId } = useWorkspace()
+  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
 
   const normalizedOldCode = useMemo(() => normalizeLineEndings(oldCode), [oldCode])
   const normalizedNewCode = useMemo(() => normalizeLineEndings(newCode), [newCode])
@@ -201,31 +201,41 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   }, [copyNew, newCode])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspace) return
-    const result = await applyFileReplace(workspace, path, oldCode, newCode)
-    if (result.success) {
-      invalidateFileContentCache(workspace, path)
-      setApplyState('applied')
-    } else {
+    if (!workspaceId) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, path)
+        setApplyState('applied')
+      } else {
+        setApplyState('error')
+        throw new Error('Apply failed')
+      }
+    } catch (e) {
       setApplyState('error')
-      throw new Error('Apply failed')
+      throw e
     }
-  }, [workspace, path, oldCode, newCode])
+  }, [workspaceId, blockId, path])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
-    if (!workspace) return
-    const result = await unapplyFileReplace(workspace, path, oldCode, newCode)
-    if (result.success) {
-      invalidateFileContentCache(workspace, path)
-      setApplyState('idle')
-    } else {
+    if (!workspaceId) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, path)
+        setApplyState('idle')
+      } else {
+        setApplyState('error')
+        throw new Error('Unapply failed')
+      }
+    } catch (e) {
       setApplyState('error')
-      throw new Error('Unapply failed')
+      throw e
     }
-  }, [workspace, path, oldCode, newCode])
+  }, [workspaceId, blockId, path])
 
   const applyStatus: ApplyBlockStatus = notFound ? 'notFound' : applyState
-  const stableKey = `replace:${path}:${oldCode}:${newCode}`
+  const stableKey = `block:${blockId}`
   const effectiveStatus = useApplyRegistration(handleApply, applyStatus, handleUnapply, stableKey)
 
   return (
@@ -343,16 +353,20 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
 })
 
 export const FileMoveBlock = memo(function FileMoveBlock({
+  blockId,
   oldPath,
-  newPath
+  newPath,
+  initialApplied = false
 }: {
+  blockId: number
   oldPath: string
   newPath: string
+  initialApplied?: boolean
 }): React.JSX.Element {
-  const { workspace } = useWorkspace()
+  const { workspaceId } = useWorkspace()
   const oldFileState = useFileContent(oldPath)
   const newFileState = useFileContent(newPath)
-  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>('idle')
+  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
 
   const isMoveApplied = useMemo(
     () =>
@@ -370,19 +384,24 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   }
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspace) return
-    const result = await applyFileMove(workspace, oldPath, newPath)
-    if (result.success) {
-      invalidateFileContentCache(workspace, oldPath)
-      invalidateFileContentCache(workspace, newPath)
-      setApplyState('applied')
-    } else {
+    if (!workspaceId) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, oldPath)
+        invalidateFileContentCache(workspaceId, newPath)
+        setApplyState('applied')
+      } else {
+        setApplyState('error')
+        throw new Error('Apply failed')
+      }
+    } catch (e) {
       setApplyState('error')
-      throw new Error('Apply failed')
+      throw e
     }
-  }, [workspace, oldPath, newPath])
+  }, [workspaceId, blockId, oldPath, newPath])
 
-  const stableKey = `move:${oldPath}:${newPath}`
+  const stableKey = `block:${blockId}`
   const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
 
   return (
@@ -434,16 +453,20 @@ export const FileMoveBlock = memo(function FileMoveBlock({
 })
 
 export const FileDeleteBlock = memo(function FileDeleteBlock({
+  blockId,
   path,
-  isStreaming = false
+  isStreaming = false,
+  initialApplied = false
 }: {
+  blockId: number
   path: string
   isStreaming?: boolean
+  initialApplied?: boolean
 }): React.JSX.Element {
   const fileState = useFileContent(path)
   const { copied, copy } = useCopyToClipboard()
-  const { workspace } = useWorkspace()
-  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>('idle')
+  const { workspaceId } = useWorkspace()
+  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
   const isBinary = useMemo(
     () => !!fileState?.content && fileState.content.includes('\0'),
@@ -456,16 +479,21 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   }, [copy, fileState, isBinary])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspace || !fileState?.exists) return
-    const result = await applyFileDelete(workspace, path)
-    if (result.success) {
-      invalidateFileContentCache(workspace, path)
-      setApplyState('applied')
-    } else {
+    if (!workspaceId || !fileState?.exists) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, path)
+        setApplyState('applied')
+      } else {
+        setApplyState('error')
+        throw new Error('Apply failed')
+      }
+    } catch (e) {
       setApplyState('error')
-      throw new Error('Apply failed')
+      throw e
     }
-  }, [workspace, path, fileState])
+  }, [workspaceId, blockId, path, fileState])
 
   const isDeleteApplied = useMemo(() => fileState !== null && !fileState.exists, [fileState])
 
@@ -483,7 +511,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
     : !fileState.exists
       ? 'applied'
       : applyState
-  const stableKey = `delete:${path}`
+  const stableKey = `block:${blockId}`
   const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, undefined, stableKey)
 
   if (fileState === null) {
@@ -606,18 +634,22 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
 })
 
 export const FileBlock = memo(function FileBlock({
+  blockId,
   path,
   code,
-  isStreaming = false
+  isStreaming = false,
+  initialApplied = false
 }: {
+  blockId: number
   path: string
   code: string
   isStreaming?: boolean
+  initialApplied?: boolean
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const fileState = useFileContent(path)
-  const { workspace } = useWorkspace()
-  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>('idle')
+  const { workspaceId } = useWorkspace()
+  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
 
   const handleCopy = useCallback(async (): Promise<void> => {
@@ -625,16 +657,21 @@ export const FileBlock = memo(function FileBlock({
   }, [copy, code])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspace) return
-    const result = await applyFileWrite(workspace, path, code)
-    if (result.success) {
-      invalidateFileContentCache(workspace, path)
-      setApplyState('applied')
-    } else {
+    if (!workspaceId) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, path)
+        setApplyState('applied')
+      } else {
+        setApplyState('error')
+        throw new Error('Apply failed')
+      }
+    } catch (e) {
       setApplyState('error')
-      throw new Error('Apply failed')
+      throw e
     }
-  }, [workspace, path, code])
+  }, [workspaceId, blockId, path])
 
   const isFileApplied = useMemo(
     () =>
@@ -654,7 +691,7 @@ export const FileBlock = memo(function FileBlock({
     }
   }
 
-  const stableKey = `file:${path}`
+  const stableKey = `block:${blockId}`
   const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
 
   const isCreated = fileState !== null && !fileState.exists
@@ -738,15 +775,18 @@ function FileExistenceChecker({
 }
 
 export const TaskBlock = memo(function TaskBlock({
+  blockId,
   taskId,
   files,
   description
 }: {
+  blockId: number
   taskId: string
   files: string[]
   description: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
+  const { workspaceId } = useWorkspace()
   const [fileExistsMap, setFileExistsMap] = useState<Map<string, boolean | null>>(new Map())
 
   const handleStatus = useCallback((path: string, exists: boolean | null) => {
@@ -772,11 +812,17 @@ export const TaskBlock = memo(function TaskBlock({
     await copy(buildMessage())
   }, [copy, buildMessage])
 
-  const handleRun = useCallback((): void => {
-    window.dispatchEvent(
-      new CustomEvent('task-run', { detail: { files, description: buildMessage(), taskId } })
-    )
-  }, [files, buildMessage, taskId])
+  const handleRun = useCallback(async (): Promise<void> => {
+    if (!workspaceId) return
+    try {
+      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      window.dispatchEvent(
+        new CustomEvent('task-run', { detail: { files, description: buildMessage(), taskId } })
+      )
+    } catch (e) {
+      console.error('Failed to run task:', e)
+    }
+  }, [workspaceId, blockId, files, buildMessage, taskId])
 
   return (
     <div className="md-file-block md-task-block">

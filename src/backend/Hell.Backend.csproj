@@ -5,6 +5,7 @@
         <Nullable>enable</Nullable>
         <ImplicitUsings>enable</ImplicitUsings>
         <AllowMissingPrunePackageData>true</AllowMissingPrunePackageData>
+        <NoWarn>NU1903</NoWarn>
     </PropertyGroup>
 
     <ItemGroup>

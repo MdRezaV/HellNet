@@ -80,7 +80,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        File.WriteAllText(Path.Combine(dir, "exception_test.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(dir, "exception_test.txt"), "data");
 
         bool signaled = await secondCalled.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled, "Second listener should be called even if first throws.");
@@ -159,7 +159,7 @@ public class FileWatcherServiceTests : IDisposable
         // Small delay to let the watcher initialize
         await Task.Delay(50);
 
-        File.WriteAllText(Path.Combine(dir, "test_file.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "test_file.txt"), "content");
 
         bool signaled = await eventFired.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled, "File watcher event should have fired after file creation.");
@@ -170,7 +170,7 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         string filePath = Path.Combine(dir, "existing.txt");
-        File.WriteAllText(filePath, "initial");
+        await File.WriteAllTextAsync(filePath, "initial");
 
         using FileWatcherService service = CreateService(30);
 
@@ -180,7 +180,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        File.WriteAllText(filePath, "modified content");
+        await File.WriteAllTextAsync(filePath, "modified content");
 
         bool signaled = await eventFired.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled, "File watcher event should have fired after file modification.");
@@ -191,7 +191,7 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         string filePath = Path.Combine(dir, "to_delete.txt");
-        File.WriteAllText(filePath, "content");
+        await File.WriteAllTextAsync(filePath, "content");
 
         using FileWatcherService service = CreateService(30);
 
@@ -321,7 +321,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StopWatching();
 
         // Create file after stopping
-        File.WriteAllText(Path.Combine(dir, "after_stop.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "after_stop.txt"), "content");
 
         // Wait longer than debounce to ensure no event fires
         await Task.Delay(200);
@@ -362,7 +362,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        File.WriteAllText(Path.Combine(dir, "trigger.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(dir, "trigger.txt"), "data");
 
         bool signaled = await called.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled);
@@ -387,7 +387,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        File.WriteAllText(Path.Combine(dir, "multi.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(dir, "multi.txt"), "data");
 
         bool signaled = await allCalled.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled);
@@ -410,7 +410,7 @@ public class FileWatcherServiceTests : IDisposable
         // Unregister before triggering
         service.UnregisterListener(listener);
 
-        File.WriteAllText(Path.Combine(dir, "no_call.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(dir, "no_call.txt"), "data");
 
         await Task.Delay(200);
 
@@ -450,7 +450,7 @@ public class FileWatcherServiceTests : IDisposable
         // Remove only listener1
         service.UnregisterListener(listener1);
 
-        File.WriteAllText(Path.Combine(dir, "partial.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(dir, "partial.txt"), "data");
 
         bool signaled = await listener2Called.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled, "Listener2 should still be called.");
@@ -474,7 +474,7 @@ public class FileWatcherServiceTests : IDisposable
         await Task.Delay(50);
 
         // Create multiple files rapidly within debounce window
-        for (var i = 0; i < 5; i++) File.WriteAllText(Path.Combine(dir, $"rapid_{i}.txt"), $"content {i}");
+        for (var i = 0; i < 5; i++) await File.WriteAllTextAsync(Path.Combine(dir, $"rapid_{i}.txt"), $"content {i}");
 
         // Wait for debounce to settle
         await Task.Delay(500);
@@ -495,11 +495,11 @@ public class FileWatcherServiceTests : IDisposable
         await Task.Delay(50);
 
         // First change
-        File.WriteAllText(Path.Combine(dir, "first.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "first.txt"), "content");
         await Task.Delay(200);
 
         // Second change after debounce has elapsed
-        File.WriteAllText(Path.Combine(dir, "second.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "second.txt"), "content");
         await Task.Delay(200);
 
         Assert.True(notificationCount >= 2, $"Expected at least 2 notifications, got {notificationCount}.");
@@ -528,7 +528,7 @@ public class FileWatcherServiceTests : IDisposable
         // Create files with small delays, each resetting the debounce
         for (var i = 0; i < 3; i++)
         {
-            File.WriteAllText(Path.Combine(dir, $"debounce_{i}.txt"), "x");
+            await File.WriteAllTextAsync(Path.Combine(dir, $"debounce_{i}.txt"), "x");
             await Task.Delay(50); // Less than debounce, so timer resets
         }
 
@@ -577,7 +577,7 @@ public class FileWatcherServiceTests : IDisposable
         await Task.Delay(50);
 
         // Create an ignored file
-        File.WriteAllText(Path.Combine(dir, "debug.log"), "log content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "debug.log"), "log content");
 
         await Task.Delay(200);
 
@@ -617,7 +617,7 @@ public class FileWatcherServiceTests : IDisposable
         await Task.Delay(50);
 
         // Create a non-ignored file
-        File.WriteAllText(Path.Combine(dir, "source.cs"), "code");
+        await File.WriteAllTextAsync(Path.Combine(dir, "source.cs"), "code");
 
         bool signaled = await called.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled);
@@ -691,7 +691,7 @@ public class FileWatcherServiceTests : IDisposable
 
         service.Dispose();
 
-        File.WriteAllText(Path.Combine(dir, "after_dispose.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(dir, "after_dispose.txt"), "content");
 
         await Task.Delay(200);
 
@@ -783,7 +783,7 @@ public class FileWatcherServiceTests : IDisposable
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        File.WriteAllText(Path.Combine(subDir, "deep_file.txt"), "deep content");
+        await File.WriteAllTextAsync(Path.Combine(subDir, "deep_file.txt"), "deep content");
 
         bool signaled = await called.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled, "Events in subdirectories should be detected.");

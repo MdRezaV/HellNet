@@ -8,7 +8,7 @@ using Stubble.Core.Settings;
 
 namespace Hell.Backend.Services;
 
-public class PromptEngineService(WorkspaceService workspaceService, FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger)
+public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger)
 {
     private readonly List<ChatModeConfig> _modes = BuildModes();
 

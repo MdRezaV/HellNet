@@ -26,6 +26,7 @@ import FileIcon from './FileIcon'
 import '../styles/FileExplorer.css'
 import { apiPost, apiGet } from '../utils/apiClient'
 import { useFileWatcher } from '../hooks/useFileWatcher'
+import { useWorkspace } from '../WorkspaceContext'
 
 export type FileTag = 'PND' | 'INQ' | 'ADD'
 
@@ -258,22 +259,24 @@ function collectAllPaths(nodes: FileNode[]): {
   return { filePaths, dirPaths, selectablePaths }
 }
 
-export interface FileExplorerHandle {
-  focusSearch: () => void
+function toRelative(absolutePath: string, workspaceRoot: string): string {
+  let rel = absolutePath
+  if (rel.startsWith(workspaceRoot)) {
+    rel = rel.substring(workspaceRoot.length)
+    if (rel.startsWith('/') || rel.startsWith('\\')) rel = rel.substring(1)
+  }
+  return rel.replace(/\\/g, '/')
 }
 
-interface FileExplorerProps {
-  workspace: string | null
-  onWorkspaceChange: (path: string | null) => void
-  fileStates: Map<string, FileTag>
-  expandedDirs: Set<string>
-  onToggleFile: (paths: string[], checked: boolean) => void
-  onToggleExpand: (path: string, expanded: boolean) => void
-  onClearSelections: () => void
-  onFilePathsChange: (paths: Set<string>) => void
-  onDirPathsChange: (paths: Set<string>) => void
-  dirStructureTag: FileTag | null
-  onDirStructureTagChange: (tag: FileTag | null) => void
+function relativizeTree(nodes: FileNode[], workspaceRoot: string): FileNode[] {
+  return nodes.map((node) => {
+    const relPath = toRelative(node.path, workspaceRoot)
+    const result: FileNode = { ...node, path: relPath }
+    if (node.children) {
+      result.children = relativizeTree(node.children, workspaceRoot)
+    }
+    return result
+  })
 }
 
 function filterTree(nodes: FileNode[], q: string, contentMatches?: Set<string>): FileNode[] {
@@ -292,6 +295,24 @@ function filterTree(nodes: FileNode[], q: string, contentMatches?: Set<string>):
     }
   }
   return result
+}
+
+export interface FileExplorerHandle {
+  focusSearch: () => void
+}
+
+interface FileExplorerProps {
+  workspace: string | null
+  onWorkspaceChange: (path: string | null) => void
+  fileStates: Map<string, FileTag>
+  expandedDirs: Set<string>
+  onToggleFile: (paths: string[], checked: boolean) => void
+  onToggleExpand: (path: string, expanded: boolean) => void
+  onClearSelections: () => void
+  onFilePathsChange: (paths: Set<string>) => void
+  onDirPathsChange: (paths: Set<string>) => void
+  dirStructureTag: FileTag | null
+  onDirStructureTagChange: (tag: FileTag | null) => void
 }
 
 const FileExplorer = forwardRef(function FileExplorer(
@@ -318,9 +339,9 @@ const FileExplorer = forwardRef(function FileExplorer(
   const [searchLoading, setSearchLoading] = useState(false)
   const [focusedPath, setFocusedPath] = useState<string | null>(null)
   const [showWorkspaceList, setShowWorkspaceList] = useState(false)
-  const [workspaceList, setWorkspaceList] = useState<Array<{ path: string; last_opened: number }>>(
-    []
-  )
+  const [workspaceList, setWorkspaceList] = useState<
+    Array<{ id: number; path: string; lastOpened: number; features: number }>
+  >([])
   const [showDirBrowser, setShowDirBrowser] = useState(false)
   const [dirBrowserPath, setDirBrowserPath] = useState<string | null>(null)
   const [dirBrowserParent, setDirBrowserParent] = useState<string | null>(null)
@@ -340,9 +361,9 @@ const FileExplorer = forwardRef(function FileExplorer(
   const onToggleFileRef = useRef(onToggleFile)
   onToggleFileRef.current = onToggleFile
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const { workspaceId } = useWorkspace()
 
-
-useImperativeHandle(
+  useImperativeHandle(
     ref,
     () => ({
       focusSearch: () => searchInputRef.current?.focus()
@@ -364,7 +385,7 @@ useImperativeHandle(
   const skipFetchRef = useRef(false)
 
   useEffect(() => {
-    if (!workspace) {
+    if (!workspace || workspaceId == null) {
       queueMicrotask(() => {
         onFilePathsChangeRef.current(new Set())
       })
@@ -380,20 +401,21 @@ useImperativeHandle(
 
     const processFiles = (files: FileNode[]): void => {
       if (cancelled) return
-      const sorted = sortTree(files)
+      const relativized = relativizeTree(files, workspace)
+      const sorted = sortTree(relativized)
       setTree(sorted)
       const { filePaths, dirPaths, selectablePaths } = collectAllPaths(sorted)
       selectablePathsRef.current = selectablePaths
       onFilePathsChangeRef.current(filePaths)
       onDirPathsChangeRef.current(dirPaths)
-      apiPost('/db/prune-workspace-state', {
-        workspacePath: workspace,
-        validFilePaths: Array.from(filePaths),
-        validDirPaths: Array.from(dirPaths)
-      }).catch((e) => console.error('Failed to prune workspace state:', e))
+          apiPost('/workspace/prune-state', {
+      WorkspaceId: workspaceId,
+      ValidFilePaths: Array.from(filePaths),
+      ValidDirPaths: Array.from(dirPaths)
+    }).catch((e) => console.error('Failed to prune workspace state:', e))
     }
 
-    apiPost<FileNode[]>('/fs/read-directory', { dirPath: workspace })
+    apiPost<FileNode[]>('/fs/read-directory', { WorkspaceId: workspaceId, RelativeDir: '' })
       .then((files) => {
         if (cancelled) return
         processFiles(files)
@@ -407,13 +429,15 @@ useImperativeHandle(
     return () => {
       cancelled = true
     }
-  }, [workspace])
+  }, [workspace, workspaceId])
 
   const handleWorkspaceChanged = useCallback((): void => {
-    if (!workspace) return
-    apiPost<FileNode[]>('/fs/read-directory', { dirPath: workspace })
+    if (!workspace || workspaceId == null) return
+
+    apiPost<FileNode[]>('/fs/read-directory', { WorkspaceId: workspaceId, RelativeDir: '' })
       .then((files) => {
-        const sorted = sortTree(files)
+        const relativized = relativizeTree(files, workspace)
+        const sorted = sortTree(relativized)
         setTree(sorted)
         const { filePaths, dirPaths, selectablePaths } = collectAllPaths(sorted)
         selectablePathsRef.current = selectablePaths
@@ -421,20 +445,18 @@ useImperativeHandle(
         onDirPathsChangeRef.current(dirPaths)
       })
       .catch((e) => console.error('Failed to read directory:', e))
-  }, [workspace])
+  }, [workspace, workspaceId])
 
-  useFileWatcher(workspace, handleWorkspaceChanged)
-
-
+  useFileWatcher(workspaceId, handleWorkspaceChanged)
 
   const browseDirectory = useCallback(async (path?: string) => {
     setDirBrowserLoading(true)
     try {
-      const result = await apiPost<{
-        path: string
-        parent: string | null
-        directories: Array<{ name: string; path: string }>
-      }>('/fs/browse', { path: path ?? null })
+          const result = await apiPost<{
+      path: string
+      parent: string | null
+      directories: Array<{ name: string; path: string }>
+    }>('/fs/browse', { Path: path ?? null })
       setDirBrowserPath(result.path)
       setDirBrowserParent(result.parent)
       setDirBrowserDirs(result.directories)
@@ -444,8 +466,6 @@ useImperativeHandle(
       setDirBrowserLoading(false)
     }
   }, [])
-
-
 
   const handleOpenWorkspace = async (): Promise<void> => {
     if (window.electronAPI?.openFolder) {
@@ -457,7 +477,9 @@ useImperativeHandle(
   const toggleWorkspaceList = useCallback(() => {
     setShowWorkspaceList((prev) => {
       if (!prev) {
-        apiGet<Array<{ path: string; last_opened: number }>>('/db/workspaces')
+        apiGet<Array<{ id: number; path: string; lastOpened: number; features: number }>>(
+          '/workspace/list'
+        )
           .then((list) => {
             setWorkspaceList(list)
           })
@@ -516,22 +538,26 @@ useImperativeHandle(
     (value: string) => {
       setSearch(value)
       const q = value.trim().toLowerCase()
-      if (!q || !workspace) {
+
+      if (!q || !workspace || workspaceId == null) {
         setContentMatches(new Set())
         setSearchLoading(false)
         cancelRef.current = true
         clearTimeout(debounceRef.current)
         return
       }
+
       setSearchLoading(true)
       cancelRef.current = false
       clearTimeout(debounceRef.current)
+
       debounceRef.current = setTimeout(async () => {
         try {
-          const results: string[] = await apiPost('/fs/search-file-content', {
-            filePaths: Array.from(filePathSet),
-            query: q
-          })
+                  const results: string[] = await apiPost('/fs/search-file-content', {
+          WorkspaceId: workspaceId,
+          RelativePaths: Array.from(filePathSet),
+          Query: q
+        })
           if (!cancelRef.current) {
             setContentMatches(new Set(results))
             setSearchLoading(false)
@@ -542,7 +568,7 @@ useImperativeHandle(
         }
       }, 300)
     },
-    [workspace, filePathSet]
+    [workspace, workspaceId, filePathSet]
   )
 
   useEffect(() => {
@@ -554,6 +580,7 @@ useImperativeHandle(
 
   useEffect(() => {
     const normalize = (p: string): string => p.replace(/\\/g, '/')
+
     const handler = (e: Event): void => {
       const detail = (e as CustomEvent).detail as
         | {
@@ -562,10 +589,21 @@ useImperativeHandle(
           }
         | undefined
       if (!detail?.path) return
+
       const currentFilePaths = filePathSetRef.current
       const currentOnToggle = onToggleFileRef.current
-      const targetRaw = detail.path
-      const target = normalize(targetRaw)
+      const ws = workspace
+      if (!ws) return
+
+      // Normalize incoming path to relative
+      let targetRaw = detail.path
+      let target = normalize(targetRaw)
+      // Strip workspace prefix if present
+      if (target.startsWith(normalize(ws))) {
+        target = target.substring(normalize(ws).length)
+        if (target.startsWith('/')) target = target.substring(1)
+      }
+      if (target.startsWith('/')) target = target.substring(1)
 
       const found = (matchedPath: string): void => {
         if (!selectablePathsRef.current.has(matchedPath)) return
@@ -573,13 +611,13 @@ useImperativeHandle(
         detail.matched = true
       }
 
-      // 1. Exact match
-      if (currentFilePaths.has(targetRaw)) {
-        found(targetRaw)
+      // 1. Exact match against relative paths
+      if (currentFilePaths.has(target)) {
+        found(target)
         return
       }
 
-      // 2. Normalized exact match (handles separator differences)
+      // 2. Normalized exact match
       for (const p of currentFilePaths) {
         if (normalize(p) === target) {
           found(p)
@@ -587,7 +625,7 @@ useImperativeHandle(
         }
       }
 
-      // 3. Suffix match (handles relative vs workspace-prefixed paths)
+      // 3. Suffix match
       const targetWithSlash = target.startsWith('/') ? target : `/${target}`
       let bestMatch: string | null = null
       let bestLen = -1
@@ -639,11 +677,12 @@ useImperativeHandle(
         }
       }
     }
+
     window.addEventListener('file-include-add', handler)
     return () => {
       window.removeEventListener('file-include-add', handler)
     }
-  }, [])
+  }, [workspace])
 
   const filteredTree = useMemo(() => {
     const q = search.trim().toLowerCase()
@@ -675,7 +714,6 @@ useImperativeHandle(
     (e: React.KeyboardEvent<HTMLDivElement>) => {
       if (flatNodes.length === 0) return
       const currentIndex = focusedIndex >= 0 ? focusedIndex : 0
-
       const scrollTo = (index: number): void => {
         rowVirtualizer.scrollToIndex(index, { align: 'auto' })
       }
@@ -806,11 +844,12 @@ useImperativeHandle(
           )}
         </div>
       </div>
+
       {showWorkspaceList && (
         <div className="explorer-workspace-list" ref={workspaceListRef}>
           {workspaceList.map((ws) => (
             <div
-              key={ws.path}
+              key={ws.id}
               className={`explorer-workspace-item${ws.path === workspace || ws.path + '/' === workspace || ws.path === workspace + '/' ? ' explorer-workspace-item--active' : ''}`}
               onClick={() => handleSelectWorkspace(ws.path)}
               title={ws.path}
@@ -822,6 +861,7 @@ useImperativeHandle(
           ))}
         </div>
       )}
+
       <div className="explorer-search">
         <Search size={13} className="explorer-search-icon" />
         <input
@@ -839,6 +879,7 @@ useImperativeHandle(
           </button>
         )}
       </div>
+
       {loading ? (
         <div className="explorer-skeleton">
           {Array.from({ length: 12 }).map((_, i) => (
@@ -898,6 +939,7 @@ useImperativeHandle(
           )}
         </div>
       )}
+
       {!loading && (
         <div className="explorer-footer">
           <div
@@ -927,6 +969,7 @@ useImperativeHandle(
           </div>
         </div>
       )}
+
       {showDirBrowser && (
         <div className="dir-browser-overlay" onClick={() => setShowDirBrowser(false)}>
           <div className="dir-browser" onClick={(e) => e.stopPropagation()}>
@@ -986,7 +1029,6 @@ useImperativeHandle(
           </div>
         </div>
       )}
-
     </div>
   )
 })

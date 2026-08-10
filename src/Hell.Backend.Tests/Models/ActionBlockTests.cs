@@ -446,7 +446,7 @@ public class FileCreateBlockTests : IDisposable
         Assert.True(block.IsApplied);
         string fullPath = Path.Combine(_tempDir, "test.txt");
         Assert.True(File.Exists(fullPath));
-        Assert.Equal("hello world", File.ReadAllText(fullPath));
+        Assert.Equal("hello world", await File.ReadAllTextAsync(fullPath));
     }
 
     [Fact]
@@ -459,7 +459,7 @@ public class FileCreateBlockTests : IDisposable
         Assert.True(block.IsApplied);
         string fullPath = Path.Combine(_tempDir, "deep/nested/dir/file.txt");
         Assert.True(File.Exists(fullPath));
-        Assert.Equal("nested content", File.ReadAllText(fullPath));
+        Assert.Equal("nested content", await File.ReadAllTextAsync(fullPath));
     }
 
     [Fact]
@@ -472,14 +472,14 @@ public class FileCreateBlockTests : IDisposable
         Assert.True(block.IsApplied);
         string fullPath = Path.Combine(_tempDir, "empty.txt");
         Assert.True(File.Exists(fullPath));
-        Assert.Equal("", File.ReadAllText(fullPath));
+        Assert.Equal("", await File.ReadAllTextAsync(fullPath));
     }
 
     [Fact]
     public async Task UnApply_DeletesFile()
     {
         string fullPath = Path.Combine(_tempDir, "to_delete.txt");
-        File.WriteAllText(fullPath, "content");
+        await File.WriteAllTextAsync(fullPath, "content");
 
         var block = new FileCreateBlock { Path = "to_delete.txt", Content = "content", IsApplied = true };
 
@@ -558,40 +558,40 @@ public class FileReplaceBlockTests : IDisposable
     [Fact]
     public async Task Apply_MatchingSearch_ReplacesContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "hello world");
 
         var block = new FileReplaceBlock { Path = "file.txt", Search = "world", Replace = "universe" };
 
         await block.Apply(_tempDir, _fs);
 
         Assert.True(block.IsApplied);
-        Assert.Equal("hello universe", File.ReadAllText(Path.Combine(_tempDir, "file.txt")));
+        Assert.Equal("hello universe", await File.ReadAllTextAsync(Path.Combine(_tempDir, "file.txt")));
     }
 
     [Fact]
     public async Task Apply_MultipleOccurrences_ReplacesFirst()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "aaa bbb aaa");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "aaa bbb aaa");
 
         var block = new FileReplaceBlock { Path = "file.txt", Search = "aaa", Replace = "ccc" };
 
         await block.Apply(_tempDir, _fs);
 
         Assert.True(block.IsApplied);
-        Assert.Equal("ccc bbb aaa", File.ReadAllText(Path.Combine(_tempDir, "file.txt")));
+        Assert.Equal("ccc bbb aaa", await File.ReadAllTextAsync(Path.Combine(_tempDir, "file.txt")));
     }
 
     [Fact]
     public async Task Apply_NonMatchingSearch_NoChange()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "hello world");
 
         var block = new FileReplaceBlock { Path = "file.txt", Search = "nonexistent", Replace = "replacement" };
 
         await block.Apply(_tempDir, _fs);
 
         Assert.False(block.IsApplied);
-        Assert.Equal("hello world", File.ReadAllText(Path.Combine(_tempDir, "file.txt")));
+        Assert.Equal("hello world", await File.ReadAllTextAsync(Path.Combine(_tempDir, "file.txt")));
     }
 
     [Fact]
@@ -619,27 +619,27 @@ public class FileReplaceBlockTests : IDisposable
     [Fact]
     public async Task UnApply_MatchingReplace_RestoresContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "hello universe");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "hello universe");
 
         var block = new FileReplaceBlock { Path = "file.txt", Search = "world", Replace = "universe", IsApplied = true };
 
         await block.UnApply(_tempDir, _fs);
 
         Assert.False(block.IsApplied);
-        Assert.Equal("hello world", File.ReadAllText(Path.Combine(_tempDir, "file.txt")));
+        Assert.Equal("hello world", await File.ReadAllTextAsync(Path.Combine(_tempDir, "file.txt")));
     }
 
     [Fact]
     public async Task UnApply_NonMatchingReplace_NoChange()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "hello world");
 
         var block = new FileReplaceBlock { Path = "file.txt", Search = "original", Replace = "not_in_file", IsApplied = true };
 
         await block.UnApply(_tempDir, _fs);
 
         Assert.True(block.IsApplied);
-        Assert.Equal("hello world", File.ReadAllText(Path.Combine(_tempDir, "file.txt")));
+        Assert.Equal("hello world", await File.ReadAllTextAsync(Path.Combine(_tempDir, "file.txt")));
     }
 
     [Fact]
@@ -701,7 +701,7 @@ public class FileDeleteBlockTests : IDisposable
     [Fact]
     public async Task Apply_StoresContentAndDeletes()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "important data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "important data");
 
         var block = new FileDeleteBlock { Path = "file.txt" };
 
@@ -726,7 +726,7 @@ public class FileDeleteBlockTests : IDisposable
     [Fact]
     public async Task Apply_EmptyFile_StoresEmptyContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "empty.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "empty.txt"), "");
 
         var block = new FileDeleteBlock { Path = "empty.txt" };
 
@@ -747,7 +747,7 @@ public class FileDeleteBlockTests : IDisposable
         Assert.False(block.IsApplied);
         string fullPath = Path.Combine(_tempDir, "restored.txt");
         Assert.True(File.Exists(fullPath));
-        Assert.Equal("restored data", File.ReadAllText(fullPath));
+        Assert.Equal("restored data", await File.ReadAllTextAsync(fullPath));
     }
 
     [Fact]
@@ -760,7 +760,7 @@ public class FileDeleteBlockTests : IDisposable
         Assert.False(block.IsApplied);
         string fullPath = Path.Combine(_tempDir, "deep/nested/restored.txt");
         Assert.True(File.Exists(fullPath));
-        Assert.Equal("nested content", File.ReadAllText(fullPath));
+        Assert.Equal("nested content", await File.ReadAllTextAsync(fullPath));
     }
 
     [Fact]
@@ -822,7 +822,7 @@ public class FileMoveBlockTests : IDisposable
     [Fact]
     public async Task Apply_MovesFile()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "old.txt"), "move me");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "old.txt"), "move me");
 
         var block = new FileMoveBlock { OldPath = "old.txt", NewPath = "new.txt" };
 
@@ -831,13 +831,13 @@ public class FileMoveBlockTests : IDisposable
         Assert.True(block.IsApplied);
         Assert.False(File.Exists(Path.Combine(_tempDir, "old.txt")));
         Assert.True(File.Exists(Path.Combine(_tempDir, "new.txt")));
-        Assert.Equal("move me", File.ReadAllText(Path.Combine(_tempDir, "new.txt")));
+        Assert.Equal("move me", await File.ReadAllTextAsync(Path.Combine(_tempDir, "new.txt")));
     }
 
     [Fact]
     public async Task Apply_MovesToSubdirectory()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "content");
 
         var block = new FileMoveBlock { OldPath = "file.txt", NewPath = "sub/dir/file.txt" };
 
@@ -851,7 +851,7 @@ public class FileMoveBlockTests : IDisposable
     [Fact]
     public async Task UnApply_MovesFileBack()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "new.txt"), "move me back");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "new.txt"), "move me back");
 
         var block = new FileMoveBlock { OldPath = "old.txt", NewPath = "new.txt", IsApplied = true };
 
@@ -860,7 +860,7 @@ public class FileMoveBlockTests : IDisposable
         Assert.False(block.IsApplied);
         Assert.False(File.Exists(Path.Combine(_tempDir, "new.txt")));
         Assert.True(File.Exists(Path.Combine(_tempDir, "old.txt")));
-        Assert.Equal("move me back", File.ReadAllText(Path.Combine(_tempDir, "old.txt")));
+        Assert.Equal("move me back", await File.ReadAllTextAsync(Path.Combine(_tempDir, "old.txt")));
     }
 
     [Fact]
@@ -922,7 +922,7 @@ public class FileCopyBlockTests : IDisposable
     [Fact]
     public async Task Apply_CopiesFile()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "source.txt"), "copy me");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "source.txt"), "copy me");
 
         var block = new FileCopyBlock { SourcePath = "source.txt", DestPath = "dest.txt" };
 
@@ -931,13 +931,13 @@ public class FileCopyBlockTests : IDisposable
         Assert.True(block.IsApplied);
         Assert.True(File.Exists(Path.Combine(_tempDir, "source.txt")));
         Assert.True(File.Exists(Path.Combine(_tempDir, "dest.txt")));
-        Assert.Equal("copy me", File.ReadAllText(Path.Combine(_tempDir, "dest.txt")));
+        Assert.Equal("copy me", await File.ReadAllTextAsync(Path.Combine(_tempDir, "dest.txt")));
     }
 
     [Fact]
     public async Task Apply_CopiesToSubdirectory()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "source.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "source.txt"), "data");
 
         var block = new FileCopyBlock { SourcePath = "source.txt", DestPath = "sub/dir/copy.txt" };
 
@@ -945,7 +945,7 @@ public class FileCopyBlockTests : IDisposable
 
         Assert.True(block.IsApplied);
         Assert.True(File.Exists(Path.Combine(_tempDir, "sub/dir/copy.txt")));
-        Assert.Equal("data", File.ReadAllText(Path.Combine(_tempDir, "sub/dir/copy.txt")));
+        Assert.Equal("data", await File.ReadAllTextAsync(Path.Combine(_tempDir, "sub/dir/copy.txt")));
     }
 
     [Fact]
@@ -974,7 +974,7 @@ public class FileCopyBlockTests : IDisposable
     [Fact]
     public async Task UnApply_DeletesDest()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "dest.txt"), "copied");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "dest.txt"), "copied");
 
         var block = new FileCopyBlock { SourcePath = "source.txt", DestPath = "dest.txt", IsApplied = true };
 
@@ -1150,23 +1150,23 @@ public class ActionBlockInterfaceTests : IDisposable
     [Fact]
     public async Task IActionBlock_ApplyUnApply_RoundTrip_FileReplace()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "rt.txt"), "original");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "rt.txt"), "original");
 
         var block = new FileReplaceBlock { Path = "rt.txt", Search = "original", Replace = "modified" };
 
         await block.Apply(_tempDir, _fs);
         Assert.True(block.IsApplied);
-        Assert.Equal("modified", File.ReadAllText(Path.Combine(_tempDir, "rt.txt")));
+        Assert.Equal("modified", await File.ReadAllTextAsync(Path.Combine(_tempDir, "rt.txt")));
 
         await block.UnApply(_tempDir, _fs);
         Assert.False(block.IsApplied);
-        Assert.Equal("original", File.ReadAllText(Path.Combine(_tempDir, "rt.txt")));
+        Assert.Equal("original", await File.ReadAllTextAsync(Path.Combine(_tempDir, "rt.txt")));
     }
 
     [Fact]
     public async Task IActionBlock_ApplyUnApply_RoundTrip_FileDelete()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "del.txt"), "delete me");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "del.txt"), "delete me");
 
         var block = new FileDeleteBlock { Path = "del.txt" };
 
@@ -1177,13 +1177,13 @@ public class ActionBlockInterfaceTests : IDisposable
         await block.UnApply(_tempDir, _fs);
         Assert.False(block.IsApplied);
         Assert.True(File.Exists(Path.Combine(_tempDir, "del.txt")));
-        Assert.Equal("delete me", File.ReadAllText(Path.Combine(_tempDir, "del.txt")));
+        Assert.Equal("delete me", await File.ReadAllTextAsync(Path.Combine(_tempDir, "del.txt")));
     }
 
     [Fact]
     public async Task IActionBlock_ApplyUnApply_RoundTrip_FileMove()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "mv_old.txt"), "moving");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "mv_old.txt"), "moving");
 
         var block = new FileMoveBlock { OldPath = "mv_old.txt", NewPath = "mv_new.txt" };
 
@@ -1201,7 +1201,7 @@ public class ActionBlockInterfaceTests : IDisposable
     [Fact]
     public async Task IActionBlock_ApplyUnApply_RoundTrip_FileCopy()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "cp_src.txt"), "copy data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "cp_src.txt"), "copy data");
 
         var block = new FileCopyBlock { SourcePath = "cp_src.txt", DestPath = "cp_dst.txt" };
 

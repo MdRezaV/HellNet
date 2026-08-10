@@ -21,7 +21,7 @@ import {
 } from 'lucide-react'
 import fireAnimation from '../assets/img/fire-animation.gif'
 import { useVirtualizer } from '@tanstack/react-virtual'
-import Markdown from './Markdown'
+import Markdown, { type ContentBlock } from './Markdown'
 import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import { useClickOutside } from '../hooks/useClickOutside'
@@ -29,10 +29,12 @@ import { useAutoResizeTextarea } from '../hooks/useAutoResizeTextarea'
 import { buildPrompt, fetchChatModes, type ChatModeInfo } from '../utils/PromptEngine'
 import { useWorkspace } from '../WorkspaceContext'
 import { clipboardWriteText, clipboardReadText } from '../utils/clipboard'
+import { apiGet, apiPost } from '../utils/apiClient'
 
 export interface MessageVariant {
   content: string
   timestamp: Date
+  blocks?: ContentBlock[]
 }
 
 export interface ChatMessage {
@@ -501,6 +503,7 @@ const MessageBubble = memo(function MessageBubble({
                   <Markdown
                     key={`${message.id}-${message.activeVariant}`}
                     content={variant.content}
+                    blocks={variant.blocks}
                     deferHeavyRendering={true}
                   />
                 </div>
@@ -596,14 +599,19 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const onUserSendRef = useRef(onUserSend)
   const modeRef = useRef(mode)
   const taskIdRef = useRef('')
+  const chatIdRef = useRef<string | undefined>(undefined)
   const pendingSaveRef = useRef<{ messages: ChatMessage[]; mode: string; taskId: string } | null>(
     null
   )
   const isNearBottomRef = useRef(true)
   const loadChatGenerationRef = useRef(0)
   const resizeTextarea = useAutoResizeTextarea()
-  const { workspace } = useWorkspace()
-  const workspaceRef = useRef(workspace)
+  const { workspace, workspaceId } = useWorkspace()
+  const workspaceRef = useRef({ workspace, workspaceId })
+
+  useEffect(() => {
+    workspaceRef.current = { workspace, workspaceId }
+  }, [workspace, workspaceId])
 
   useEffect(() => {
     fetchChatModes()
@@ -685,8 +693,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   }, [taskId])
 
   useEffect(() => {
-    workspaceRef.current = workspace
-  }, [workspace])
+    chatIdRef.current = chatId
+  }, [chatId])
 
   useEffect(() => {
     if (isLoadingRef.current) return
@@ -775,6 +783,10 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
         if (newChatId !== undefined) {
           setChatId(newChatId)
+          chatIdRef.current = newChatId
+        } else {
+          setChatId(undefined)
+          chatIdRef.current = undefined
         }
         setTaskId(newTaskId || '')
         taskIdRef.current = newTaskId || ''
@@ -854,10 +866,10 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             : index
         const userMsg = updatedUserMessages[resolvedIndex]
         const userContent = userMsg.variants[userMsg.activeVariant].content
-        const ws = workspaceRef.current
-        if (!ws) return false
+        const wsId = workspaceRef.current.workspaceId
+        if (!wsId) return false
         try {
-          const promptText = await buildPrompt(ws, userContent, resolvedIndex, modeLabel || mode)
+          const promptText = await buildPrompt(wsId, userContent)
           await clipboardWriteText(promptText)
           return true
         } catch {
@@ -881,10 +893,10 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setIsAwaitingResponse(true)
 
         const userCount = newMessages.filter((m) => m.role === 'user').length
-        const ws = workspaceRef.current
-        if (!ws) return false
+        const wsId = workspaceRef.current.workspaceId
+        if (!wsId) return false
         try {
-          const promptText = await buildPrompt(ws, description, userCount - 1, 'Coding')
+          const promptText = await buildPrompt(wsId, description)
           await clipboardWriteText(promptText)
           return true
         } catch {
@@ -896,6 +908,39 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const text = await clipboardReadText()
         if (!text) return false
           setIsAwaitingResponse(false)
+
+          const wsId = workspaceRef.current.workspaceId
+          let blocks: ContentBlock[] | undefined = undefined
+
+          if (wsId) {
+            try {
+              let contextId: number | null = null
+              const currentChatId = chatIdRef.current
+              if (currentChatId) {
+                contextId = parseInt(currentChatId, 10)
+              } else {
+                const contexts = await apiGet<Array<{ id: number }>>(`/chat/contexts?workspaceId=${wsId}`)
+                if (contexts.length > 0) {
+                  contextId = contexts[0].id
+                }
+              }
+              if (contextId !== null) {
+                const path = await apiGet<Array<{ id: number; role: number }>>(`/chat/context/${contextId}/active-path`)
+                const lastUserMessage = [...path].reverse().find((m) => m.role === 0)
+                if (lastUserMessage) {
+                  const result = await apiPost<{ variantId: number }>('/chat/message/add-ai-variant', {
+                    MessageId: lastUserMessage.id,
+                    WorkspaceId: wsId,
+                    RawText: text
+                  })
+                  blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
+                }
+              }
+            } catch (e) {
+              console.error('Failed to process AI variant on backend, falling back to raw text', e)
+            }
+          }
+
           setMessages((prev) => {
             const last = prev[prev.length - 1]
             if (last && last.role === 'assistant') {
@@ -903,7 +948,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               const updatedLast = { ...last }
               updatedLast.variants = [
                 ...updatedLast.variants,
-                { content: text, timestamp: new Date() }
+                { content: text, timestamp: new Date(), blocks }
               ]
               updatedLast.activeVariant = updatedLast.variants.length - 1
               updated[updated.length - 1] = updatedLast
@@ -912,7 +957,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             const aiMessage: ChatMessage = {
               id: generateId(),
               role: 'assistant',
-              variants: [{ content: text, timestamp: new Date() }],
+              variants: [{ content: text, timestamp: new Date(), blocks }],
               activeVariant: 0
             }
             return [...prev, aiMessage]

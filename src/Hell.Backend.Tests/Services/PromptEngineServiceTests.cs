@@ -45,7 +45,7 @@ public class PromptEngineServiceTests : IDisposable
         _scopeFactory = TestHelpers.CreateMockScopeFactory(_serviceProvider);
 
         _workspaceService = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>(), _fileSystemService);
-        _engine = new PromptEngineService(_workspaceService, _fileSystemService, _scopeFactory, TestHelpers.CreateMockLogger<PromptEngineService>());
+        _engine = new PromptEngineService(_fileSystemService, _scopeFactory, TestHelpers.CreateMockLogger<PromptEngineService>());
 
         _tempWorkspace = Path.Combine(Path.GetTempPath(), $"hell_prompt_test_{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempWorkspace);
@@ -150,7 +150,7 @@ public class PromptEngineServiceTests : IDisposable
     [Fact]
     public async Task BuildPrompt_WithHellMdFile_ContainsContent()
     {
-        File.WriteAllText(Path.Combine(_tempWorkspace, "HELL.md"), "# Project Rules\nUse tabs.");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "HELL.md"), "# Project Rules\nUse tabs.");
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await _workspaceService.UpdateFeatures(workspaceId, FeatureFlags.HellMd);
 
@@ -259,7 +259,7 @@ public class PromptEngineServiceTests : IDisposable
     [Fact]
     public async Task BuildPrompt_WithDirectoryStructureFeature_IncludesTree()
     {
-        File.WriteAllText(Path.Combine(_tempWorkspace, "index.ts"), "console.log('hi');");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "index.ts"), "console.log('hi');");
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         // Enable DirectoryStructure feature on workspace
@@ -321,7 +321,7 @@ public class PromptEngineServiceTests : IDisposable
     [Fact]
     public async Task BuildPrompt_FirstCall_CopiesWorkspaceFileStates()
     {
-        File.WriteAllText(Path.Combine(_tempWorkspace, "test.ts"), "export {};");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "test.ts"), "export {};");
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         // Set workspace-level file state
@@ -344,7 +344,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_PendingFiles_TransitionToInQueue()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "file1.ts"), "content1");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "file1.ts"), "content1");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -362,7 +362,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_InQueueFiles_AreIncluded()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "queued.ts"), "queued content");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "queued.ts"), "queued content");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -378,7 +378,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_AddedFiles_AreNotIncluded()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "added.ts"), "added content");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "added.ts"), "added content");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -393,7 +393,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_PendingFiles_AreIncludedInResult()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "pending.ts"), "pending content");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "pending.ts"), "pending content");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -409,9 +409,9 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_MultiplePendingAndInQueue_AllIncluded()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "a.ts"), "a");
-        File.WriteAllText(Path.Combine(_tempWorkspace, "b.ts"), "b");
-        File.WriteAllText(Path.Combine(_tempWorkspace, "c.ts"), "c");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "a.ts"), "a");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "b.ts"), "b");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "c.ts"), "c");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -431,7 +431,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_WithVariantFiles_IncludesLastUserVariantFiles()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "variant-file.ts"), "variant content");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "variant-file.ts"), "variant content");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -451,7 +451,7 @@ public class PromptEngineServiceTests : IDisposable
     public async Task ResolveFilesForPrompt_WithVariantFilesFalse_DoesNotIncludeVariantFiles()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        File.WriteAllText(Path.Combine(_tempWorkspace, "variant-file2.ts"), "variant content 2");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "variant-file2.ts"), "variant content 2");
 
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
@@ -1113,7 +1113,7 @@ public class PromptEngineServiceTests : IDisposable
     [Fact]
     public async Task BuildPrompt_WithPendingFiles_IncludesFileContent()
     {
-        File.WriteAllText(Path.Combine(_tempWorkspace, "app.ts"), "const x = 1;");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "app.ts"), "const x = 1;");
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         // Set file state at workspace level

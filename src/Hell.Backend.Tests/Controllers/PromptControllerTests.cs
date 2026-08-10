@@ -1200,7 +1200,7 @@ public class PromptControllerErrorTests : IAsyncLifetime
                 var fs = sp.GetRequiredService<FileSystemService>();
                 var logger = sp.GetRequiredService<ILogger<PromptEngineService>>();
 
-                return new PromptEngineService(ws, fs, mockScopeFactory.Object, logger);
+                return new PromptEngineService(fs, mockScopeFactory.Object, logger);
             });
         });
         _app.MapPromptEndpoints();

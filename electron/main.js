@@ -4,6 +4,15 @@ const { spawn } = require('child_process');
 const http = require('http');
 const net = require('net');
 
+const originalStderrWrite = process.stderr.write.bind(process.stderr);
+process.stderr.write = (chunk, encoding, callback) => {
+  const str = typeof chunk === 'string' ? chunk : (chunk && chunk.toString ? chunk.toString() : '');
+  if (str.includes('wayland_wp_color_manager.cc')) {
+    return;
+  }
+  return originalStderrWrite(chunk, encoding, callback);
+};
+
 let backendProcess;
 let viteProcess;
 let mainWindow;
@@ -26,7 +35,7 @@ function startBackend(port) {
   
   if (isDev) {
     const backendDir = path.join(__dirname, '../src/backend');
-    backendProcess = spawn('dotnet', ['run', '--project', backendDir, '--urls', `http://localhost:${port}`], {
+    backendProcess = spawn('dotnet', ['run', '--project', backendDir, '--launch-profile', 'electron', '--urls', `http://localhost:${port}`], {
       cwd: backendDir,
       stdio: ['ignore', 'pipe', 'pipe']
     });
@@ -148,12 +157,15 @@ app.whenReady().then(async () => {
 
   if (isDev) {
     [backendPort, vitePort] = await Promise.all([getFreePort(), getFreePort()]);
+    process.env.BACKEND_PORT = String(backendPort);
+    startBackend(backendPort);
+    await waitForServer(`http://localhost:${backendPort}`);
     startViteDevServer(vitePort);
   } else {
     backendPort = await getFreePort();
+    startBackend(backendPort);
   }
 
-  startBackend(backendPort);
   createWindow();
 });
 

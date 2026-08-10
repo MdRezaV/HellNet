@@ -2,6 +2,8 @@ import path from 'path'
 import { defineConfig } from 'vite'
 import react from '@vitejs/plugin-react'
 
+const backendPort = process.env.BACKEND_PORT || '5158'
+
 // https://vite.dev/config/
 export default defineConfig({
   plugins: [react()],
@@ -18,12 +20,12 @@ export default defineConfig({
   server: {
     proxy: {
       '/api/fs/watch': {
-        target: 'http://localhost:5158',
+        target: `http://localhost:${backendPort}`,
         changeOrigin: true,
         ws: true,
       },
       '/api': {
-        target: 'http://localhost:5158',
+        target: `http://localhost:${backendPort}`,
         changeOrigin: true,
       },
     },

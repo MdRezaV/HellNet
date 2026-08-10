@@ -13,22 +13,28 @@ import '../styles/ChatHistory.css'
 import { apiGet } from '../utils/apiClient'
 
 export interface ChatSession {
-  id: string
-  workspacePath: string | null
+  id: number
+  workspaceId: number
   title: string
   createdAt: number
   updatedAt: number
-  mode?: string
-  taskId?: string
+  mode?: number | null
+  subContextId?: string | null
+  subContextType?: number | null
+  parentContextId?: number | null
+  messagesPreview: string | null
+  features: number
 }
 
 interface ChatHistoryProps {
-  workspace: string | null
+  workspaceId: number | null
   activeChatId: string | null
   onSelectChat: (id: string) => void
   onNewChat: () => void
   refreshKey: number
 }
+
+const MODE_LABELS = ['Coding', 'Planning', 'Initialize']
 
 const GROUP_ORDER = ['Today', 'Yesterday', 'Previous 7 Days', 'Previous 30 Days', 'Older']
 
@@ -74,7 +80,7 @@ function groupByTime(sessions: ChatSession[]): Map<string, ChatSession[]> {
 
   const groups = new Map<string, ChatSession[]>()
   for (const s of sessions) {
-    const d = new Date(s.createdAt)
+    const d = new Date(s.updatedAt)
     let key: string
     if (d >= todayStart) key = 'Today'
     else if (d >= yesterdayStart) key = 'Yesterday'
@@ -85,7 +91,7 @@ function groupByTime(sessions: ChatSession[]): Map<string, ChatSession[]> {
     groups.get(key)!.push(s)
   }
   for (const [, items] of groups) {
-    items.sort((a, b) => b.createdAt - a.createdAt)
+    items.sort((a, b) => b.updatedAt - a.updatedAt)
   }
   return groups
 }
@@ -105,9 +111,9 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
   onSelect,
   onDelete
 }: ChatHistoryItemProps): React.JSX.Element {
-  const handleClick = useCallback(() => onSelect(session.id), [onSelect, session.id])
+  const handleClick = useCallback(() => onSelect(String(session.id)), [onSelect, session.id])
   const handleDeleteClick = useCallback(
-    (e: React.MouseEvent) => onDelete(e, session.id),
+    (e: React.MouseEvent) => onDelete(e, String(session.id)),
     [onDelete, session.id]
   )
 
@@ -116,16 +122,16 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
       <div className="chat-history-item-content">
         <span className="chat-history-item-title">{session.title || 'New Chat'}</span>
         <span className="chat-history-item-meta">
-          {session.mode && (
-            <span
-              className={`chat-history-item-mode chat-history-item-mode--${session.mode.toLowerCase()}`}
-            >
-              {session.mode}
-            </span>
-          )}
-          {session.taskId && (
+                  {session.mode != null && (
+          <span
+            className={`chat-history-item-mode chat-history-item-mode--${(MODE_LABELS[session.mode] || 'Coding').toLowerCase()}`}
+          >
+            {MODE_LABELS[session.mode] || 'Coding'}
+          </span>
+        )}
+          {session.subContextId != null && session.subContextType === 1 && (
             <span className="chat-history-item-mode chat-history-item-mode--task">
-              TASK {session.taskId}
+              TASK {session.subContextId}
             </span>
           )}
           <span className="chat-history-item-date">{formattedTime}</span>
@@ -144,7 +150,7 @@ export interface ChatHistoryHandle {
 }
 
 const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function ChatHistory(
-  { workspace, activeChatId, onSelectChat, onNewChat, refreshKey },
+  { workspaceId, activeChatId, onSelectChat, onNewChat, refreshKey },
   ref
 ): React.JSX.Element {
   const [sessions, setSessions] = useState<ChatSession[]>([])
@@ -153,14 +159,14 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
   const [loading, setLoading] = useState(false)
 
   useEffect(() => {
-    if (!workspace) {
+    if (!workspaceId) {
       setSessions([])
       setLoading(false)
       return
     }
     let ignore = false
     setLoading(true)
-    apiGet<ChatSession[]>(`/db/chat-sessions?workspacePath=${encodeURIComponent(workspace)}`)
+    apiGet<ChatSession[]>(`/chat/contexts?workspaceId=${workspaceId}`)
       .then((result) => {
         if (!ignore) {
           setSessions(result || [])
@@ -174,15 +180,15 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     return () => {
       ignore = true
     }
-  }, [workspace, refreshKey])
+  }, [workspaceId, refreshKey])
 
   const handleDelete = useCallback(
     async (e: React.MouseEvent, id: string) => {
       e.stopPropagation()
       try {
-        await fetch(`/api/db/chat-session/${id}`, { method: 'DELETE' })
+        await fetch(`/api/chat/context/${id}`, { method: 'DELETE' })
         const result = await apiGet<ChatSession[]>(
-          `/db/chat-sessions?workspacePath=${encodeURIComponent(workspace!)}`
+          `/chat/contexts?workspaceId=${workspaceId}`
         )
         setSessions(result || [])
         if (activeChatId === id) {
@@ -192,14 +198,14 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
         console.error('Failed to delete chat session:', err)
       }
     },
-    [activeChatId, onNewChat, workspace]
+    [activeChatId, onNewChat, workspaceId]
   )
 
   const [searchResults, setSearchResults] = useState<ChatSession[] | null>(null)
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
 
   useEffect(() => {
-    if (!search.trim() || !workspace) {
+    if (!search.trim() || !workspaceId) {
       setSearchResults(null)
       clearTimeout(searchDebounceRef.current)
       return
@@ -209,7 +215,7 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     searchDebounceRef.current = setTimeout(async () => {
       try {
         const results = await apiGet<ChatSession[]>(
-          `/db/search-chat-sessions?workspacePath=${encodeURIComponent(workspace)}&query=${encodeURIComponent(q)}`
+          `/chat/contexts/search?workspaceId=${workspaceId}&query=${encodeURIComponent(q)}`
         )
         setSearchResults(results || [])
       } catch (e) {
@@ -220,7 +226,7 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     return () => {
       clearTimeout(searchDebounceRef.current)
     }
-  }, [search, workspace])
+  }, [search, workspaceId])
 
   const filtered = searchResults ?? sessions
   const grouped = useMemo(() => groupByTime(filtered), [filtered])
@@ -244,7 +250,7 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     ).getTime()
     const map = new Map<string, string>()
     for (const s of filtered) {
-      map.set(s.id, formatItemTime(s.createdAt, todayStart, yesterdayStart))
+      map.set(String(s.id), formatItemTime(s.updatedAt, todayStart, yesterdayStart))
     }
     return map
   }, [filtered])
@@ -255,7 +261,7 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
       if (collapsedGroups.has(groupKey)) continue
       const items = grouped.get(groupKey)
       if (!items) continue
-      for (const s of items) ids.push(s.id)
+      for (const s of items) ids.push(String(s.id))
     }
     return ids
   }, [grouped, collapsedGroups])
@@ -369,8 +375,8 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
                       <ChatHistoryItem
                         key={session.id}
                         session={session}
-                        isActive={activeChatId === session.id}
-                        formattedTime={formattedTimes.get(session.id) ?? ''}
+                        isActive={activeChatId === String(session.id)}
+                        formattedTime={formattedTimes.get(String(session.id)) ?? ''}
                         onSelect={onSelectChat}
                         onDelete={handleDelete}
                       />

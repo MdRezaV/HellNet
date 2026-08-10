@@ -2,14 +2,14 @@ import { useEffect, useRef } from 'react'
 import { encode, decode } from '@msgpack/msgpack'
 
 export function useFileWatcher(
-  workspacePath: string | null,
+  workspaceId: number | null,
   onChange: () => void
 ): void {
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
 
   useEffect(() => {
-    if (!workspacePath) return
+    if (!workspaceId) return
 
     let ws: WebSocket | null = null
     let reconnectTimeout: ReturnType<typeof setTimeout> | null = null
@@ -23,7 +23,7 @@ export function useFileWatcher(
 
       ws.onopen = () => {
         reconnectDelay = 1000
-        ws?.send(encode({ workspacePath }))
+        ws?.send(encode({ WorkspaceId: workspaceId }))
       }
 
       ws.onmessage = (event: MessageEvent) => {
@@ -60,5 +60,5 @@ export function useFileWatcher(
         ws.close()
       }
     }
-  }, [workspacePath])
+  }, [workspaceId])
 }

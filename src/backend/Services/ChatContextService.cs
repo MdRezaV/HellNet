@@ -144,6 +144,7 @@ public class ChatContextService
             .Include(c => c.Messages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.Files)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(c => c.Id == id);
     }
 
@@ -373,6 +374,7 @@ public class ChatContextService
             .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(m => m.Variants)
             .ThenInclude(v => v.Files)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(m => m.ContextId == contextId && m.ParentVariantId == null);
 
         if (root == null) return [];
@@ -390,6 +392,7 @@ public class ChatContextService
                 .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
                 .Include(m => m.Variants)
                 .ThenInclude(v => v.Files)
+                .AsSplitQuery()
                 .FirstOrDefaultAsync(m => m.ParentVariantId == currentVariantId.Value);
 
             if (next == null) break;
@@ -412,6 +415,7 @@ public class ChatContextService
             .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(m => m.Variants)
             .ThenInclude(v => v.Files)
+            .AsSplitQuery()
             .Where(m => m.ContextId == contextId)
             .OrderBy(m => m.CreatedAt)
             .ToListAsync();
@@ -427,6 +431,7 @@ public class ChatContextService
             .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(m => m.Variants)
             .ThenInclude(v => v.Files)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(m => m.Id == messageId);
     }
 
@@ -438,6 +443,7 @@ public class ChatContextService
         return await _db.MessageVariants
             .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(v => v.Files)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(v => v.Id == variantId);
     }
 
@@ -449,6 +455,7 @@ public class ChatContextService
         return await _db.MessageVariants
             .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(v => v.Files)
+            .AsSplitQuery()
             .Where(v => v.MessageId == messageId)
             .OrderBy(v => v.VariantIndex)
             .ToListAsync();

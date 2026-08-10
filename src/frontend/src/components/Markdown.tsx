@@ -22,8 +22,18 @@ import { useWorkspace } from '@renderer/WorkspaceContext'
 
 import { StreamingContext, useIsStreaming } from './markdown/StreamingContext'
 
+export interface ContentBlock {
+  id: number
+  blockType: number
+  data: string
+  searchText: string
+  isApplied: boolean
+  isExecuted: boolean
+}
+
 interface MarkdownProps {
   content: string
+  blocks?: ContentBlock[]
   isStreaming?: boolean
   deferHeavyRendering?: boolean
 }
@@ -226,15 +236,65 @@ const MarkdownSegment = memo(function MarkdownSegment({
   )
 })
 
+function BlockRenderer({ block, isStreaming }: { block: ContentBlock; isStreaming: boolean }): React.JSX.Element {
+  let data: any = {}
+  try {
+    data = JSON.parse(block.data || '{}')
+  } catch (e) {
+    // ignore
+  }
+
+  switch (block.blockType) {
+    case 0: // Text
+      return <MarkdownSegment content={data.text || ''} isStreaming={isStreaming} />
+    case 1: // FileDelete
+      return <FileDeleteBlock blockId={block.id} path={data.path} isStreaming={isStreaming} initialApplied={block.isApplied} />
+    case 2: // FileReplace
+      return <FileReplaceBlock blockId={block.id} path={data.path} oldCode={data.search} newCode={data.replace} isStreaming={isStreaming} initialApplied={block.isApplied} />
+    case 3: // FileCreate
+      return <FileBlock blockId={block.id} path={data.path} code={data.content} isStreaming={isStreaming} initialApplied={block.isApplied} />
+    case 4: // ShellCommand
+      return <CommandBlock blockId={block.id} code={data.command} />
+    case 5: // Commit
+      return <CommitBlock blockId={block.id} code={data.message} />
+    case 6: // FileMove
+      return <FileMoveBlock blockId={block.id} oldPath={data.oldPath} newPath={data.newPath} initialApplied={block.isApplied} />
+    case 11: // Task
+      return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
+    default:
+      return null
+  }
+}
+
 const Markdown = memo(function Markdown({
   content,
+  blocks,
   isStreaming = false,
   deferHeavyRendering = false
 }: MarkdownProps): React.JSX.Element {
+  const { workspace } = useWorkspace()
+
+  if (blocks && blocks.length > 0) {
+    const lastIndex = blocks.length - 1
+    return (
+      <DeferredHighlightingContext.Provider value={deferHeavyRendering}>
+        <ApplyAllProvider key={workspace ?? 'no-workspace'}>
+          <FileIncludeProvider key={workspace ?? 'no-workspace'}>
+            <div className="md-content">
+              {blocks.map((block, i) => (
+                <BlockRenderer key={block.id} block={block} isStreaming={isStreaming && i === lastIndex} />
+              ))}
+              <ApplyAllBar />
+            </div>
+          </FileIncludeProvider>
+        </ApplyAllProvider>
+      </DeferredHighlightingContext.Provider>
+    )
+  }
+
   const processedContent = useMemo(() => getActiveParser().preprocess(content), [content])
   const segments = useMemo(() => segmentContent(processedContent), [processedContent])
   const lastIndex = segments.length - 1
-  const { workspace } = useWorkspace()
 
   return (
     <DeferredHighlightingContext.Provider value={deferHeavyRendering}>

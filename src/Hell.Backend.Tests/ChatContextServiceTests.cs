@@ -297,7 +297,7 @@ public class ChatContextServiceTests : IDisposable
         // Verify file was written
         string expectedPath = Path.Combine(_tempDir, "sub", "hello.txt");
         Assert.True(File.Exists(expectedPath));
-        Assert.Equal("Hello, World!", File.ReadAllText(expectedPath));
+        Assert.Equal("Hello, World!", await File.ReadAllTextAsync(expectedPath));
 
         // Verify IsApplied is set
         _db.ChangeTracker.Clear();

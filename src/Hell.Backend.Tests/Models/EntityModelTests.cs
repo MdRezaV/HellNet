@@ -1813,7 +1813,7 @@ public class EfCoreModelConfigurationTests : IDisposable
         }
         finally
         {
-            context.Dispose();
+            await context.DisposeAsync();
             connection.Dispose();
         }
     }

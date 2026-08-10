@@ -6,13 +6,11 @@ import Settings from './components/Settings'
 import { WorkspaceContext } from './WorkspaceContext'
 import { useLoading } from './LoadingContext'
 import { useResizableLayout } from './hooks/useResizableLayout'
-import { deriveTitle, joinWithWorkspace } from './utils/appUtils'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
 import { resetPreprocessCache } from './utils/markdownParser'
 import {
   fetchChatModes,
   acknowledgePaste,
-  setDirStructureTag as syncDirStructureTag,
   resetPromptSession,
   type ChatModeInfo
 } from './utils/PromptEngine'
@@ -31,11 +29,13 @@ function App(): React.JSX.Element {
   const { withLoading } = useLoading()
   const { settings } = useSettings()
   const [workspace, setWorkspace] = useState<string | null>(null)
+  const [workspaceId, setWorkspaceId] = useState<number | null>(null)
   const [fileStates, setFileStates] = useState<FileStates>(new Map())
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set())
   const [filePaths, setFilePaths] = useState<Set<string>>(new Set())
   const [allDirPaths, setAllDirPaths] = useState<Set<string>>(new Set())
   const [dirStructureTag, setDirStructureTag] = useState<FileTag | null>('PND')
+  const [workspaceFeatures, setWorkspaceFeatures] = useState<number>(0)
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
   const [chatHistoryKey, setChatHistoryKey] = useState(0)
   const [showSettings, setShowSettings] = useState(false)
@@ -46,7 +46,6 @@ function App(): React.JSX.Element {
   const fileExplorerRef = useRef<FileExplorerHandle>(null)
   const chatHistoryRef = useRef<ChatHistoryHandle>(null)
   const activeChatIdRef = useRef<string | null>(null)
-  const workspaceRef = useRef<string | null>(null)
   const fileStatesRef = useRef<FileStates>(new Map())
   const expandedDirsRef = useRef<Set<string>>(new Set())
   const dirStructureTagRef = useRef<FileTag | null>('PND')
@@ -63,10 +62,6 @@ function App(): React.JSX.Element {
   }, [activeChatId])
 
   useEffect(() => {
-    workspaceRef.current = workspace
-  }, [workspace])
-
-  useEffect(() => {
     fileStatesRef.current = fileStates
   }, [fileStates])
 
@@ -78,186 +73,83 @@ function App(): React.JSX.Element {
     dirStructureTagRef.current = dirStructureTag
   }, [dirStructureTag])
 
-  const loadWorkspaceState = useCallback(async (path: string): Promise<void> => {
+  const loadWorkspaceState = useCallback(async (wsId: number): Promise<void> => {
     try {
-      const state: { fileStates: Array<[string, string]>; expandedDirs: string[] } =
-        await apiGet(`/db/workspace-state?path=${encodeURIComponent(path)}`)
+      const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
+        await apiGet(`/workspace/${wsId}/state`)
+      const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${wsId}`)
+      const newFeatures = wsInfo.features | 1
+      setWorkspaceFeatures(newFeatures)
       const fsMap = new Map<string, FileTag>()
-      const batchStates: Array<{ absolutePath: string; tag: string }> = []
-      for (const [rel, tag] of state.fileStates) {
-        const abs = joinWithWorkspace(path, rel)
-        const normalizedTag: FileTag = tag === 'ADD' || tag === 'INQ' ? 'PND' : (tag as FileTag)
-        fsMap.set(abs, normalizedTag)
-        batchStates.push({ absolutePath: abs, tag: normalizedTag })
+      const batchStates: Array<{ relativePath: string; tag: number }> = []
+      for (const { relativePath, tag } of state.fileStates) {
+        const normalizedTag: FileTag = 'PND'
+        fsMap.set(relativePath, normalizedTag)
+        if (tag !== 0) {
+          batchStates.push({ relativePath, tag: 0 })
+        }
       }
       if (batchStates.length > 0) {
-        await apiPost('/db/batch-set-file-states', { workspacePath: path, states: batchStates })
+        await apiPost('/workspace/file-state/batch-set', {
+          WorkspaceId: wsId,
+          States: batchStates.map((s) => ({ RelativePath: s.relativePath, Tag: s.tag }))
+        })
       }
-      const expSet = new Set<string>()
-      for (const rel of state.expandedDirs) {
-        expSet.add(joinWithWorkspace(path, rel))
-      }
+      const expSet = new Set<string>(state.expandedDirs)
       setFileStates(fsMap)
       setExpandedDirs(expSet)
       setDirStructureTag('PND')
       dirStructureTagRef.current = 'PND'
-      syncDirStructureTag(path, 'PND').catch(() => {})
+      apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})
     } catch (e) {
       console.error('Failed to load workspace state:', e)
     }
   }, [])
 
-    const applyChatSessionState = useCallback(
-    async (
-      session: { workspacePath: string | null; fileStates: string; expandedDirs: string },
-      targetWorkspace: string
-    ): Promise<void> => {
-      try {
-        const parsedFileStates = JSON.parse(session.fileStates || '[]') as Array<{
-          absolutePath?: string
-          relativePath?: string
-          tag: string
-        }>
-        const parsedExpandedDirs = JSON.parse(session.expandedDirs || '[]') as Array<string | { relativePath: string }>
-
-        const fsMap = new Map<string, FileTag>()
-        const batchStates: Array<{ absolutePath: string; tag: string }> = []
-
-        for (const entry of parsedFileStates) {
-          const absPath = entry.absolutePath ?? (entry.relativePath ? joinWithWorkspace(targetWorkspace, entry.relativePath) : null)
-          if (!absPath) continue
-          fsMap.set(absPath, entry.tag as FileTag)
-          batchStates.push({ absolutePath: absPath, tag: entry.tag })
-        }
-
-        const expSet = new Set<string>()
-        for (const entry of parsedExpandedDirs) {
-          if (typeof entry === 'string') {
-            expSet.add(entry)
-          } else if (entry && entry.relativePath) {
-            expSet.add(joinWithWorkspace(targetWorkspace, entry.relativePath))
-          }
-        }
-
-        await apiPost('/db/clear-file-states', { workspacePath: targetWorkspace })
-
-        if (batchStates.length > 0) {
-          await apiPost('/db/batch-set-file-states', {
-            workspacePath: targetWorkspace,
-            states: batchStates
-          })
-        }
-
-        setFileStates(fsMap)
-        setExpandedDirs(expSet)
-        setDirStructureTag('PND')
-        dirStructureTagRef.current = 'PND'
-        syncDirStructureTag(targetWorkspace, 'PND').catch(() => {})
-      } catch (e) {
-        console.error('Failed to apply chat session state:', e)
-      }
-    },
-    []
-  )
-
-  const serializeCurrentFileStates = useCallback(
-    (currentFileStates: FileStates, ws: string | null): string => {
-      if (!ws) return '[]'
-      const arr: Array<{ absolutePath: string; tag: string }> = []
-      currentFileStates.forEach((tag, path) => {
-        arr.push({ absolutePath: path, tag })
-      })
-      return JSON.stringify(arr)
-    },
-    []
-  )
-
-  const serializeExpandedDirs = useCallback((dirs: Set<string>): string => {
-    return JSON.stringify([...dirs])
-  }, [])
-
-  const saveCurrentChat = useCallback(async (): Promise<void> => {
-    try {
-      if (!chatRef.current) return
-      const messages = chatRef.current.getMessages()
-      if (messages.length === 0) return
-      const title = deriveTitle(messages)
-      const ws = workspaceRef.current
-      const fs = serializeCurrentFileStates(fileStatesRef.current, ws)
-      const ed = serializeExpandedDirs(expandedDirsRef.current)
-      const dst = dirStructureTagRef.current ?? ''
-      const mode = chatRef.current.getMode()
-      const taskId = chatRef.current.getTaskId()
-      if (activeChatIdRef.current) {
-        await apiPost('/db/update-chat-session', {
-          id: activeChatIdRef.current,
-          title,
-          messages: JSON.stringify(messages),
-          fileStates: fs,
-          expandedDirs: ed,
-          dirStructureTag: dst,
-          mode,
-          taskId
-        })
-      } else {
-        const id = await apiPost<string>('/db/create-chat-session', {
-          workspacePath: ws,
-          title,
-          messages: JSON.stringify(messages),
-          fileStates: fs,
-          expandedDirs: ed,
-          dirStructureTag: dst,
-          mode,
-          taskId
-        })
-        setActiveChatId(id)
-      }
-    } catch (e) {
-      console.error('Failed to save chat:', e)
-    }
-  }, [serializeCurrentFileStates, serializeExpandedDirs])
-
   const handleWorkspaceChange = useCallback(
     async (path: string | null, { restore = true } = {}): Promise<void> => {
       await withLoading(async () => {
         try {
-          await saveCurrentChat()
           console.info('Workspace changed:', path ?? '(none)')
           setActiveChatId(null)
           chatRef.current?.loadChat([])
           setWorkspace(path)
-setFilePaths(new Set())
-setAllDirPaths(new Set())
+          setFilePaths(new Set())
+          setAllDirPaths(new Set())
           if (path) {
-            await apiPost('/db/touch-workspace', { path })
+            const touchResult = await apiPost<{ id: number }>('/workspace/touch', { Path: path })
+            setWorkspaceId(touchResult.id)
             if (restore) {
-              await loadWorkspaceState(path)
+              await loadWorkspaceState(touchResult.id)
             } else {
               setFileStates(new Map())
               setExpandedDirs(new Set())
               setDirStructureTag('PND')
               dirStructureTagRef.current = 'PND'
-              syncDirStructureTag(path, 'PND').catch(() => {})
+              setWorkspaceFeatures(1)
+              apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 1 }).catch(() => {})
             }
           } else {
+            setWorkspaceId(null)
             setFileStates(new Map())
             setExpandedDirs(new Set())
             setDirStructureTag(null)
             dirStructureTagRef.current = null
+            setWorkspaceFeatures(0)
           }
         } catch (e) {
           console.error('Failed to change workspace:', e)
         }
       })
     },
-    [loadWorkspaceState, saveCurrentChat, withLoading]
+    [loadWorkspaceState, withLoading]
   )
 
   useEffect(() => {
     let cancelled = false
     withLoading(async () => {
-      const res: { path: string | null } = await apiGet('/db/last-workspace')
-      if (!cancelled && res.path) {
+      const res: { path: string | null } | null = await apiGet('/workspace/last')
+      if (!cancelled && res && res.path) {
         await handleWorkspaceChange(res.path)
       }
     }).catch((e) => {
@@ -288,16 +180,16 @@ setAllDirPaths(new Set())
           }
           return next
         })
-        if (workspace) {
+        if (workspaceId) {
           if (checked) {
-            apiPost('/db/batch-set-file-states', {
-              workspacePath: workspace,
-              states: filteredPaths.map((p) => ({ absolutePath: p, tag: 'PND' }))
+            apiPost('/workspace/file-state/batch-set', {
+              WorkspaceId: workspaceId,
+              States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
             }).catch((e) => console.error('Failed to batch set file states:', e))
           } else {
-            apiPost('/db/batch-remove-file-states', {
-              workspacePath: workspace,
-              absolutePaths: filteredPaths
+            apiPost('/workspace/file-state/batch-remove', {
+              WorkspaceId: workspaceId,
+              RelativePaths: filteredPaths
             }).catch((e) => console.error('Failed to batch remove file states:', e))
           }
         }
@@ -305,7 +197,7 @@ setAllDirPaths(new Set())
         console.error('Failed to toggle file:', e)
       }
     },
-    [workspace]
+    [workspaceId]
   )
 
   const handleToggleExpand = useCallback(
@@ -317,8 +209,8 @@ setAllDirPaths(new Set())
           else next.delete(path)
           return next
         })
-        if (workspace) {
-          apiPost('/db/set-dir-expanded', { workspacePath: workspace, absolutePath: path, expanded }).catch(
+        if (workspaceId) {
+          apiPost('/workspace/dir-expanded/set', { WorkspaceId: workspaceId, RelativePath: path, Expanded: expanded }).catch(
             (e) => console.error('Failed to set dir expanded:', e)
           )
         }
@@ -326,12 +218,12 @@ setAllDirPaths(new Set())
         console.error('Failed to toggle expand:', e)
       }
     },
-    [workspace]
+    [workspaceId]
   )
 
   const handleClearSelections = useCallback(async (): Promise<void> => {
     try {
-      if (!workspace) return
+      if (!workspaceId) return
       setFileStates((prev) => {
         const next = new Map<string, FileTag>()
         const toRemove: string[] = []
@@ -343,9 +235,9 @@ setAllDirPaths(new Set())
           }
         })
         if (toRemove.length > 0) {
-          apiPost('/db/batch-remove-file-states', {
-            workspacePath: workspace,
-            absolutePaths: toRemove
+          apiPost('/workspace/file-state/batch-remove', {
+            WorkspaceId: workspaceId,
+            RelativePaths: toRemove
           }).catch((e) => console.error('Failed to batch remove file states:', e))
         }
         return next
@@ -353,7 +245,7 @@ setAllDirPaths(new Set())
     } catch (e) {
       console.error('Failed to clear selections:', e)
     }
-  }, [workspace])
+  }, [workspaceId])
 
   const handleFilePathsChange = useCallback((paths: Set<string>): void => {
     setFilePaths(paths)
@@ -381,23 +273,23 @@ setAllDirPaths(new Set())
   const handleCollapseAll = useCallback((): void => {
     const currentExpanded = expandedDirsRef.current
     setExpandedDirs(new Set())
-    if (workspace && currentExpanded.size > 0) {
-      apiPost('/db/batch-set-dir-expanded', {
-        workspacePath: workspace,
-        entries: [...currentExpanded].map((p) => ({ absolutePath: p, expanded: false }))
+    if (workspaceId && currentExpanded.size > 0) {
+      apiPost('/workspace/dir-expanded/batch-set', {
+        WorkspaceId: workspaceId,
+        Entries: [...currentExpanded].map((p) => ({ RelativePath: p, Expanded: false }))
       }).catch((e) => console.error('Failed to batch collapse dirs:', e))
     }
-  }, [workspace])
+  }, [workspaceId])
 
   const handleExpandAll = useCallback((): void => {
     setExpandedDirs(new Set(allDirPaths))
-    if (workspace && allDirPaths.size > 0) {
-      apiPost('/db/batch-set-dir-expanded', {
-        workspacePath: workspace,
-        entries: [...allDirPaths].map((p) => ({ absolutePath: p, expanded: true }))
+    if (workspaceId && allDirPaths.size > 0) {
+      apiPost('/workspace/dir-expanded/batch-set', {
+        WorkspaceId: workspaceId,
+        Entries: [...allDirPaths].map((p) => ({ RelativePath: p, Expanded: true }))
       }).catch((e) => console.error('Failed to batch expand dirs:', e))
     }
-  }, [workspace, allDirPaths])
+  }, [workspaceId, allDirPaths])
 
   const handleNavigateHistoryUp = useCallback((): void => {
     chatHistoryRef.current?.navigateUp()
@@ -424,10 +316,10 @@ setAllDirPaths(new Set())
   useEffect(() => {
     latestCopyFnRef.current = async (): Promise<void> => {
       try {
-        if (!workspace) return
+        if (!workspaceId) return
         const success = await chatRef.current?.copyByIndex()
         if (!success) return
-        // Optimistic UI update: PND → INQ
+        // Optimistic UI update: PND -> INQ
         setFileStates((prev) => {
           const next = new Map(prev)
           next.forEach((state, path) => {
@@ -435,15 +327,11 @@ setAllDirPaths(new Set())
           })
           return next
         })
-        if (dirStructureTagRef.current === 'PND') {
-          setDirStructureTag('INQ')
-          dirStructureTagRef.current = 'INQ'
-        }
       } catch (e) {
         console.error('Failed to copy context:', e)
       }
     }
-  }, [workspace])
+  }, [workspaceId])
 
   const handleCopy = useCallback(() => {
     latestCopyFnRef.current?.()
@@ -463,57 +351,25 @@ setAllDirPaths(new Set())
   const handleNewChat = useCallback(async (): Promise<void> => {
     isNewChatRef.current = true
     try {
-      const currentMessages = chatRef.current?.getMessages() ?? []
-      const prevActiveChatId = activeChatIdRef.current
-      const savedDirStructureTag = dirStructureTagRef.current ?? ''
       resetPreprocessCache()
       chatRef.current?.loadChat([])
-      if (dirStructureTag === 'ADD' || dirStructureTag === 'INQ') {
-        setDirStructureTag('PND')
-        dirStructureTagRef.current = 'PND'
-      }
+      setDirStructureTag('PND')
+      dirStructureTagRef.current = 'PND'
       setActiveChatId(null)
-      const currentWorkspace = workspaceRef.current
-      if (currentWorkspace) {
-        resetPromptSession(currentWorkspace).catch((e) =>
+      if (workspaceId) {
+        resetPromptSession(workspaceId).catch((e) =>
           console.error('Failed to reset prompt session:', e)
         )
-      }
-      const nextFileStates = new Map(fileStates)
-fileStates.forEach((state, path) => {
-if (state === 'ADD' || state === 'INQ') {
-nextFileStates.set(path, 'PND')
-}
-})
-setFileStates(nextFileStates)
-      if (currentMessages.length > 0) {
-        const title = deriveTitle(currentMessages)
-        const ws = workspaceRef.current
-        const fs = serializeCurrentFileStates(fileStatesRef.current, ws)
-        const ed = serializeExpandedDirs(expandedDirsRef.current)
-        const savedMode = chatRef.current?.getMode() ?? ''
-        const savedTaskId = chatRef.current?.getTaskId() ?? ''
-        if (prevActiveChatId) {
-          await apiPost('/db/update-chat-session', {
-            id: prevActiveChatId,
-            title,
-            messages: JSON.stringify(currentMessages),
-            fileStates: fs,
-            expandedDirs: ed,
-            dirStructureTag: savedDirStructureTag,
-            mode: savedMode,
-            taskId: savedTaskId
-          })
-        } else {
-          await apiPost('/db/create-chat-session', {
-            workspacePath: ws,
-            title,
-            messages: JSON.stringify(currentMessages),
-            fileStates: fs,
-            expandedDirs: ed,
-            dirStructureTag: savedDirStructureTag,
-            mode: savedMode,
-            taskId: savedTaskId
+        const statesToUpdate: Array<{ RelativePath: string; Tag: number }> = []
+        fileStates.forEach((state, path) => {
+          if (state === 'ADD' || state === 'INQ') {
+            statesToUpdate.push({ RelativePath: path, Tag: 0 })
+          }
+        })
+        if (statesToUpdate.length > 0) {
+          await apiPost('/workspace/file-state/batch-set', {
+            WorkspaceId: workspaceId,
+            States: statesToUpdate
           })
         }
       }
@@ -523,58 +379,102 @@ setFileStates(nextFileStates)
     } finally {
       isNewChatRef.current = false
     }
-  }, [fileStates, serializeCurrentFileStates, serializeExpandedDirs, dirStructureTag])
+  }, [fileStates, workspaceId])
 
   const handleSelectChat = useCallback(
     async (id: string): Promise<void> => {
       await withLoading(async () => {
         try {
-          await saveCurrentChat()
           resetPreprocessCache()
           chatRef.current?.loadChat([])
           setActiveChatId(null)
           await new Promise<void>((resolve) => setTimeout(resolve, 0))
-          const session = await apiGet<{
-            workspacePath: string | null
-            fileStates: string
-            expandedDirs: string
-            dirStructureTag: string | null
-            messages: string
-            mode: string | null
-            taskId: string | null
-          }>(`/db/chat-session/${id}`)
-          if (session) {
-            const sessionWorkspace = session.workspacePath
-            if (sessionWorkspace && sessionWorkspace !== workspace) {
-              setWorkspace(sessionWorkspace)
-              await apiPost('/db/touch-workspace', { path: sessionWorkspace })
+          const contextId = parseInt(id, 10)
+          const context = await apiGet<{
+            id: number
+            workspaceId: number
+            mode: number
+            subContextId: string | null
+            subContextType: number
+            features: number
+          }>(`/chat/context/${contextId}`)
+
+          if (context) {
+            const contextWsId = context.workspaceId
+            if (contextWsId !== workspaceId) {
+              setWorkspaceId(contextWsId)
+              const ws = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${contextWsId}`)
+              setWorkspace(ws.path)
+              await loadWorkspaceState(ws.id)
             }
-            const targetWorkspace = sessionWorkspace || workspace
-            if (targetWorkspace) {
-              await applyChatSessionState(session, targetWorkspace)
+
+            const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${contextId}/file-states`)
+            const fsMap = new Map<string, FileTag>()
+            for (const { relativePath, tag } of fileStatesResult) {
+              const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+              fsMap.set(relativePath, normalizedTag)
             }
-            const restoredTag = session.dirStructureTag
-              ? (session.dirStructureTag as FileTag)
-              : null
+            setFileStates(fsMap)
+
+            const restoredTag = context.features & 1 ? 'PND' : null
             setDirStructureTag(restoredTag)
             dirStructureTagRef.current = restoredTag
-            if (targetWorkspace) {
-              syncDirStructureTag(targetWorkspace, restoredTag).catch(() => {})
-            }
+
+            const activePath = await apiGet<Array<{
+              id: number
+              role: number
+              variants: Array<{
+                isActive: boolean
+                createdAt: number
+                blocks: Array<{
+                  id: number
+                  blockType: number
+                  data: string
+                  searchText: string
+                  isApplied: boolean
+                  isExecuted: boolean
+                }>
+              }>
+            }>>(`/chat/context/${contextId}/active-path`)
+
+            const messages: ChatMessage[] = activePath.map((msg) => {
+              if (!msg.variants || msg.variants.length === 0) return null
+
+              const variants = msg.variants.map((v) => {
+                const textBlocks = v.blocks.filter((b) => b.blockType === 0)
+                const content = textBlocks.map((b) => {
+                  try {
+                    return JSON.parse(b.data).text || ''
+                  } catch {
+                    return ''
+                  }
+                }).join('\n')
+                return {
+                  content,
+                  timestamp: new Date(v.createdAt),
+                  blocks: v.blocks
+                }
+              })
+
+              const activeIdx = msg.variants.findIndex((v) => v.isActive)
+
+              return {
+                id: String(msg.id),
+                role: msg.role === 0 ? 'user' : 'assistant',
+                variants,
+                activeVariant: activeIdx >= 0 ? activeIdx : 0
+              }
+            }).filter(Boolean) as ChatMessage[]
+
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            const messages = JSON.parse(session.messages).map((m: ChatMessage) => ({
-              ...m,
-              variants: m.variants.map((v: ChatMessage['variants'][number]) => ({
-                ...v,
-                timestamp: new Date(v.timestamp)
-              }))
-            }))
+            const modeMap = ['Coding', 'Planning', 'Initialize']
+            const modeLabel = modeMap[context.mode] || 'Coding'
             setActiveChatId(id)
             chatRef.current?.loadChat(
               messages,
-              session.mode || undefined,
+              modeLabel,
               id,
-              session.taskId || undefined
+              context.subContextId || undefined
             )
           }
         } catch (e) {
@@ -582,61 +482,18 @@ setFileStates(nextFileStates)
         }
       })
     },
-    [saveCurrentChat, workspace, applyChatSessionState, withLoading]
-  )
-
-  const handleMessagesChange = useCallback(
-    async (messages: ChatMessage[], modeLabel: string, taskId: string) => {
-      try {
-        if (isNewChatRef.current) return
-        if (messages.length === 0) return
-        const title = deriveTitle(messages)
-        const ws = workspaceRef.current
-        const fs = serializeCurrentFileStates(fileStatesRef.current, ws)
-        const ed = serializeExpandedDirs(expandedDirsRef.current)
-        const dst = dirStructureTagRef.current ?? ''
-        if (activeChatIdRef.current) {
-          await apiPost('/db/update-chat-session', {
-            id: activeChatIdRef.current,
-            title,
-            messages: JSON.stringify(messages),
-            fileStates: fs,
-            expandedDirs: ed,
-            dirStructureTag: dst,
-            mode: modeLabel,
-            taskId
-          })
-        } else {
-          const id = await apiPost<string>('/db/create-chat-session', {
-            workspacePath: ws,
-            title,
-            messages: JSON.stringify(messages),
-            fileStates: fs,
-            expandedDirs: ed,
-            dirStructureTag: dst,
-            mode: modeLabel,
-            taskId
-          })
-          setActiveChatId(id)
-          setChatHistoryKey((k) => k + 1)
-        }
-      } catch (e) {
-        console.error('Failed to handle messages change:', e)
-      }
-    },
-    [serializeCurrentFileStates, serializeExpandedDirs]
+    [workspaceId, loadWorkspaceState, withLoading]
   )
 
   useEffect(() => {
     latestPasteFnRef.current = async (): Promise<void> => {
       try {
-        if (workspace) {
-          invalidateWorkspaceFileCache(workspace)
+        if (workspaceId) {
+          invalidateWorkspaceFileCache(workspaceId)
         }
         await chatRef.current?.pasteAsAssistant()
-        await saveCurrentChat()
-        if (workspace) {
-          await acknowledgePaste(workspace)
+        if (workspaceId) {
+          await acknowledgePaste(workspaceId)
         }
         setFileStates((prev) => {
           const next = new Map(prev)
@@ -647,15 +504,11 @@ setFileStates(nextFileStates)
           })
           return next
         })
-        if (dirStructureTagRef.current === 'INQ') {
-          setDirStructureTag('ADD')
-          dirStructureTagRef.current = 'ADD'
-        }
       } catch (e) {
         console.error('Failed to paste:', e)
       }
     }
-  }, [workspace, saveCurrentChat])
+  }, [workspaceId])
 
   const handlePaste = useCallback(() => {
     latestPasteFnRef.current?.()
@@ -664,13 +517,14 @@ setFileStates(nextFileStates)
   const handleDirStructureTagChange = useCallback((tag: FileTag | null) => {
     setDirStructureTag(tag)
     dirStructureTagRef.current = tag
-    const ws = workspaceRef.current
-    if (ws) {
-      syncDirStructureTag(ws, tag).catch((e) =>
+    if (workspaceId) {
+      const newFeatures = (workspaceFeatures & ~1) | (tag !== null ? 1 : 0)
+      setWorkspaceFeatures(newFeatures)
+      apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
         console.error('Failed to sync dir structure tag:', e)
       )
     }
-  }, [])
+  }, [workspaceId, workspaceFeatures])
 
   const handleToggleWhip = useCallback(() => {
     setWhipActive((prev) => !prev)
@@ -710,7 +564,7 @@ setFileStates(nextFileStates)
         description: string
         taskId: string
       }
-      if (!detail || !workspace) return
+      if (!detail || !workspaceId) return
       const { files: taskFiles, description } = detail
       // 1. Match files
       const matchedPaths: string[] = []
@@ -732,48 +586,18 @@ setFileStates(nextFileStates)
       // 2. Reset chat & states
       isNewChatRef.current = true
       try {
-        const currentMessages = chatRef.current?.getMessages() ?? []
-        const prevActiveChatId = activeChatIdRef.current
-        const savedDirStructureTag = dirStructureTagRef.current ?? ''
+        resetPreprocessCache()
         chatRef.current?.loadChat([])
         setDirStructureTag('PND')
         dirStructureTagRef.current = 'PND'
         setActiveChatId(null)
-        if (currentMessages.length > 0) {
-          const title = deriveTitle(currentMessages)
-          const ws = workspaceRef.current
-          const fs = serializeCurrentFileStates(fileStatesRef.current, ws)
-          const ed = serializeExpandedDirs(expandedDirsRef.current)
-          const savedMode = chatRef.current?.getMode() ?? ''
-          if (prevActiveChatId) {
-            await apiPost('/db/update-chat-session', {
-              id: prevActiveChatId,
-              title,
-              messages: JSON.stringify(currentMessages),
-              fileStates: fs,
-              expandedDirs: ed,
-              dirStructureTag: savedDirStructureTag,
-              mode: savedMode
-            })
-          } else {
-            await apiPost('/db/create-chat-session', {
-              workspacePath: ws,
-              title,
-              messages: JSON.stringify(currentMessages),
-              fileStates: fs,
-              expandedDirs: ed,
-              dirStructureTag: savedDirStructureTag,
-              mode: savedMode
-            })
-          }
-        }
         setChatHistoryKey((k) => k + 1)
         // 3. Reset prompt session and set file states
-        await resetPromptSession(workspace)
+        await resetPromptSession(workspaceId)
         if (filePaths.size > 0) {
-          await apiPost('/db/batch-remove-file-states', {
-            workspacePath: workspace,
-            absolutePaths: [...filePaths]
+          await apiPost('/workspace/file-state/batch-remove', {
+            WorkspaceId: workspaceId,
+            RelativePaths: [...filePaths]
           })
         }
         const nextFileStates = new Map<string, FileTag>()
@@ -782,21 +606,19 @@ setFileStates(nextFileStates)
         }
         setFileStates(nextFileStates)
         if (matchedPaths.length > 0) {
-          await apiPost('/db/batch-set-file-states', {
-            workspacePath: workspace,
-            states: matchedPaths.map((p) => ({ absolutePath: p, tag: 'PND' }))
+          await apiPost('/workspace/file-state/batch-set', {
+            WorkspaceId: workspaceId,
+            States: matchedPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
           })
         }
         // 4. Run task (backend resolves files, dir structure, HELL.md)
         await chatRef.current?.runTask(description, detail.taskId)
-        // Optimistic UI update: PND → INQ
+        // Optimistic UI update: PND -> INQ
         setFileStates((prev) => {
           const next = new Map(prev)
           for (const p of matchedPaths) next.set(p, 'INQ')
           return next
         })
-        setDirStructureTag('INQ')
-        dirStructureTagRef.current = 'INQ'
       } catch (err) {
         console.error('Failed to run task:', err)
       } finally {
@@ -807,13 +629,13 @@ setFileStates(nextFileStates)
     return () => {
       window.removeEventListener('task-run', handleTaskRun)
     }
-  }, [workspace, filePaths, serializeCurrentFileStates, serializeExpandedDirs])
+  }, [workspaceId, filePaths])
 
   const [lineCount, setLineCount] = useState<number | null>(null)
   const [tokenCount, setTokenCount] = useState<number | null>(null)
 
   useEffect(() => {
-    if (!workspace) return
+    if (!workspaceId) return
     const selectedAbsolute = [...fileStates.keys()].filter((p) => filePaths.has(p))
     let cancelled = false
     const timer = setTimeout(async () => {
@@ -823,18 +645,10 @@ setFileStates(nextFileStates)
         setTokenCount(0)
         return
       }
-      const relativePaths = selectedAbsolute.map((abs) => {
-        let rel = abs
-        if (rel.startsWith(workspace)) {
-          rel = rel.substring(workspace.length)
-          if (rel.startsWith('/') || rel.startsWith('\\')) rel = rel.substring(1)
-        }
-        return rel
-      })
       try {
         const result = await apiPost<{ lines: number; tokens: number }>('/fs/count-lines', {
-          workspace,
-          relativePaths
+          WorkspaceId: workspaceId,
+          RelativePaths: selectedAbsolute
         })
         if (!cancelled) {
           setLineCount(result.lines)
@@ -848,10 +662,10 @@ setFileStates(nextFileStates)
       cancelled = true
       clearTimeout(timer)
     }
-  }, [workspace, fileStates, filePaths])
+  }, [workspaceId, fileStates, filePaths])
 
   return (
-    <WorkspaceContext.Provider value={{ workspace }}>
+    <WorkspaceContext.Provider value={{ workspace, workspaceId, setWorkspaceId }}>
       <FileIncludeProvider>
         <div className="flex flex-col w-full h-full">
           <div className="flex flex-1 overflow-hidden" ref={layoutRef}>
@@ -887,7 +701,6 @@ setFileStates(nextFileStates)
               <AIChat
                 ref={chatRef}
                 onNewChat={handleNewChat}
-                onMessagesChange={handleMessagesChange}
                 onUserSend={handleUserSend}
               />
             </div>
@@ -906,7 +719,7 @@ setFileStates(nextFileStates)
             >
               <ChatHistory
                 ref={chatHistoryRef}
-                workspace={workspace}
+                workspaceId={workspaceId}
                 activeChatId={activeChatId}
                 onSelectChat={handleSelectChat}
                 onNewChat={handleNewChat}

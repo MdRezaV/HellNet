@@ -131,7 +131,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadFile_ExistingFile_ReturnsContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "hello.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "hello.txt"), "hello world");
 
         var request = new FileSystemController.ReadFileRequest(_workspaceId, "hello.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
@@ -159,7 +159,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadFile_NestedPath_ReturnsContent()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "sub", "dir"));
-        File.WriteAllText(Path.Combine(_tempDir, "sub", "dir", "nested.txt"), "nested content");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "sub", "dir", "nested.txt"), "nested content");
 
         var request = new FileSystemController.ReadFileRequest(_workspaceId, "sub/dir/nested.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
@@ -173,7 +173,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadFile_EmptyFile_ReturnsEmptyContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "empty.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "empty.txt"), "");
 
         var request = new FileSystemController.ReadFileRequest(_workspaceId, "empty.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
@@ -224,7 +224,7 @@ public class FileSystemControllerTests : IAsyncLifetime
         Dictionary<string, object> result = await ReadMapResponse(response);
         Assert.Equal(true, result["success"]);
 
-        string written = File.ReadAllText(Path.Combine(_tempDir, "new-file.txt"));
+        string written = await File.ReadAllTextAsync(Path.Combine(_tempDir, "new-file.txt"));
         Assert.Equal("file content", written);
     }
 
@@ -244,13 +244,13 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task WriteFile_OverwriteExisting_ReplacesContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "overwrite.txt"), "old");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "overwrite.txt"), "old");
 
         var request = new FileSystemController.WriteFileRequest(_workspaceId, "overwrite.txt", "new");
         HttpResponseMessage response = await PostMsgPack("/api/fs/write-file", request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        string content = File.ReadAllText(Path.Combine(_tempDir, "overwrite.txt"));
+        string content = await File.ReadAllTextAsync(Path.Combine(_tempDir, "overwrite.txt"));
         Assert.Equal("new", content);
     }
 
@@ -287,7 +287,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task DeleteFile_ExistingFile_RemovesFile()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "to-delete.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "to-delete.txt"), "data");
 
         var request = new FileSystemController.DeleteFileRequest(_workspaceId, "to-delete.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/delete-file", request);
@@ -348,7 +348,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task MoveFile_ValidPaths_MovesFile()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "source.txt"), "move me");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "source.txt"), "move me");
 
         var request = new FileSystemController.MoveFileRequest(_workspaceId, "source.txt", "dest.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/move-file", request);
@@ -357,13 +357,13 @@ public class FileSystemControllerTests : IAsyncLifetime
         Dictionary<string, object> result = await ReadMapResponse(response);
         Assert.Equal(true, result["success"]);
         Assert.False(File.Exists(Path.Combine(_tempDir, "source.txt")));
-        Assert.Equal("move me", File.ReadAllText(Path.Combine(_tempDir, "dest.txt")));
+        Assert.Equal("move me", await File.ReadAllTextAsync(Path.Combine(_tempDir, "dest.txt")));
     }
 
     [Fact]
     public async Task MoveFile_ToSubdirectory_CreatesDirectoryAndMoves()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "movable.txt"), "content");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "movable.txt"), "content");
 
         var request = new FileSystemController.MoveFileRequest(_workspaceId, "movable.txt", "sub/dir/moved.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/move-file", request);
@@ -425,7 +425,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task CopyFile_ValidPaths_CopiesFile()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "original.txt"), "copy me");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "original.txt"), "copy me");
 
         var request = new FileSystemController.CopyFileRequest(_workspaceId, "original.txt", "copy.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/copy-file", request);
@@ -434,20 +434,20 @@ public class FileSystemControllerTests : IAsyncLifetime
         Dictionary<string, object> result = await ReadMapResponse(response);
         Assert.Equal(true, result["success"]);
         Assert.True(File.Exists(Path.Combine(_tempDir, "original.txt")));
-        Assert.Equal("copy me", File.ReadAllText(Path.Combine(_tempDir, "copy.txt")));
+        Assert.Equal("copy me", await File.ReadAllTextAsync(Path.Combine(_tempDir, "copy.txt")));
     }
 
     [Fact]
     public async Task CopyFile_OverwriteExisting_ReplacesContent()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "src.txt"), "new content");
-        File.WriteAllText(Path.Combine(_tempDir, "dst.txt"), "old content");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "src.txt"), "new content");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "dst.txt"), "old content");
 
         var request = new FileSystemController.CopyFileRequest(_workspaceId, "src.txt", "dst.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/copy-file", request);
 
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Assert.Equal("new content", File.ReadAllText(Path.Combine(_tempDir, "dst.txt")));
+        Assert.Equal("new content", await File.ReadAllTextAsync(Path.Combine(_tempDir, "dst.txt")));
     }
 
     [Fact]
@@ -485,9 +485,9 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadDirectory_RootWithFilesAndDirs_ReturnsTree()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file1.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file1.txt"), "");
         Directory.CreateDirectory(Path.Combine(_tempDir, "subdir"));
-        File.WriteAllText(Path.Combine(_tempDir, "subdir", "file2.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "subdir", "file2.txt"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -512,7 +512,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadDirectory_WithRelativeDir_ReturnsSubtree()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "nested"));
-        File.WriteAllText(Path.Combine(_tempDir, "nested", "inner.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "nested", "inner.txt"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId, "nested");
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -542,7 +542,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadDirectory_NestedStructure_ReturnsDeepTree()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "a", "b", "c"));
-        File.WriteAllText(Path.Combine(_tempDir, "a", "b", "c", "deep.txt"), "deep");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "a", "b", "c", "deep.txt"), "deep");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -589,8 +589,8 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadDirectoryTree_WithStructure_ReturnsFormattedText()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "src"));
-        File.WriteAllText(Path.Combine(_tempDir, "src", "index.ts"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "README.md"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "src", "index.ts"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "README.md"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory-tree", request);
@@ -609,7 +609,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "top"));
         Directory.CreateDirectory(Path.Combine(_tempDir, "top", "middle"));
-        File.WriteAllText(Path.Combine(_tempDir, "top", "middle", "leaf.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "top", "middle", "leaf.txt"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory-tree", request);
@@ -724,7 +724,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task DeleteDirectory_ExistingDir_RemovesDirectory()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "removable"));
-        File.WriteAllText(Path.Combine(_tempDir, "removable", "file.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "removable", "file.txt"), "data");
 
         var request = new FileSystemController.DeleteDirectoryRequest(_workspaceId, "removable");
         HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
@@ -793,8 +793,8 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFileContent_SingleMatch_ReturnsOneResult()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "match.txt"), "hello world");
-        File.WriteAllText(Path.Combine(_tempDir, "nomatch.txt"), "goodbye");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "match.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "nomatch.txt"), "goodbye");
 
         var request = new FileSystemController.SearchFileContentRequest(_workspaceId, ["match.txt", "nomatch.txt"], "hello");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-file-content", request);
@@ -808,9 +808,9 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFileContent_MultipleMatches_ReturnsAll()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "a.txt"), "hello world");
-        File.WriteAllText(Path.Combine(_tempDir, "b.txt"), "hello there");
-        File.WriteAllText(Path.Combine(_tempDir, "c.txt"), "goodbye");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "a.txt"), "hello world");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "b.txt"), "hello there");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "c.txt"), "goodbye");
 
         var request = new FileSystemController.SearchFileContentRequest(_workspaceId, ["a.txt", "b.txt", "c.txt"], "hello");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-file-content", request);
@@ -825,7 +825,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFileContent_NoMatch_ReturnsEmpty()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "nothing here");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "nothing here");
 
         var request = new FileSystemController.SearchFileContentRequest(_workspaceId, ["file.txt"], "zzz_nonexistent_zzz");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-file-content", request);
@@ -838,7 +838,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFileContent_CaseInsensitive_FindsMatch()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "case.txt"), "Hello World");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "case.txt"), "Hello World");
 
         var request = new FileSystemController.SearchFileContentRequest(_workspaceId, ["case.txt"], "hello");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-file-content", request);
@@ -871,9 +871,9 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFilesByName_MatchingPattern_ReturnsFiles()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "one.txt"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "two.txt"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "three.cs"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "one.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "two.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "three.cs"), "");
 
         var request = new FileSystemController.SearchFilesByNameRequest(_workspaceId, "*.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-files-by-name", request);
@@ -888,8 +888,8 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFilesByName_WildcardAll_ReturnsAllFiles()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "a.txt"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "b.cs"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "a.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "b.cs"), "");
 
         var request = new FileSystemController.SearchFilesByNameRequest(_workspaceId, "*");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-files-by-name", request);
@@ -902,7 +902,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task SearchFilesByName_NoMatch_ReturnsEmpty()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "");
 
         var request = new FileSystemController.SearchFilesByNameRequest(_workspaceId, "*.xyz");
         HttpResponseMessage response = await PostMsgPack("/api/fs/search-files-by-name", request);
@@ -951,7 +951,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task CountLines_SingleFile_ReturnsCorrectCounts()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "lines.txt"), "line1\nline2\nline3");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "lines.txt"), "line1\nline2\nline3");
 
         var request = new FileSystemController.CountLinesRequest(_workspaceId, ["lines.txt"]);
         HttpResponseMessage response = await PostMsgPack("/api/fs/count-lines", request);
@@ -965,8 +965,8 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task CountLines_MultipleFiles_SumsCounts()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "f1.txt"), "a\nb");
-        File.WriteAllText(Path.Combine(_tempDir, "f2.txt"), "c\nd\ne");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "f1.txt"), "a\nb");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "f2.txt"), "c\nd\ne");
 
         var request = new FileSystemController.CountLinesRequest(_workspaceId, ["f1.txt", "f2.txt"]);
         HttpResponseMessage response = await PostMsgPack("/api/fs/count-lines", request);
@@ -979,7 +979,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task CountLines_NonExistentFile_SkipsGracefully()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "exists.txt"), "one\ntwo");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "exists.txt"), "one\ntwo");
 
         var request = new FileSystemController.CountLinesRequest(_workspaceId, ["exists.txt", "missing.txt"]);
         HttpResponseMessage response = await PostMsgPack("/api/fs/count-lines", request);
@@ -1022,7 +1022,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task FileExists_ExistingFile_ReturnsTrue()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "present.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "present.txt"), "data");
 
         var request = new FileSystemController.FileExistsRequest(_workspaceId, "present.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/file-exists", request);
@@ -1047,7 +1047,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task FileExists_NestedPath_ReturnsTrue()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "deep"));
-        File.WriteAllText(Path.Combine(_tempDir, "deep", "file.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "deep", "file.txt"), "");
 
         var request = new FileSystemController.FileExistsRequest(_workspaceId, "deep/file.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/file-exists", request);
@@ -1064,7 +1064,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, "alpha"));
         Directory.CreateDirectory(Path.Combine(_tempDir, "beta"));
-        File.WriteAllText(Path.Combine(_tempDir, "file.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "file.txt"), "");
 
         var request = new FileSystemController.BrowseRequest(_tempDir);
         HttpResponseMessage response = await PostMsgPack("/api/fs/browse", request);
@@ -1180,7 +1180,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadFile_SuccessResponse_ReturnsMsgPackContentType()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "ct.txt"), "data");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "ct.txt"), "data");
 
         var request = new FileSystemController.ReadFileRequest(_workspaceId, "ct.txt");
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
@@ -1267,9 +1267,9 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadDirectory_WithGitignore_ExcludesIgnoredFiles()
     {
-        File.WriteAllText(Path.Combine(_tempDir, ".gitignore"), "secret.txt\n");
-        File.WriteAllText(Path.Combine(_tempDir, "visible.txt"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "secret.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, ".gitignore"), "secret.txt\n");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "visible.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "secret.txt"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -1285,8 +1285,8 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadDirectory_GitDirectory_IsExcluded()
     {
         Directory.CreateDirectory(Path.Combine(_tempDir, ".git"));
-        File.WriteAllText(Path.Combine(_tempDir, ".git", "config"), "");
-        File.WriteAllText(Path.Combine(_tempDir, "readme.txt"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, ".git", "config"), "");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "readme.txt"), "");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -1301,7 +1301,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadDirectory_HellMdFile_MarkedAsHell()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "HELL.md"), "# Rules");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "HELL.md"), "# Rules");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -1321,7 +1321,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     public async Task ReadDirectory_BinaryFile_MarkedAsBinary()
     {
         byte[] binaryData = [0x00, 0x01, 0x02, 0x03];
-        File.WriteAllBytes(Path.Combine(_tempDir, "data.bin"), binaryData);
+        await File.WriteAllBytesAsync(Path.Combine(_tempDir, "data.bin"), binaryData);
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -1337,7 +1337,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     [Fact]
     public async Task ReadDirectory_TextFile_NotMarkedAsBinary()
     {
-        File.WriteAllText(Path.Combine(_tempDir, "text.txt"), "plain text");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "text.txt"), "plain text");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);

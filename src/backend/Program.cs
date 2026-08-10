@@ -20,9 +20,6 @@ builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<PromptEngineService>();
 builder.Services.AddSingleton<OutputParserService>();
 
-// Set a fixed port for the Electron app to connect to
-builder.WebHost.UseUrls("http://localhost:5158");
-
 WebApplication app = builder.Build();
 
 // Global exception handler

@@ -144,6 +144,7 @@ public class WorkspaceService
         Workspace? ws = await _db.Workspaces
             .Include(w => w.FileStates)
             .Include(w => w.ExpandedDirs)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(w => w.Id == workspaceId);
 
         var state = new WorkspaceState();
@@ -161,6 +162,7 @@ public class WorkspaceService
         Workspace? ws = await _db.Workspaces
             .Include(w => w.FileStates)
             .Include(w => w.ExpandedDirs)
+            .AsSplitQuery()
             .FirstOrDefaultAsync(w => w.Path == workspacePath);
 
         var state = new WorkspaceState();
