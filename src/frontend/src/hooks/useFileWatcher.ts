@@ -16,8 +16,32 @@ export function useFileWatcher(
     let reconnectDelay = 1000
     let disposed = false
 
-    const connect = (): void => {
+    // Use XHR instead of fetch to avoid console errors when backend is down
+    const checkBackend = (): Promise<boolean> => {
+      return new Promise((resolve) => {
+        const xhr = new XMLHttpRequest()
+        xhr.open('HEAD', 'http://localhost:5158/', true)
+        xhr.timeout = 2000
+        xhr.onload = () => resolve(true)
+        xhr.onerror = () => resolve(false)
+        xhr.ontimeout = () => resolve(false)
+        xhr.send()
+      })
+    }
+
+    const connect = async (): Promise<void> => {
       if (disposed) return
+
+      const isReachable = await checkBackend()
+      if (disposed || !isReachable) {
+        if (disposed) return
+        reconnectTimeout = setTimeout(() => {
+          reconnectDelay = Math.min(reconnectDelay * 2, 10000)
+          connect()
+        }, reconnectDelay)
+        return
+      }
+
       ws = new WebSocket('ws://localhost:5158/api/fs/watch')
       ws.binaryType = 'arraybuffer'
 
@@ -29,7 +53,7 @@ export function useFileWatcher(
       ws.onmessage = (event: MessageEvent) => {
         try {
           const data = decode(event.data as ArrayBuffer) as Record<string, string>
-          if (data.type === 'changed') {
+          if (data.type === 'changed' || data.Type === 'changed') {
             onChangeRef.current()
           }
         } catch {

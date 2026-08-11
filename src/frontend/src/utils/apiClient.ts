@@ -1,5 +1,24 @@
 import { encode, decode } from '@msgpack/msgpack'
 
+function toCamelCase(str: string): string {
+  if (str.length === 0) return str
+  return str.charAt(0).toLowerCase() + str.slice(1)
+}
+
+function deepCamelCase(obj: unknown): unknown {
+  if (Array.isArray(obj)) {
+    return obj.map(deepCamelCase)
+  }
+  if (obj !== null && typeof obj === 'object') {
+    const result: Record<string, unknown> = {}
+    for (const [key, value] of Object.entries(obj)) {
+      result[toCamelCase(key)] = deepCamelCase(value)
+    }
+    return result
+  }
+  return obj
+}
+
 export async function apiPost<T>(endpoint: string, body: unknown): Promise<T> {
   const response = await fetch(`/api${endpoint}`, {
     method: 'POST',
@@ -10,7 +29,7 @@ export async function apiPost<T>(endpoint: string, body: unknown): Promise<T> {
     throw new Error(`API POST ${endpoint} failed: ${response.status} ${response.statusText}`)
   }
   const buffer = await response.arrayBuffer()
-  return decode(buffer) as T
+  return deepCamelCase(decode(buffer)) as T
 }
 
 export async function apiGet<T>(endpoint: string): Promise<T> {
@@ -19,5 +38,5 @@ export async function apiGet<T>(endpoint: string): Promise<T> {
     throw new Error(`API GET ${endpoint} failed: ${response.status} ${response.statusText}`)
   }
   const buffer = await response.arrayBuffer()
-  return decode(buffer) as T
+  return deepCamelCase(decode(buffer)) as T
 }
