@@ -32,10 +32,19 @@ export async function apiPost<T>(endpoint: string, body: unknown): Promise<T> {
   return deepCamelCase(decode(buffer)) as T
 }
 
-export async function apiGet<T>(endpoint: string): Promise<T> {
-  const response = await fetch(`/api${endpoint}`)
+export async function apiGet<T>(endpoint: string, signal?: AbortSignal): Promise<T> {
+  const response = await fetch(`/api${endpoint}`, { signal })
   if (!response.ok) {
     throw new Error(`API GET ${endpoint} failed: ${response.status} ${response.statusText}`)
+  }
+  const buffer = await response.arrayBuffer()
+  return deepCamelCase(decode(buffer)) as T
+}
+
+export async function apiDelete<T>(endpoint: string): Promise<T> {
+  const response = await fetch(`/api${endpoint}`, { method: 'DELETE' })
+  if (!response.ok) {
+    throw new Error(`API DELETE ${endpoint} failed: ${response.status} ${response.statusText}`)
   }
   const buffer = await response.arrayBuffer()
   return deepCamelCase(decode(buffer)) as T

@@ -10,7 +10,8 @@ import React, {
 } from 'react'
 import { ChevronDown, Clock, Plus, Search, Trash2, X } from 'lucide-react'
 import '../styles/ChatHistory.css'
-import { apiGet } from '../utils/apiClient'
+import { apiDelete, apiGet } from '../utils/apiClient'
+import { useLoading } from '../LoadingContext'
 
 export interface ChatSession {
   id: number
@@ -129,7 +130,7 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
             {MODE_LABELS[session.mode] || 'Coding'}
           </span>
         )}
-          {session.subContextId != null && session.subContextType === 1 && (
+          {session.subContextId != null && session.subContextId !== '' && session.subContextType === 1 && (
             <span className="chat-history-item-mode chat-history-item-mode--task">
               TASK {session.subContextId}
             </span>
@@ -156,7 +157,8 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
   const [sessions, setSessions] = useState<ChatSession[]>([])
   const [search, setSearch] = useState('')
   const [collapsedGroups, setCollapsedGroups] = useState<Set<string>>(new Set())
-  const [loading, setLoading] = useState(false)
+  const [loading, setLoading] = useState(true)
+  const { withLoading } = useLoading()
 
   useEffect(() => {
     if (!workspaceId) {
@@ -182,49 +184,71 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
     }
   }, [workspaceId, refreshKey])
 
+  const activeChatIdRef = useRef(activeChatId)
+  activeChatIdRef.current = activeChatId
+
   const handleDelete = useCallback(
     async (e: React.MouseEvent, id: string) => {
       e.stopPropagation()
       try {
-        await fetch(`/api/chat/context/${id}`, { method: 'DELETE' })
-        const result = await apiGet<ChatSession[]>(
-          `/chat/contexts?workspaceId=${workspaceId}`
-        )
-        setSessions(result || [])
-        if (activeChatId === id) {
-          onNewChat()
-        }
+        await withLoading(async () => {
+          await apiDelete(`/chat/context/${id}`)
+          const result = await apiGet<ChatSession[]>(
+            `/chat/contexts?workspaceId=${workspaceId}`
+          )
+          setSessions(result || [])
+          if (activeChatIdRef.current === id) {
+            onNewChat()
+          }
+        })
       } catch (err) {
         console.error('Failed to delete chat session:', err)
       }
     },
-    [activeChatId, onNewChat, workspaceId]
+    [onNewChat, workspaceId, withLoading]
   )
 
   const [searchResults, setSearchResults] = useState<ChatSession[] | null>(null)
   const searchDebounceRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
+  const searchAbortRef = useRef<AbortController | null>(null)
+  const searchRef = useRef(search)
+  searchRef.current = search
 
   useEffect(() => {
     if (!search.trim() || !workspaceId) {
       setSearchResults(null)
       clearTimeout(searchDebounceRef.current)
+      searchAbortRef.current?.abort()
+      searchAbortRef.current = null
       return
     }
     const q = search.trim()
     clearTimeout(searchDebounceRef.current)
+    searchAbortRef.current?.abort()
+    searchAbortRef.current = null
     searchDebounceRef.current = setTimeout(async () => {
+      const controller = new AbortController()
+      searchAbortRef.current = controller
       try {
         const results = await apiGet<ChatSession[]>(
-          `/chat/contexts/search?workspaceId=${workspaceId}&query=${encodeURIComponent(q)}`
+          `/chat/contexts/search?workspaceId=${workspaceId}&query=${encodeURIComponent(q)}`,
+          controller.signal
         )
-        setSearchResults(results || [])
+        if (q === searchRef.current.trim()) {
+          setSearchResults(results || [])
+        }
       } catch (e) {
+        if (e instanceof DOMException && e.name === 'AbortError') return
         console.error('Failed to search chat sessions:', e)
-        setSearchResults([])
+        if (q === searchRef.current.trim()) {
+          setSearchResults([])
+        }
       }
     }, 200)
     return () => {
       clearTimeout(searchDebounceRef.current)
+      searchAbortRef.current?.abort()
+      searchAbortRef.current = null
     }
   }, [search, workspaceId])
 

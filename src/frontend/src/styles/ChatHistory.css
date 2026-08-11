@@ -130,6 +130,10 @@
   @apply bg-[color-mix(in_srgb,var(--ctp-green)_15%,transparent)] text-ctp-green;
 }
 
+.chat-history-item-mode--task {
+  @apply bg-[color-mix(in_srgb,var(--ctp-peach)_15%,transparent)] text-ctp-peach;
+}
+
 .chat-history-item-date {
   @apply text-[10px] text-text-muted leading-snug;
 }
