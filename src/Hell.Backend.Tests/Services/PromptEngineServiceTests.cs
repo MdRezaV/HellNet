@@ -116,7 +116,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         var request = new BuildPromptRequest { WorkspaceId = 99999, UserMessage = "Hello" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.Null(result);
     }
@@ -128,7 +128,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Hello world" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Hello world", result);
@@ -141,7 +141,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("HELL.md is empty.", result);
@@ -156,7 +156,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("# Project Rules", result);
@@ -170,7 +170,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Fix the login bug" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Fix the login bug", result);
@@ -183,7 +183,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("<context>", result);
@@ -197,7 +197,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         var chatService = _serviceProvider.GetRequiredService<ChatContextService>();
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
@@ -214,7 +214,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "   " };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -230,7 +230,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Implement feature X" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -246,7 +246,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Do something" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -267,7 +267,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("index.ts", result);
@@ -282,7 +282,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "First message" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         int contextCount = await _db.ChatContexts.CountAsync(c => c.WorkspaceId == workspaceId);
         Assert.Equal(1, contextCount);
@@ -294,10 +294,10 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "First" };
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         request.UserMessage = "Second";
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         int contextCount = await _db.ChatContexts.CountAsync(c => c.WorkspaceId == workspaceId);
         Assert.Equal(1, contextCount);
@@ -310,7 +310,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Hello" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -329,7 +329,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Hello" };
 
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         ChatContext? context = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -607,7 +607,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "file.ts", FileStateTag.InQueue);
 
-        _engine.AcknowledgePaste(workspaceId);
+        await _engine.AcknowledgePaste(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "file.ts");
@@ -624,7 +624,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
-        _engine.AcknowledgePaste(workspaceId);
+        await _engine.AcknowledgePaste(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "pending.ts");
@@ -641,7 +641,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
-        _engine.AcknowledgePaste(workspaceId);
+        await _engine.AcknowledgePaste(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "added.ts");
@@ -660,7 +660,7 @@ public class PromptEngineServiceTests : IDisposable
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
         await chatService.SetContextFileState(contextId, "c.ts", FileStateTag.Pending);
 
-        _engine.AcknowledgePaste(workspaceId);
+        await _engine.AcknowledgePaste(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         Assert.Equal(FileStateTag.Added, states.First(s => s.RelativePath == "a.ts").Tag);
@@ -696,7 +696,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
-        _engine.ResetSession(workspaceId);
+        await _engine.ResetSession(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "added.ts");
@@ -713,7 +713,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "queued.ts", FileStateTag.InQueue);
 
-        _engine.ResetSession(workspaceId);
+        await _engine.ResetSession(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "queued.ts");
@@ -730,7 +730,7 @@ public class PromptEngineServiceTests : IDisposable
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
-        _engine.ResetSession(workspaceId);
+        await _engine.ResetSession(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "pending.ts");
@@ -749,7 +749,7 @@ public class PromptEngineServiceTests : IDisposable
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
         await chatService.SetContextFileState(contextId, "c.ts", FileStateTag.Pending);
 
-        _engine.ResetSession(workspaceId);
+        await _engine.ResetSession(workspaceId);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         Assert.Equal(FileStateTag.Pending, states.First(s => s.RelativePath == "a.ts").Tag);
@@ -783,7 +783,7 @@ public class PromptEngineServiceTests : IDisposable
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Test");
 
-        _engine.SetMode(workspaceId, ChatMode.Planning);
+        await _engine.SetMode(workspaceId, ChatMode.Planning);
 
         ChatContext? ctx = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
 
@@ -799,7 +799,7 @@ public class PromptEngineServiceTests : IDisposable
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
         await chatService.CreateChatContext(workspaceId, "Test");
 
-        _engine.SetMode(workspaceId, ChatMode.Initialize);
+        await _engine.SetMode(workspaceId, ChatMode.Initialize);
 
         ChatContext? ctx = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
 
@@ -819,7 +819,7 @@ public class PromptEngineServiceTests : IDisposable
         await Task.Delay(10);
         long secondId = await chatService.CreateChatContext(workspaceId, "Second");
 
-        _engine.SetMode(workspaceId, ChatMode.Planning);
+        await _engine.SetMode(workspaceId, ChatMode.Planning);
 
         ChatContext? latest = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
 
@@ -1121,7 +1121,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Review this file" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("const x = 1;", result);
@@ -1134,7 +1134,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "First" };
-        _engine.BuildPrompt(request);
+        await _engine.BuildPrompt(request);
 
         // Add assistant response to make messageCount > 0
         ChatContext? ctx = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
@@ -1149,7 +1149,7 @@ public class PromptEngineServiceTests : IDisposable
         }
 
         request.UserMessage = "Second";
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Second", result);
@@ -1166,7 +1166,7 @@ public class PromptEngineServiceTests : IDisposable
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
-        string? result = _engine.BuildPrompt(request);
+        string? result = await _engine.BuildPrompt(request);
         Assert.NotNull(result);
     }
 
