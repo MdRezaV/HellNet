@@ -19,6 +19,7 @@ builder.Services.AddSingleton<FileWatcherService>();
 builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<PromptEngineService>();
 builder.Services.AddSingleton<OutputParserService>();
+builder.Services.AddSingleton<NotificationHub>();
 
 WebApplication app = builder.Build();
 
@@ -59,7 +60,7 @@ app.UseWebSockets();
 
 app.MapGet("/api/hello", () => MessagePackHelper.Result("Hello from Hell Backend!"));
 
-app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherService) =>
+app.Map("/api/ws", async (HttpContext context, NotificationHub hub, FileWatcherService watcherService) =>
 {
     if (!context.WebSockets.IsWebSocketRequest)
     {
@@ -68,21 +69,17 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
     }
 
     using WebSocket webSocket = await context.WebSockets.AcceptWebSocketAsync();
-    using var cts = CancellationTokenSource.CreateLinkedTokenSource(context.RequestAborted);
-
-    Action onChange = () => { _ = SendChangedMessageAsync(webSocket, cts.Token); };
-
-    watcherService.RegisterListener(onChange);
+    hub.Register(webSocket);
 
     try
     {
         var buffer = new byte[4096];
-        while (webSocket.State == WebSocketState.Open && !cts.Token.IsCancellationRequested)
-        {
-            WebSocketReceiveResult result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), cts.Token);
-            if (result.MessageType == WebSocketMessageType.Close)
-                break;
 
+        WebSocketReceiveResult result =
+            await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), context.RequestAborted);
+
+        if (result.MessageType != WebSocketMessageType.Close && result.Count > 0)
+        {
             try
             {
                 var msgBytes = new byte[result.Count];
@@ -94,8 +91,14 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
             }
             catch (MessagePackSerializationException)
             {
-                // Ignore malformed messages
             }
+        }
+
+        while (webSocket.State == WebSocketState.Open && !context.RequestAborted.IsCancellationRequested)
+        {
+            result = await webSocket.ReceiveAsync(new ArraySegment<byte>(buffer), context.RequestAborted);
+            if (result.MessageType == WebSocketMessageType.Close)
+                break;
         }
     }
     catch (OperationCanceledException)
@@ -106,7 +109,7 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
     }
     finally
     {
-        watcherService.UnregisterListener(onChange);
+        hub.Unregister(webSocket);
         watcherService.DecrementConsumers();
     }
 });
@@ -120,20 +123,3 @@ app.MapClipboardEndpoints();
 app.MapPromptEndpoints();
 
 app.Run();
-
-static async Task SendChangedMessageAsync(WebSocket webSocket, CancellationToken ct)
-{
-    try
-    {
-        if (webSocket.State == WebSocketState.Open)
-        {
-            byte[] bytes = MessagePackSerializer.Serialize(
-                new Dictionary<string, string> { ["type"] = "changed" },
-                MessagePackHelper.Options);
-            await webSocket.SendAsync(new ArraySegment<byte>(bytes), WebSocketMessageType.Binary, true, ct);
-        }
-    }
-    catch
-    {
-    }
-}

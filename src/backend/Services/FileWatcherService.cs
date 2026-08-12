@@ -3,8 +3,8 @@ namespace Hell.Backend.Services;
 public class FileWatcherService : IDisposable
 {
     private readonly int _debounceMs;
+    private readonly NotificationHub _hub;
     private readonly IgnoreRuleService _ignoreRuleService;
-    private readonly List<Action> _listeners = [];
     private readonly object _lock = new();
     private readonly ILogger<FileWatcherService> _logger;
     private int _activeConsumers;
@@ -14,8 +14,9 @@ public class FileWatcherService : IDisposable
     private string _workspacePath = "";
 
     public FileWatcherService(IConfiguration configuration, IgnoreRuleService ignoreRuleService,
-        ILogger<FileWatcherService> logger)
+        NotificationHub hub, ILogger<FileWatcherService> logger)
     {
+        _hub = hub;
         _ignoreRuleService = ignoreRuleService;
         _logger = logger;
         _debounceMs = configuration.GetValue("FileWatching:DebounceMs", 200);
@@ -29,22 +30,6 @@ public class FileWatcherService : IDisposable
         }
 
         StopWatcherInternal();
-    }
-
-    public void RegisterListener(Action onChange)
-    {
-        lock (_lock)
-        {
-            _listeners.Add(onChange);
-        }
-    }
-
-    public void UnregisterListener(Action onChange)
-    {
-        lock (_lock)
-        {
-            _listeners.Remove(onChange);
-        }
     }
 
     public void IncrementConsumers()
@@ -164,25 +149,8 @@ public class FileWatcherService : IDisposable
         lock (_lock)
         {
             _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(_ => NotifyListeners(), null, _debounceMs, Timeout.Infinite);
+            _debounceTimer = new Timer(_ => _ = _hub.BroadcastAsync("file_changed", null), null, _debounceMs,
+                Timeout.Infinite);
         }
-    }
-
-    private void NotifyListeners()
-    {
-        List<Action> snapshot;
-        lock (_lock)
-        {
-            snapshot = [.. _listeners];
-        }
-
-        foreach (Action listener in snapshot)
-            try
-            {
-                listener();
-            }
-            catch
-            {
-            }
     }
 }
