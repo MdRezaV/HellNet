@@ -439,6 +439,41 @@ public static class ChatContextController
                 }
             });
 
+        group.MapPost("/context/{id}/file-state/batch-remove",
+            async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFileStatesRequest>(request);
+                    if (body.RelativePaths == null || body.RelativePaths.Count == 0)
+                        return Results.BadRequest("RelativePaths are required");
+                    await chatService.BatchRemoveContextFileStates(id, body.RelativePaths);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to batch remove file states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/file-states/copy-to-workspace",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    await chatService.CopyContextFileStatesToWorkspace(id);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to copy file states to workspace for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
         group.MapPost("/context/{id}/file-state/batch-set",
             async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
@@ -586,6 +621,8 @@ public static class ChatContextController
     public record ToggleContextFileStateRequest(string RelativePath, bool IsDirectory, bool IsChecked);
 
     public record BatchSetContextFileStatesRequest(List<ContextFileStateDto> States);
+
+    public record BatchRemoveContextFileStatesRequest(List<string> RelativePaths);
 
     public record ContextFileStateDto(string RelativePath, FileStateTag Tag);
 }

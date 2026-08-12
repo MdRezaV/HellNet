@@ -1371,6 +1371,65 @@ public class ChatContextService
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchSet, new { contextId });
     }
 
+    public async Task BatchRemoveContextFileStates(long contextId, List<string> relativePaths)
+    {
+        await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId && relativePaths.Contains(f.RelativePath))
+            .ExecuteDeleteAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchRemoved, new { contextId });
+    }
+
+    public async Task CopyContextFileStatesToWorkspace(long contextId)
+    {
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstAsync();
+
+        List<ContextFileState> contextStates = await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId)
+            .ToListAsync();
+
+        List<string> contextPaths = contextStates.Select(f => f.RelativePath).ToList();
+
+        List<ContextFileState> workspaceStates = await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .ToListAsync();
+
+        // Remove workspace-level states not present in context
+        List<ContextFileState> toRemove = workspaceStates
+            .Where(ws => !contextPaths.Contains(ws.RelativePath))
+            .ToList();
+        if (toRemove.Count > 0)
+            _db.ContextFileStates.RemoveRange(toRemove);
+
+        // Upsert workspace-level states from context, always as Pending
+        Dictionary<string, ContextFileState> wsMap = workspaceStates
+            .Where(ws => contextPaths.Contains(ws.RelativePath))
+            .ToDictionary(ws => ws.RelativePath);
+
+        foreach (ContextFileState ctx in contextStates)
+        {
+            if (wsMap.TryGetValue(ctx.RelativePath, out ContextFileState? existing))
+            {
+                existing.Tag = FileStateTag.Pending;
+            }
+            else
+            {
+                _db.ContextFileStates.Add(new ContextFileState
+                {
+                    WorkspaceId = workspaceId,
+                    ChatContextId = 0,
+                    RelativePath = ctx.RelativePath,
+                    Tag = FileStateTag.Pending
+                });
+            }
+        }
+
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesCopiedToWorkspace, new { contextId, workspaceId });
+    }
+
     public async Task<(bool Success, string? Error)> ToggleContextFileState(
         long contextId, string relativePath, bool isDirectory, bool isChecked, FileSystemService fs)
     {

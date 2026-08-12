@@ -33,6 +33,8 @@ public static class NotificationEvents
     public const string BatchBlocksRun = "batch_blocks_run";
     public const string ContextFileStateToggled = "context_file_state_toggled";
     public const string ContextFileStatesBatchSet = "context_file_states_batch_set";
+    public const string ContextFileStatesBatchRemoved = "context_file_states_batch_removed";
+    public const string ContextFileStatesCopiedToWorkspace = "context_file_states_copied_to_workspace";
 
     // Workspace
     public const string WorkspaceTouched = "workspace_touched";
