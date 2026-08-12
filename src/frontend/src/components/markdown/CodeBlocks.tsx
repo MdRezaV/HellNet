@@ -182,7 +182,7 @@ export const CommandBlock = memo(function CommandBlock({
   blockId,
   code
 }: {
-  blockId: number
+  blockId?: number
   code: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
@@ -190,7 +190,7 @@ export const CommandBlock = memo(function CommandBlock({
   const memoizedCode = useMemo(() => dedentCode(code), [code])
 
   const handleRun = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
       await copy(code)
@@ -236,13 +236,13 @@ export const CommitBlock = memo(function CommitBlock({
   blockId,
   code
 }: {
-  blockId: number
+  blockId?: number
   code: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
   const handleCopy = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
     } catch (e) {

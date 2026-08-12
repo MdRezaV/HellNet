@@ -236,7 +236,7 @@ const MarkdownSegment = memo(function MarkdownSegment({
   )
 })
 
-function BlockRenderer({ block, isStreaming }: { block: ContentBlock; isStreaming: boolean }): React.JSX.Element {
+function BlockRenderer({ block, isStreaming }: { block: ContentBlock; isStreaming: boolean }): React.JSX.Element | null {
   let data: any = {}
   try {
     data = JSON.parse(block.data || '{}')

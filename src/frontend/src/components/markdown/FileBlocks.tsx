@@ -145,7 +145,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   isStreaming = false,
   initialApplied = false
 }: {
-  blockId: number
+  blockId?: number
   path: string
   oldCode: string
   newCode: string
@@ -201,7 +201,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   }, [copyNew, newCode])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -218,7 +218,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   }, [workspaceId, blockId, path])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/unapply', { blockId, workspaceId })
       if (result.success) {
@@ -235,7 +235,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   }, [workspaceId, blockId, path])
 
   const applyStatus: ApplyBlockStatus = notFound ? 'notFound' : applyState
-  const stableKey = `block:${blockId}`
+  const stableKey = blockId != null ? `block:${blockId}` : `file-replace:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, applyStatus, handleUnapply, stableKey)
 
   return (
@@ -358,7 +358,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   newPath,
   initialApplied = false
 }: {
-  blockId: number
+  blockId?: number
   oldPath: string
   newPath: string
   initialApplied?: boolean
@@ -384,7 +384,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   }
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -401,7 +401,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
     }
   }, [workspaceId, blockId, oldPath, newPath])
 
-  const stableKey = `block:${blockId}`
+  const stableKey = blockId != null ? `block:${blockId}` : `file-move:${oldPath}->${newPath}`
   const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
 
   return (
@@ -458,7 +458,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   isStreaming = false,
   initialApplied = false
 }: {
-  blockId: number
+  blockId?: number
   path: string
   isStreaming?: boolean
   initialApplied?: boolean
@@ -479,7 +479,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   }, [copy, fileState, isBinary])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || !fileState?.exists) return
+    if (!workspaceId || blockId == null || !fileState?.exists) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -511,7 +511,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
     : !fileState.exists
       ? 'applied'
       : applyState
-  const stableKey = `block:${blockId}`
+  const stableKey = blockId != null ? `block:${blockId}` : `file-delete:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, undefined, stableKey)
 
   if (fileState === null) {
@@ -640,7 +640,7 @@ export const FileBlock = memo(function FileBlock({
   isStreaming = false,
   initialApplied = false
 }: {
-  blockId: number
+  blockId?: number
   path: string
   code: string
   isStreaming?: boolean
@@ -657,7 +657,7 @@ export const FileBlock = memo(function FileBlock({
   }, [copy, code])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -691,7 +691,7 @@ export const FileBlock = memo(function FileBlock({
     }
   }
 
-  const stableKey = `block:${blockId}`
+  const stableKey = blockId != null ? `block:${blockId}` : `file-create:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
 
   const isCreated = fileState !== null && !fileState.exists
@@ -780,7 +780,7 @@ export const TaskBlock = memo(function TaskBlock({
   files,
   description
 }: {
-  blockId: number
+  blockId?: number
   taskId: string
   files: string[]
   description: string
@@ -813,7 +813,7 @@ export const TaskBlock = memo(function TaskBlock({
   }, [copy, buildMessage])
 
   const handleRun = useCallback(async (): Promise<void> => {
-    if (!workspaceId) return
+    if (!workspaceId || blockId == null) return
     try {
       await apiPost('/block/run', { blockId, workspaceId })
       window.dispatchEvent(
