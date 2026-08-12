@@ -7,6 +7,7 @@ public class FileWatcherService : IDisposable
     private readonly List<Action> _listeners = [];
     private readonly object _lock = new();
     private readonly ILogger<FileWatcherService> _logger;
+    private int _activeConsumers;
     private Timer? _debounceTimer;
     private List<IgnoreRule> _rules = [];
     private FileSystemWatcher? _watcher;
@@ -22,7 +23,12 @@ public class FileWatcherService : IDisposable
 
     public void Dispose()
     {
-        StopWatching();
+        lock (_lock)
+        {
+            _activeConsumers = 0;
+        }
+
+        StopWatcherInternal();
     }
 
     public void RegisterListener(Action onChange)
@@ -41,11 +47,38 @@ public class FileWatcherService : IDisposable
         }
     }
 
+    public void IncrementConsumers()
+    {
+        lock (_lock)
+        {
+            _activeConsumers++;
+        }
+    }
+
+    public void DecrementConsumers()
+    {
+        bool shouldStop = false;
+        lock (_lock)
+        {
+            _activeConsumers--;
+            if (_activeConsumers <= 0)
+            {
+                _activeConsumers = 0;
+                shouldStop = true;
+            }
+        }
+
+        if (shouldStop)
+            StopWatcherInternal();
+    }
+
     public void StartWatching(string workspacePath)
     {
+        IncrementConsumers();
+
         try
         {
-            StopWatching();
+            StopWatcherInternal();
             _workspacePath = Path.GetFullPath(workspacePath);
 
             if (!Directory.Exists(_workspacePath))
@@ -83,6 +116,11 @@ public class FileWatcherService : IDisposable
     }
 
     public void StopWatching()
+    {
+        DecrementConsumers();
+    }
+
+    private void StopWatcherInternal()
     {
         lock (_lock)
         {

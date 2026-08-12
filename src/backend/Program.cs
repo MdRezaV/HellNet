@@ -107,7 +107,7 @@ app.Map("/api/fs/watch", async (HttpContext context, FileWatcherService watcherS
     finally
     {
         watcherService.UnregisterListener(onChange);
-        watcherService.StopWatching();
+        watcherService.DecrementConsumers();
     }
 });
 
