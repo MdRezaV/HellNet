@@ -66,17 +66,32 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         //Save user message to context only when message is not empty
         if (!isEmptyMessage)
         {
-            var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, $"{{\"text\":\"{EscapeJson(request.UserMessage)}\"}}", request.UserMessage) };
             List<Message> activePath = await chatService.GetActivePath(contextId);
             long? lastVariantId = null;
+            bool isDuplicate = false;
+
             if (activePath.Count > 0)
             {
                 Message lastMsg = activePath[^1];
                 MessageVariant? activeVariant = lastMsg.Variants.FirstOrDefault(v => v.IsActive);
-                lastVariantId = activeVariant?.Id;
+                if (activeVariant != null)
+                {
+                    lastVariantId = activeVariant.Id;
+                    if (lastMsg.Role == ChatRole.User)
+                    {
+                        ContentBlock? textBlock = activeVariant.ContentBlocks
+                            .FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
+                        if (textBlock != null && textBlock.SearchText == request.UserMessage)
+                            isDuplicate = true;
+                    }
+                }
             }
 
-            await chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks);
+            if (!isDuplicate)
+            {
+                var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, $"{{\"text\":\"{EscapeJson(request.UserMessage)}\"}}", request.UserMessage) };
+                await chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks);
+            }
         }
 
         return (prompt, contextId);
