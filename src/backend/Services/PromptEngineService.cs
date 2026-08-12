@@ -42,7 +42,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, isEmptyMessage);
 
         // Resolve files from context-level file states
-        List<FileContextDto> files = await ResolveFilesForPrompt(chatService, contextId, workspace, isEmptyMessage);
+        List<FileContextDto> files = await ResolveFilesForPrompt(chatService, contextId, request.WorkspaceId, workspace, isEmptyMessage);
         // Directory structure based on feature flag
         string? dirStructure = null;
         if (features.HasFlag(FeatureFlags.DirectoryStructure))
@@ -135,7 +135,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     ///     2. Includes all InQueue files.
     ///     3. When the last message is assistant, also includes files attached to the last user message's active variant.
     /// </summary>
-    public async Task<List<FileContextDto>> ResolveFilesForPrompt(ChatContextService chatService, long contextId, string workspace, bool includeVariantFiles)
+    public async Task<List<FileContextDto>> ResolveFilesForPrompt(ChatContextService chatService, long contextId, long workspaceId, string workspace, bool includeVariantFiles)
     {
         List<ContextFileState> contextStates = await chatService.GetContextFileStates(contextId);
 
@@ -155,7 +155,22 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             }
 
         //Transition Pending → InQueue
-        if (pathsToMarkInQueue.Count > 0) await chatService.BatchSetContextFileStates(contextId, pathsToMarkInQueue);
+        if (pathsToMarkInQueue.Count > 0)
+        {
+            await chatService.BatchSetContextFileStates(contextId, pathsToMarkInQueue);
+
+            using IServiceScope wsScope = scopeFactory.CreateScope();
+            var wsDb = wsScope.ServiceProvider.GetRequiredService<HellDbContext>();
+            foreach ((string relPath, FileStateTag tag) in pathsToMarkInQueue)
+            {
+                ContextFileState? wsState = await wsDb.ContextFileStates
+                    .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0 && f.RelativePath == relPath);
+                if (wsState != null)
+                    wsState.Tag = tag;
+            }
+            await wsDb.SaveChangesAsync();
+            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId });
+        }
 
         //Rule 3: When last message is assistant, also include files from the last user message's active variant
         if (includeVariantFiles)
