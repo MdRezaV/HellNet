@@ -220,7 +220,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   const handleUnapply = useCallback(async (): Promise<void> => {
     if (!workspaceId) return
     try {
-      const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
+      const result = await apiPost<{ success: boolean }>('/block/unapply', { blockId, workspaceId })
       if (result.success) {
         invalidateFileContentCache(workspaceId, path)
         setApplyState('idle')
@@ -815,7 +815,7 @@ export const TaskBlock = memo(function TaskBlock({
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId) return
     try {
-      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      await apiPost('/block/run', { blockId, workspaceId })
       window.dispatchEvent(
         new CustomEvent('task-run', { detail: { files, description: buildMessage(), taskId } })
       )

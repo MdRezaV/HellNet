@@ -31,7 +31,7 @@ export function invalidateWorkspaceFileCache(workspaceId: number): void {
 }
 
 export async function readFile(workspaceId: number, path: string): Promise<FileState> {
-  return apiPost<FileState>('/fs/read-file', { WorkspaceId: workspaceId, RelativePath: path })
+  return apiPost<FileState>('/fs/read-file', { workspaceId, relativePath: path })
 }
 
 export async function applyFileWrite(
@@ -40,7 +40,7 @@ export async function applyFileWrite(
   content: string
 ): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/write-file', { WorkspaceId: workspaceId, RelativePath: path, Content: content })
+    return await apiPost<ApplyResult>('/fs/write-file', { workspaceId, relativePath: path, content })
   } catch (e) {
     console.error('Failed to write file:', e)
     return { success: false, error: String(e) }
@@ -167,7 +167,7 @@ export async function applyFileMove(
   newPath: string
 ): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/move-file', { WorkspaceId: workspaceId, OldPath: oldPath, NewPath: newPath })
+    return await apiPost<ApplyResult>('/fs/move-file', { WorkspaceId: workspaceId, OldRelativePath: oldPath, NewRelativePath: newPath })
   } catch (e) {
     console.error('Failed to apply move:', e)
     return { success: false, error: String(e) }
@@ -176,7 +176,7 @@ export async function applyFileMove(
 
 export async function applyFileDelete(workspaceId: number, path: string): Promise<ApplyResult> {
   try {
-    return await apiPost<ApplyResult>('/fs/delete-file', { WorkspaceId: workspaceId, RelativePath: path })
+    return await apiPost<ApplyResult>('/fs/delete-file', { workspaceId, relativePath: path })
   } catch (e) {
     console.error('Failed to delete file:', e)
     return { success: false, error: String(e) }
