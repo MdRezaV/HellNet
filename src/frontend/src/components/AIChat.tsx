@@ -788,6 +788,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const generation = ++loadChatGenerationRef.current
         isLoadingRef.current = true
         setInput('')
+        inputValueRef.current = ''
         if (inputRef.current) {
           inputRef.current.style.height = 'auto'
         }
@@ -796,6 +797,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setIsAwaitingResponse(false)
         if (newMode !== undefined) {
           setMode(newMode)
+          modeRef.current = newMode
         }
         if (newChatId !== undefined) {
           setChatId(newChatId)
@@ -807,6 +809,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setTaskId(newTaskId || '')
         taskIdRef.current = newTaskId || ''
         setMessages(newMessages)
+        messagesRef.current = newMessages
         isNearBottomRef.current = true
 
         if (newMessages.length === 0) {
