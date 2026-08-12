@@ -555,6 +555,7 @@ function App(): React.JSX.Element {
 
   const handleContextResolved = useCallback((contextId: string): void => {
     setActiveChatId(contextId)
+    setChatHistoryKey((k) => k + 1)
   }, [])
 
   const handleMessagesChange = useCallback(
