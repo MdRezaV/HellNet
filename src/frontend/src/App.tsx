@@ -20,6 +20,7 @@ import ChatHistory, { type ChatHistoryHandle } from './components/ChatHistory'
 import { FileIncludeProvider } from './components/markdown/ApplyAll'
 import Whip from './components/Whip'
 import { apiPost, apiGet } from './utils/apiClient'
+import { useRealtimeNotifications } from './hooks/useRealtimeNotifications'
 
 type FileStates = Map<string, FileTag>
 
@@ -41,6 +42,7 @@ function App(): React.JSX.Element {
   const [showSettings, setShowSettings] = useState(false)
   const [whipActive, setWhipActive] = useState(false)
   const [chatModes, setChatModes] = useState<ChatModeInfo[]>([])
+  const [fileRefreshKey, setFileRefreshKey] = useState(0)
 
   const chatRef = useRef<AIChatHandle>(null)
   const fileExplorerRef = useRef<FileExplorerHandle>(null)
@@ -319,14 +321,6 @@ function App(): React.JSX.Element {
         if (!workspaceId) return
         const success = await chatRef.current?.copyByIndex()
         if (!success) return
-        // Optimistic UI update: PND -> INQ
-        setFileStates((prev) => {
-          const next = new Map(prev)
-          next.forEach((state, path) => {
-            if (state === 'PND') next.set(path, 'INQ')
-          })
-          return next
-        })
       } catch (e) {
         console.error('Failed to copy context:', e)
       }
@@ -495,15 +489,6 @@ function App(): React.JSX.Element {
         if (workspaceId) {
           await acknowledgePaste(workspaceId)
         }
-        setFileStates((prev) => {
-          const next = new Map(prev)
-          next.forEach((state, path) => {
-            if (state === 'INQ') {
-              next.set(path, 'ADD')
-            }
-          })
-          return next
-        })
       } catch (e) {
         console.error('Failed to paste:', e)
       }
@@ -529,6 +514,61 @@ function App(): React.JSX.Element {
   const handleToggleWhip = useCallback(() => {
     setWhipActive((prev) => !prev)
   }, [])
+
+  const handleFileTreeRefresh = useCallback(() => {
+    setFileRefreshKey((k) => k + 1)
+  }, [])
+
+  const handleFileStateUpdate = useCallback(async () => {
+    if (!workspaceId) return
+    try {
+      const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
+        await apiGet(`/workspace/${workspaceId}/state`)
+      const fsMap = new Map<string, FileTag>()
+      for (const { relativePath, tag } of state.fileStates) {
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+        fsMap.set(relativePath, normalizedTag)
+      }
+      setFileStates(fsMap)
+    } catch (e) {
+      console.error('Failed to refresh file states:', e)
+    }
+  }, [workspaceId])
+
+  const handleExpandedDirUpdate = useCallback(async () => {
+    if (!workspaceId) return
+    try {
+      const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
+        await apiGet(`/workspace/${workspaceId}/state`)
+      setExpandedDirs(new Set(state.expandedDirs))
+    } catch (e) {
+      console.error('Failed to refresh expanded dirs:', e)
+    }
+  }, [workspaceId])
+
+  const handleChatHistoryRefresh = useCallback(() => {
+    setChatHistoryKey((k) => k + 1)
+  }, [])
+
+  const handlePromptEngineEvent = useCallback(() => {
+    fetchChatModes()
+      .then(setChatModes)
+      .catch(() => {})
+  }, [])
+
+  const handleFullReset = useCallback(async () => {
+    if (!workspaceId) return
+    await loadWorkspaceState(workspaceId)
+  }, [workspaceId, loadWorkspaceState])
+
+  useRealtimeNotifications(workspaceId, {
+    onFileTreeRefresh: handleFileTreeRefresh,
+    onFileStateUpdate: handleFileStateUpdate,
+    onExpandedDirUpdate: handleExpandedDirUpdate,
+    onChatHistoryRefresh: handleChatHistoryRefresh,
+    onPromptEngineEvent: handlePromptEngineEvent,
+    onFullReset: handleFullReset,
+  })
 
   useEffect(() => {
     if (whipActive) {
@@ -613,12 +653,6 @@ function App(): React.JSX.Element {
         }
         // 4. Run task (backend resolves files, dir structure, HELL.md)
         await chatRef.current?.runTask(description, detail.taskId)
-        // Optimistic UI update: PND -> INQ
-        setFileStates((prev) => {
-          const next = new Map(prev)
-          for (const p of matchedPaths) next.set(p, 'INQ')
-          return next
-        })
       } catch (err) {
         console.error('Failed to run task:', err)
       } finally {
@@ -681,6 +715,7 @@ function App(): React.JSX.Element {
               <FileExplorer
                 ref={fileExplorerRef}
                 workspace={workspace}
+                refreshKey={fileRefreshKey}
                 onWorkspaceChange={handleWorkspaceChange}
                 fileStates={fileStates}
                 expandedDirs={expandedDirs}
