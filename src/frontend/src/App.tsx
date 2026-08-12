@@ -768,10 +768,10 @@ function App(): React.JSX.Element {
               }}
             >
               <FileExplorer
-                ref={fileExplorerRef}
-                workspace={workspace}
-                refreshKey={fileRefreshKey}
-                onWorkspaceChange={handleWorkspaceChange}
+ref={fileExplorerRef}
+workspace={workspace}
+refreshTrigger={fileRefreshKey}
+onWorkspaceChange={handleWorkspaceChange}
                 fileStates={fileStates}
                 expandedDirs={expandedDirs}
                 onToggleFile={handleToggleFile}
