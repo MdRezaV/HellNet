@@ -1178,7 +1178,6 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
       </div>
       <div ref={scrollContainerRef} className="ai-chat-messages" onScroll={handleScroll}>
         <div
-          key={chatId}
           style={{
             height: virtualizer.getTotalSize(),
             width: '100%',
