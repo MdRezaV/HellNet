@@ -23,13 +23,14 @@ public static class SettingsController
             }
         });
 
-        group.MapPost("/save", async (HttpRequest request, SettingsService settings, ILoggerFactory loggerFactory) =>
+        group.MapPost("/save", async (HttpRequest request, SettingsService settings, ILoggerFactory loggerFactory, NotificationHub hub) =>
         {
             try
             {
                 var body = await MessagePackHelper.ReadAsync<string>(request);
                 if (string.IsNullOrWhiteSpace(body)) return Results.BadRequest("Settings JSON is required");
                 settings.SaveSettings(body);
+                _ = hub.BroadcastAsync(NotificationEvents.SettingsSaved, null);
                 return MessagePackHelper.Empty();
             }
             catch (Exception ex)

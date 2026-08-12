@@ -73,7 +73,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/write-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/write-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -83,6 +83,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.WriteFile(workspacePath, body.RelativePath, body.Content ?? "");
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.FileWritten, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)
@@ -92,7 +94,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/delete-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/delete-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -102,6 +104,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.DeleteFile(workspacePath, body.RelativePath);
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.FileDeleted, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)
@@ -111,7 +115,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/move-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/move-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -122,6 +126,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.MoveFile(workspacePath, body.OldRelativePath, body.NewRelativePath);
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.FileMoved, new { workspaceId = body.WorkspaceId, oldRelativePath = body.OldRelativePath, newRelativePath = body.NewRelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)
@@ -131,7 +137,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/copy-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/copy-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -142,6 +148,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.CopyFile(workspacePath, body.SourceRelativePath, body.DestRelativePath);
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.FileCopied, new { workspaceId = body.WorkspaceId, sourceRelativePath = body.SourceRelativePath, destRelativePath = body.DestRelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)
@@ -196,7 +204,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/create-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/create-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -206,6 +214,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.CreateDirectory(workspacePath, body.RelativePath);
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.DirectoryCreated, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)
@@ -215,7 +225,7 @@ public static class FileSystemController
             }
         });
 
-        group.MapPost("/delete-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws) =>
+        group.MapPost("/delete-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub) =>
         {
             try
             {
@@ -225,6 +235,8 @@ public static class FileSystemController
                 string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
                 if (workspacePath == null) return Results.NotFound();
                 FileOperationResult result = fs.DeleteDirectory(workspacePath, body.RelativePath);
+                if (result.Success)
+                    _ = hub.BroadcastAsync(NotificationEvents.DirectoryDeleted, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
                 return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
             }
             catch (Exception ex)

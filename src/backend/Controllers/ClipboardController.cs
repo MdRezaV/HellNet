@@ -1,3 +1,5 @@
+using Hell.Backend.Services;
+
 namespace Hell.Backend.Controllers;
 
 public static class ClipboardController
@@ -9,7 +11,7 @@ public static class ClipboardController
     {
         RouteGroupBuilder group = app.MapGroup("/api/clipboard");
 
-        group.MapPost("/write-text", async (HttpRequest request, ILoggerFactory loggerFactory) =>
+        group.MapPost("/write-text", async (HttpRequest request, ILoggerFactory loggerFactory, NotificationHub hub) =>
         {
             try
             {
@@ -19,6 +21,7 @@ public static class ClipboardController
                     _clipboardText = body ?? "";
                 }
 
+                _ = hub.BroadcastAsync(NotificationEvents.ClipboardWritten, null);
                 return MessagePackHelper.Empty();
             }
             catch (Exception ex)
