@@ -8,7 +8,7 @@ using Stubble.Core.Settings;
 
 namespace Hell.Backend.Services;
 
-public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger)
+public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger, NotificationHub hub)
 {
     private readonly List<ChatModeConfig> _modes = BuildModes();
 
@@ -240,6 +240,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
         List<(string RelativePath, FileStateTag Tag)> toTransition = [.. contextStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Added))];
         if (toTransition.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toTransition);
+        _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
 
 
@@ -256,6 +257,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
         List<(string RelativePath, FileStateTag Tag)> toReset = [.. contextStates.Where(f => f.Tag == FileStateTag.Added || f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Pending))];
         if (toReset.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toReset);
+        _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
     public async Task SetMode(long workspaceId, ChatMode mode)
@@ -269,6 +271,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         latestContext.Mode = mode;
         await db.SaveChangesAsync();
+        _ = hub.BroadcastAsync(NotificationEvents.PromptModeSet, new { workspaceId, mode });
     }
 
     private static string NormalizeLineEndings(string text)
