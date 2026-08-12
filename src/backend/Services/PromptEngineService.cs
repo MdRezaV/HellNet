@@ -158,18 +158,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (pathsToMarkInQueue.Count > 0)
         {
             await chatService.BatchSetContextFileStates(contextId, pathsToMarkInQueue);
-
-            using IServiceScope wsScope = scopeFactory.CreateScope();
-            var wsDb = wsScope.ServiceProvider.GetRequiredService<HellDbContext>();
-            foreach ((string relPath, FileStateTag tag) in pathsToMarkInQueue)
-            {
-                ContextFileState? wsState = await wsDb.ContextFileStates
-                    .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0 && f.RelativePath == relPath);
-                if (wsState != null)
-                    wsState.Tag = tag;
-            }
-            await wsDb.SaveChangesAsync();
-            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId });
         }
 
         //Rule 3: When last message is assistant, also include files from the last user message's active variant
