@@ -160,14 +160,21 @@ const ChatHistory = forwardRef<ChatHistoryHandle, ChatHistoryProps>(function Cha
   const [loading, setLoading] = useState(true)
   const { withLoading } = useLoading()
 
+  const prevWorkspaceIdRef = useRef<number | null>(null)
+
   useEffect(() => {
     if (!workspaceId) {
       setSessions([])
       setLoading(false)
+      prevWorkspaceIdRef.current = null
       return
     }
+    const isWorkspaceChange = prevWorkspaceIdRef.current !== workspaceId
+    prevWorkspaceIdRef.current = workspaceId
+    if (isWorkspaceChange) {
+      setLoading(true)
+    }
     let ignore = false
-    setLoading(true)
     apiGet<ChatSession[]>(`/chat/contexts?workspaceId=${workspaceId}`)
       .then((result) => {
         if (!ignore) {
