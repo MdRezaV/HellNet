@@ -11,13 +11,15 @@ export async function fetchChatModes(): Promise<ChatModeInfo[]> {
 
 export async function buildPrompt(
   workspaceId: number,
-  userMessage: string
-): Promise<string> {
-  const result = await apiPost<{ prompt: string }>('/prompt/build', {
+  userMessage: string,
+  contextId?: number | null
+): Promise<{ prompt: string; contextId: number }> {
+  const result = await apiPost<{ prompt: string; contextId: number }>('/prompt/build', {
     WorkspaceId: workspaceId,
-    UserMessage: userMessage
+    UserMessage: userMessage,
+    ContextId: contextId ?? null
   })
-  return result.prompt
+  return result
 }
 
 export async function acknowledgePaste(workspaceId: number): Promise<void> {

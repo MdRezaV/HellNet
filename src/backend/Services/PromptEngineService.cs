@@ -19,23 +19,23 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return [.. _modes.Select(m => new ChatModeInfo { Id = m.Id, Label = m.Label })];
     }
 
-    public async Task<string?> BuildPrompt(BuildPromptRequest request)
+    public async Task<(string? Prompt, long ContextId)> BuildPrompt(BuildPromptRequest request)
     {
         string? workspace = await ResolveWorkspacePath(request.WorkspaceId);
         if (workspace == null)
         {
             logger.LogWarning("BuildPrompt: workspace {WorkspaceId} not found", request.WorkspaceId);
-            return null;
+            return (null, 0);
         }
 
         using IServiceScope scope = scopeFactory.CreateScope();
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         // Resolve or create chat context
-        (ChatMode chatMode, int index, long contextId) = await ResolveOrCreateContext(chatService, request.WorkspaceId, workspace);
+        (ChatMode chatMode, int index, long contextId) = await ResolveOrCreateContext(chatService, request.WorkspaceId, workspace, request.ContextId, request.UserMessage);
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, chatMode.ToString(), StringComparison.OrdinalIgnoreCase));
-        if (mode == null) return null;
+        if (mode == null) return (null, contextId);
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
-        if (template == null) return null;
+        if (template == null) return (null, contextId);
         bool isEmptyMessage = string.IsNullOrWhiteSpace(request.UserMessage);
 
         // Resolve features from context
@@ -79,7 +79,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             await chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks);
         }
 
-        return prompt;
+        return (prompt, contextId);
     }
 
     private async Task<string?> ResolveWorkspacePath(long workspaceId)
@@ -91,41 +91,45 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     /// <summary>
     ///     Resolves the current chat context or creates a new one.
+    ///     When contextId is provided, uses that context directly.
+    ///     When null, creates a new context (new chat).
     ///     On creation, copies workspace-level file states to the new context.
     /// </summary>
-    private async Task<(ChatMode Mode, int Index, long ContextId)> ResolveOrCreateContext(ChatContextService chatService, long workspaceId, string workspace)
+    private async Task<(ChatMode Mode, int Index, long ContextId)> ResolveOrCreateContext(ChatContextService chatService, long workspaceId, string workspace, long? contextId, string userMessage)
     {
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-        ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
-        if (latestContext == null)
+
+        if (contextId.HasValue && contextId.Value > 0)
         {
-            //First message: create a new chat context and copy workspace file states
-            long contextId = await chatService.CreateChatContext(workspaceId, "New Chat");
-            await chatService.CopyWorkspaceFileStatesToContext(workspaceId, contextId);
-
-            // Copy workspace feature flags to the new context.
-            // Use a projection query to read from DB directly (ExecuteUpdateAsync bypasses the tracker).
-            FeatureFlags wsFeatures = await db.Workspaces
-                .Where(w => w.Id == workspaceId)
-                .Select(w => w.Features)
-                .FirstOrDefaultAsync();
-            if (wsFeatures != FeatureFlags.None)
+            ChatContext? existing = await db.ChatContexts.FindAsync(contextId.Value);
+            if (existing != null)
             {
-                ChatContext? newCtx = await db.ChatContexts.FindAsync(contextId);
-                if (newCtx != null)
-                {
-                    newCtx.Features = wsFeatures;
-                    await db.SaveChangesAsync();
-                }
+                int msgCount = await db.Messages.CountAsync(m => m.ContextId == existing.Id);
+                int idx = msgCount == 0 ? 0 : 1;
+                return (existing.Mode, idx, existing.Id);
             }
-
-            return (ChatMode.Coding, 0, contextId);
         }
 
-        int messageCount = await db.Messages.CountAsync(m => m.ContextId == latestContext.Id);
-        int index = messageCount == 0 ? 0 : 1;
-        return (latestContext.Mode, index, latestContext.Id);
+        string title = string.IsNullOrWhiteSpace(userMessage) ? "New Chat" : userMessage.Length > 100 ? userMessage[..100] : userMessage;
+        long newContextId = await chatService.CreateChatContext(workspaceId, title);
+        await chatService.CopyWorkspaceFileStatesToContext(workspaceId, newContextId);
+
+        FeatureFlags wsFeatures = await db.Workspaces
+            .Where(w => w.Id == workspaceId)
+            .Select(w => w.Features)
+            .FirstOrDefaultAsync();
+        if (wsFeatures != FeatureFlags.None)
+        {
+            ChatContext? newCtx = await db.ChatContexts.FindAsync(newContextId);
+            if (newCtx != null)
+            {
+                newCtx.Features = wsFeatures;
+                await db.SaveChangesAsync();
+            }
+        }
+
+        return (ChatMode.Coding, 0, newContextId);
     }
 
     /// <summary>

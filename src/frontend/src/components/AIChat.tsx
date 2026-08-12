@@ -574,10 +574,11 @@ interface AIChatProps {
   onNewChat?: () => void
   onMessagesChange?: (messages: ChatMessage[], mode: string, taskId: string) => void
   onUserSend?: () => void
+  onContextResolved?: (contextId: string) => void
 }
 
 const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
-  { onNewChat, onMessagesChange, onUserSend },
+  { onNewChat, onMessagesChange, onUserSend, onContextResolved },
   ref
 ): React.JSX.Element {
   const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -884,7 +885,12 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const wsId = workspaceRef.current.workspaceId
         if (!wsId) return false
         try {
-          const promptText = await buildPrompt(wsId, userContent)
+          const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+          const { prompt: promptText, contextId: resolvedCtxId } = await buildPrompt(wsId, userContent, currentCtxId)
+          const ctxIdStr = String(resolvedCtxId)
+          setChatId(ctxIdStr)
+          chatIdRef.current = ctxIdStr
+          onContextResolved?.(ctxIdStr)
           await clipboardWriteText(promptText)
           return true
         } catch {
@@ -907,11 +913,15 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         messagesRef.current = newMessages
         setIsAwaitingResponse(true)
 
-        const userCount = newMessages.filter((m) => m.role === 'user').length
         const wsId = workspaceRef.current.workspaceId
         if (!wsId) return false
         try {
-          const promptText = await buildPrompt(wsId, description)
+          const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+          const { prompt: promptText, contextId: resolvedCtxId } = await buildPrompt(wsId, description, currentCtxId)
+          const ctxIdStr = String(resolvedCtxId)
+          setChatId(ctxIdStr)
+          chatIdRef.current = ctxIdStr
+          onContextResolved?.(ctxIdStr)
           await clipboardWriteText(promptText)
           return true
         } catch {
@@ -933,11 +943,6 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               const currentChatId = chatIdRef.current
               if (currentChatId) {
                 contextId = parseInt(currentChatId, 10)
-              } else {
-                const contexts = await apiGet<Array<{ id: number }>>(`/chat/contexts?workspaceId=${wsId}`)
-                if (contexts.length > 0) {
-                  contextId = contexts[0].id
-                }
               }
               if (contextId !== null) {
                 const path = await apiGet<Array<{ id: number; role: number }>>(`/chat/context/${contextId}/active-path`)

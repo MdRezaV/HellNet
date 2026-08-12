@@ -27,10 +27,10 @@ public static class PromptController
             try
             {
                 var body = await MessagePackHelper.ReadAsync<BuildPromptRequest>(request);
-                            if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                string? prompt = await engine.BuildPrompt(body);
+                if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                (string? prompt, long contextId) = await engine.BuildPrompt(body);
                 if (prompt == null) return Results.NotFound();
-                return MessagePackHelper.Result(new { prompt });
+                return MessagePackHelper.Result(new { prompt, contextId });
             }
             catch (Exception ex)
             {

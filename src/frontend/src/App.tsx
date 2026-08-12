@@ -553,6 +553,10 @@ function App(): React.JSX.Element {
     setChatHistoryKey((k) => k + 1)
   }, [])
 
+  const handleContextResolved = useCallback((contextId: string): void => {
+    setActiveChatId(contextId)
+  }, [])
+
   const handleMessagesChange = useCallback(
     async (msgs: ChatMessage[], modeLabel: string, task: string): Promise<void> => {
       if (!workspaceId || msgs.length === 0) return
@@ -561,27 +565,7 @@ function App(): React.JSX.Element {
       try {
         let ctxId = activeChatIdRef.current ? parseInt(activeChatIdRef.current, 10) : null
 
-        if (ctxId === null) {
-          const firstUserMsg = msgs.find((m) => m.role === 'user')
-          const title = firstUserMsg
-            ? firstUserMsg.variants[firstUserMsg.activeVariant].content.slice(0, 100)
-            : 'New Chat'
-
-          const modeMap: Record<string, number> = { Coding: 0, Planning: 1, Initialize: 2 }
-
-          const result = await apiPost<{ id: number }>('/chat/context/create', {
-            WorkspaceId: workspaceId,
-            Title: title,
-            Mode: modeMap[modeLabel] ?? 0,
-            SubContextId: task || null,
-            SubContextType: task ? 1 : 0,
-            DirStructureTag: 0,
-            MessagesPreview: title,
-          })
-
-          ctxId = result.id
-          setActiveChatId(String(ctxId))
-        }
+        if (ctxId === null) return
 
         for (let i = persistedMsgCountRef.current; i < msgs.length; i++) {
           const msg = msgs[i]
@@ -794,6 +778,7 @@ onWorkspaceChange={handleWorkspaceChange}
                 onNewChat={handleNewChat}
                 onMessagesChange={handleMessagesChange}
                 onUserSend={handleUserSend}
+                onContextResolved={handleContextResolved}
               />
             </div>
             <div
