@@ -62,7 +62,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string contextSection = FormatContext(files, dirStructure);
         var data = new Dictionary<string, object> { ["projectMd"] = projectMdBody, ["context"] = contextSection, ["userMessage"] = request.UserMessage };
         var settings = new RenderSettings();
-        string prompt = _stubble.Render(template.Template, data, settings);
+        string prompt = await _stubble.RenderAsync(template.Template, data, settings);
         //Save user message to context only when message is not empty
         if (!isEmptyMessage)
         {
