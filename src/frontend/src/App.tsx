@@ -430,16 +430,17 @@ function App(): React.JSX.Element {
             features: number
           }>(`/chat/context/${contextId}`)
 
-          if (context) {
-            const contextWsId = context.workspaceId
-            if (contextWsId !== workspaceId) {
-              setWorkspaceId(contextWsId)
-              const ws = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${contextWsId}`)
-              setWorkspace(ws.path)
-              await loadWorkspaceState(ws.id)
-            }
+                  if (context) {
+          const contextWsId = context.workspaceId
+          if (contextWsId !== workspaceId) {
+            setWorkspaceId(contextWsId)
+            const ws = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${contextWsId}`)
+            setWorkspace(ws.path)
+            await loadWorkspaceState(ws.id)
+          }
 
-            const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${contextId}/file-states`)
+          ++fileStateFetchGeneration.current
+          const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${contextId}/file-states`)
             const fsMap = new Map<string, FileTag>()
             for (const { relativePath, tag } of fileStatesResult) {
               const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
@@ -558,11 +559,21 @@ function App(): React.JSX.Element {
   }, [])
 
   const fileStateFetchGeneration = useRef(0)
-
-  const handleFileStateUpdate = useCallback(async () => {
-    if (!workspaceId) return
-    const generation = ++fileStateFetchGeneration.current
-    try {
+const handleFileStateUpdate = useCallback(async () => {
+  if (!workspaceId) return
+  const generation = ++fileStateFetchGeneration.current
+  try {
+    const ctxId = activeChatIdRef.current
+    if (ctxId) {
+      const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${ctxId}/file-states`)
+      if (generation !== fileStateFetchGeneration.current) return
+      const fsMap = new Map<string, FileTag>()
+      for (const { relativePath, tag } of fileStatesResult) {
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+        fsMap.set(relativePath, normalizedTag)
+      }
+      setFileStates(fsMap)
+    } else {
       const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
         await apiGet(`/workspace/${workspaceId}/state`)
       if (generation !== fileStateFetchGeneration.current) return
@@ -572,10 +583,11 @@ function App(): React.JSX.Element {
         fsMap.set(relativePath, normalizedTag)
       }
       setFileStates(fsMap)
-    } catch (e) {
-      console.error('Failed to refresh file states:', e)
     }
-  }, [workspaceId])
+  } catch (e) {
+    console.error('Failed to refresh file states:', e)
+  }
+}, [workspaceId])
 
   const handleExpandedDirUpdate = useCallback(async () => {
     if (!workspaceId) return
@@ -593,9 +605,15 @@ function App(): React.JSX.Element {
   }, [])
 
   const handleContextResolved = useCallback((contextId: string): void => {
-    setActiveChatId(contextId)
-    setChatHistoryKey((k) => k + 1)
-  }, [])
+  setActiveChatId(contextId)
+  setChatHistoryKey((k) => k + 1)
+  if (workspaceId) {
+    apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
+      ContextId: parseInt(contextId, 10),
+      WorkspaceId: workspaceId
+    }).catch((e) => console.error('Failed to copy workspace file states to context:', e))
+  }
+}, [workspaceId])
 
   const handleMessagesChange = useCallback(
     async (msgs: ChatMessage[], _modeLabel: string, _task: string): Promise<void> => {

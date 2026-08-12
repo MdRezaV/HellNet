@@ -1311,7 +1311,14 @@ public class ChatContextService
         List<ContextFileState> wsStates = await _db.ContextFileStates
             .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
             .ToListAsync();
+        HashSet<string> existingPaths = (await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId)
+            .Select(f => f.RelativePath)
+            .ToListAsync())
+            .ToHashSet();
         foreach (ContextFileState ws in wsStates)
+        {
+            if (existingPaths.Contains(ws.RelativePath)) continue;
             _db.ContextFileStates.Add(new ContextFileState
             {
                 WorkspaceId = workspaceId,
@@ -1319,6 +1326,7 @@ public class ChatContextService
                 RelativePath = ws.RelativePath,
                 Tag = ws.Tag
             });
+        }
         await _db.SaveChangesAsync();
     }
 

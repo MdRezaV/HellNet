@@ -474,6 +474,24 @@ public static class ChatContextController
                 }
             });
 
+        group.MapPost("/context/{id}/file-states/copy-from-workspace",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    ChatContext? context = await chatService.GetChatContext(id);
+                    if (context == null) return Results.NotFound();
+                    await chatService.CopyWorkspaceFileStatesToContext(context.WorkspaceId, id);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to copy workspace file states to context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
         group.MapPost("/context/{id}/file-state/batch-set",
             async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
