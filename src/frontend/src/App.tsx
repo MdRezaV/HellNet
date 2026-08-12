@@ -52,6 +52,7 @@ function App(): React.JSX.Element {
   const expandedDirsRef = useRef<Set<string>>(new Set())
   const dirStructureTagRef = useRef<FileTag | null>('PND')
   const isNewChatRef = useRef(false)
+  const persistedMsgCountRef = useRef(0)
 
   useEffect(() => {
     fetchChatModes()
@@ -350,6 +351,7 @@ function App(): React.JSX.Element {
       setDirStructureTag('PND')
       dirStructureTagRef.current = 'PND'
       setActiveChatId(null)
+      persistedMsgCountRef.current = 0
       if (workspaceId) {
         resetPromptSession(workspaceId).catch((e) =>
           console.error('Failed to reset prompt session:', e)
@@ -464,6 +466,7 @@ function App(): React.JSX.Element {
             const modeMap = ['Coding', 'Planning', 'Initialize']
             const modeLabel = modeMap[context.mode] || 'Coding'
             setActiveChatId(id)
+            persistedMsgCountRef.current = messages.length
             chatRef.current?.loadChat(
               messages,
               modeLabel,
@@ -549,6 +552,58 @@ function App(): React.JSX.Element {
   const handleChatHistoryRefresh = useCallback(() => {
     setChatHistoryKey((k) => k + 1)
   }, [])
+
+  const handleMessagesChange = useCallback(
+    async (msgs: ChatMessage[], modeLabel: string, task: string): Promise<void> => {
+      if (!workspaceId || msgs.length === 0) return
+      if (msgs.length <= persistedMsgCountRef.current) return
+
+      try {
+        let ctxId = activeChatIdRef.current ? parseInt(activeChatIdRef.current, 10) : null
+
+        if (ctxId === null) {
+          const firstUserMsg = msgs.find((m) => m.role === 'user')
+          const title = firstUserMsg
+            ? firstUserMsg.variants[firstUserMsg.activeVariant].content.slice(0, 100)
+            : 'New Chat'
+
+          const modeMap: Record<string, number> = { Coding: 0, Planning: 1, Initialize: 2 }
+
+          const result = await apiPost<{ id: number }>('/chat/context/create', {
+            WorkspaceId: workspaceId,
+            Title: title,
+            Mode: modeMap[modeLabel] ?? 0,
+            SubContextId: task || null,
+            SubContextType: task ? 1 : 0,
+            DirStructureTag: 0,
+            MessagesPreview: title,
+          })
+
+          ctxId = result.id
+          setActiveChatId(String(ctxId))
+        }
+
+        for (let i = persistedMsgCountRef.current; i < msgs.length; i++) {
+          const msg = msgs[i]
+          if (msg.role === 'user') {
+            const content = msg.variants[msg.activeVariant].content
+            await apiPost('/chat/message/add', {
+              ContextId: ctxId,
+              ParentVariantId: null,
+              Role: 0,
+              Blocks: [{ BlockType: 0, Data: JSON.stringify({ text: content }), SearchText: '' }],
+            })
+          }
+        }
+
+        persistedMsgCountRef.current = msgs.length
+        setChatHistoryKey((k) => k + 1)
+      } catch (e) {
+        console.error('Failed to persist chat messages:', e)
+      }
+    },
+    [workspaceId]
+  )
 
   const handlePromptEngineEvent = useCallback(() => {
     fetchChatModes()
@@ -736,6 +791,7 @@ function App(): React.JSX.Element {
               <AIChat
                 ref={chatRef}
                 onNewChat={handleNewChat}
+                onMessagesChange={handleMessagesChange}
                 onUserSend={handleUserSend}
               />
             </div>
