@@ -186,16 +186,31 @@ function App(): React.JSX.Element {
           return next
         })
         if (workspaceId) {
-          if (checked) {
-            apiPost('/workspace/file-state/batch-set', {
-              WorkspaceId: workspaceId,
-              States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-            }).catch((e) => console.error('Failed to batch set file states:', e))
+          const ctxId = activeChatIdRef.current
+          if (ctxId) {
+            if (checked) {
+              apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
+                ContextId: parseInt(ctxId, 10),
+                States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
+              }).catch((e) => console.error('Failed to batch set file states:', e))
+            } else {
+              apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
+                ContextId: parseInt(ctxId, 10),
+                RelativePaths: filteredPaths
+              }).catch((e) => console.error('Failed to batch remove file states:', e))
+            }
           } else {
-            apiPost('/workspace/file-state/batch-remove', {
-              WorkspaceId: workspaceId,
-              RelativePaths: filteredPaths
-            }).catch((e) => console.error('Failed to batch remove file states:', e))
+            if (checked) {
+              apiPost('/workspace/file-state/batch-set', {
+                WorkspaceId: workspaceId,
+                States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
+              }).catch((e) => console.error('Failed to batch set file states:', e))
+            } else {
+              apiPost('/workspace/file-state/batch-remove', {
+                WorkspaceId: workspaceId,
+                RelativePaths: filteredPaths
+              }).catch((e) => console.error('Failed to batch remove file states:', e))
+            }
           }
         }
       } catch (e) {
