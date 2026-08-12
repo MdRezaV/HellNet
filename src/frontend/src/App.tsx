@@ -28,7 +28,7 @@ function App(): React.JSX.Element {
   const { leftWidth, rightWidth, layoutRef, startResizeLeft, startResizeRight } =
     useResizableLayout()
   const { withLoading } = useLoading()
-  const { settings } = useSettings()
+  const { settings, reloadSettings } = useSettings()
   const [workspace, setWorkspace] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<number | null>(null)
   const [fileStates, setFileStates] = useState<FileStates>(new Map())
@@ -622,6 +622,7 @@ function App(): React.JSX.Element {
     onExpandedDirUpdate: handleExpandedDirUpdate,
     onChatHistoryRefresh: handleChatHistoryRefresh,
     onPromptEngineEvent: handlePromptEngineEvent,
+    onSettingsReload: reloadSettings,
     onFullReset: handleFullReset,
   })
 

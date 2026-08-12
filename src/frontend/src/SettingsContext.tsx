@@ -105,6 +105,7 @@ interface SettingsContextValue {
   settings: SettingsState
   updateSettings: (patch: Partial<SettingsState>) => void
   resetSettings: () => void
+  reloadSettings: () => void
 }
 
 const SettingsContext = createContext<SettingsContextValue | null>(null)
@@ -348,9 +349,22 @@ export function SettingsProvider({ children }: { children: React.ReactNode }): R
     setSettings({ ...DEFAULT_SETTINGS })
   }, [])
 
+  const reloadSettings = useCallback(() => {
+    apiGet<string | null>('/settings/load')
+      .then((saved) => {
+        if (saved) {
+          const parsed = JSON.parse(saved) as Partial<SettingsState>
+          setSettings((prev) => ({ ...prev, ...parsed }))
+        }
+      })
+      .catch((e) => {
+        console.error('Failed to reload settings:', e)
+      })
+  }, [])
+
   const value = useMemo<SettingsContextValue>(
-    () => ({ settings, updateSettings, resetSettings }),
-    [settings, updateSettings, resetSettings]
+    () => ({ settings, updateSettings, resetSettings, reloadSettings }),
+    [settings, updateSettings, resetSettings, reloadSettings]
   )
 
   return <SettingsContext.Provider value={value}>{children}</SettingsContext.Provider>
