@@ -19,9 +19,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return [.. _modes.Select(m => new ChatModeInfo { Id = m.Id, Label = m.Label })];
     }
 
-    public string? BuildPrompt(BuildPromptRequest request)
+    public async Task<string?> BuildPrompt(BuildPromptRequest request)
     {
-        string? workspace = ResolveWorkspacePath(request.WorkspaceId);
+        string? workspace = await ResolveWorkspacePath(request.WorkspaceId);
         if (workspace == null)
         {
             logger.LogWarning("BuildPrompt: workspace {WorkspaceId} not found", request.WorkspaceId);
@@ -31,7 +31,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         using IServiceScope scope = scopeFactory.CreateScope();
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         // Resolve or create chat context
-        (ChatMode chatMode, int index, long contextId) = ResolveOrCreateContext(chatService, request.WorkspaceId, workspace).GetAwaiter().GetResult();
+        (ChatMode chatMode, int index, long contextId) = await ResolveOrCreateContext(chatService, request.WorkspaceId, workspace);
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, chatMode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return null;
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
@@ -39,10 +39,10 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         bool isEmptyMessage = string.IsNullOrWhiteSpace(request.UserMessage);
 
         // Resolve features from context
-        FeatureFlags features = ResolveFeaturesForPrompt(chatService, contextId, isEmptyMessage).GetAwaiter().GetResult();
+        FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, isEmptyMessage);
 
         // Resolve files from context-level file states
-        List<FileContextDto> files = ResolveFilesForPrompt(chatService, contextId, workspace, isEmptyMessage).GetAwaiter().GetResult();
+        List<FileContextDto> files = await ResolveFilesForPrompt(chatService, contextId, workspace, isEmptyMessage);
         // Directory structure based on feature flag
         string? dirStructure = null;
         if (features.HasFlag(FeatureFlags.DirectoryStructure))
@@ -67,7 +67,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (!isEmptyMessage)
         {
             var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, $"{{\"text\":\"{EscapeJson(request.UserMessage)}\"}}", request.UserMessage) };
-            List<Message> activePath = chatService.GetActivePath(contextId).GetAwaiter().GetResult();
+            List<Message> activePath = await chatService.GetActivePath(contextId);
             long? lastVariantId = null;
             if (activePath.Count > 0)
             {
@@ -76,17 +76,17 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 lastVariantId = activeVariant?.Id;
             }
 
-            chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks).GetAwaiter().GetResult();
+            await chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks);
         }
 
         return prompt;
     }
 
-    private string? ResolveWorkspacePath(long workspaceId)
+    private async Task<string?> ResolveWorkspacePath(long workspaceId)
     {
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-        return db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefault();
+        return await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefaultAsync();
     }
 
     /// <summary>
@@ -228,47 +228,47 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
     }
 
-    public void AcknowledgePaste(long workspaceId)
+    public async Task AcknowledgePaste(long workspaceId)
     {
-        string? workspace = ResolveWorkspacePath(workspaceId);
+        string? workspace = await ResolveWorkspacePath(workspaceId);
         if (workspace == null) return;
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-        ChatContext? latestContext = db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefault();
+        ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
-        List<ContextFileState> contextStates = chatService.GetContextFileStates(latestContext.Id).GetAwaiter().GetResult();
+        List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
         List<(string RelativePath, FileStateTag Tag)> toTransition = [.. contextStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Added))];
-        if (toTransition.Count > 0) chatService.BatchSetContextFileStates(latestContext.Id, toTransition).GetAwaiter().GetResult();
+        if (toTransition.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toTransition);
     }
 
 
-    public void ResetSession(long workspaceId)
+    public async Task ResetSession(long workspaceId)
     {
-        string? workspace = ResolveWorkspacePath(workspaceId);
+        string? workspace = await ResolveWorkspacePath(workspaceId);
         if (workspace == null) return;
 
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-        ChatContext? latestContext = db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefault();
+        ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
-        List<ContextFileState> contextStates = chatService.GetContextFileStates(latestContext.Id).GetAwaiter().GetResult();
+        List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
         List<(string RelativePath, FileStateTag Tag)> toReset = [.. contextStates.Where(f => f.Tag == FileStateTag.Added || f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Pending))];
-        if (toReset.Count > 0) chatService.BatchSetContextFileStates(latestContext.Id, toReset).GetAwaiter().GetResult();
+        if (toReset.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toReset);
     }
 
-    public void SetMode(long workspaceId, ChatMode mode)
+    public async Task SetMode(long workspaceId, ChatMode mode)
     {
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
 
-        ChatContext? latestContext = db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefault();
+        ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
 
         if (latestContext == null) return;
 
         latestContext.Mode = mode;
-        db.SaveChanges();
+        await db.SaveChangesAsync();
     }
 
     private static string NormalizeLineEndings(string text)

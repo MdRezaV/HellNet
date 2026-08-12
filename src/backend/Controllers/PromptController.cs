@@ -28,7 +28,7 @@ public static class PromptController
             {
                 var body = await MessagePackHelper.ReadAsync<BuildPromptRequest>(request);
                             if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                string? prompt = engine.BuildPrompt(body);
+                string? prompt = await engine.BuildPrompt(body);
                 if (prompt == null) return Results.NotFound();
                 return MessagePackHelper.Result(new { prompt });
             }
@@ -46,7 +46,7 @@ public static class PromptController
                 {
                     var body = await MessagePackHelper.ReadAsync<AcknowledgePasteRequest>(request);
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                    engine.AcknowledgePaste(body.WorkspaceId);
+                    await engine.AcknowledgePaste(body.WorkspaceId);
                     return MessagePackHelper.Result(new { success = true });
                 }
                 catch (Exception ex)
@@ -64,7 +64,7 @@ public static class PromptController
                 {
                     var body = await MessagePackHelper.ReadAsync<ResetPromptSessionRequest>(request);
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                    engine.ResetSession(body.WorkspaceId);
+                    await engine.ResetSession(body.WorkspaceId);
                     return MessagePackHelper.Result(new { success = true });
                 }
                 catch (Exception ex)
@@ -81,7 +81,7 @@ public static class PromptController
                 {
                     var body = await MessagePackHelper.ReadAsync<SetModeRequest>(request);
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                    engine.SetMode(body.WorkspaceId, body.Mode);
+                    await engine.SetMode(body.WorkspaceId, body.Mode);
                     return MessagePackHelper.Result(new { success = true });
                 }
                 catch (Exception ex)
