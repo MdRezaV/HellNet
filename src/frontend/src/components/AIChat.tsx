@@ -853,7 +853,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           requestAnimationFrame(checkAndScroll)
         })
       },
-      async copyByIndex(index?: number, modeLabel?: string): Promise<boolean> {
+      async copyByIndex(index?: number): Promise<boolean> {
         let currentMessages = messagesRef.current
         const trimmedInput = inputValueRef.current.trim()
 

@@ -103,7 +103,9 @@ function App(): React.JSX.Element {
       setExpandedDirs(expSet)
       setDirStructureTag('PND')
       dirStructureTagRef.current = 'PND'
-      apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})
+      if (newFeatures !== wsInfo.features) {
+        apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})
+      }
     } catch (e) {
       console.error('Failed to load workspace state:', e)
     }
@@ -563,7 +565,7 @@ function App(): React.JSX.Element {
   }, [])
 
   const handleMessagesChange = useCallback(
-    async (msgs: ChatMessage[], modeLabel: string, task: string): Promise<void> => {
+    async (msgs: ChatMessage[], _modeLabel: string, _task: string): Promise<void> => {
       if (!workspaceId || msgs.length === 0) return
       if (msgs.length <= persistedMsgCountRef.current) return
 

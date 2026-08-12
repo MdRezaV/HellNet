@@ -86,13 +86,9 @@ const PASTE_ACKNOWLEDGED = 'paste_acknowledged'
 // Settings
 const SETTINGS_SAVED = 'settings_saved'
 
-// Clipboard
-const CLIPBOARD_WRITTEN = 'clipboard_written'
-
 // Workspace
 const WORKSPACE_TOUCHED = 'workspace_touched'
 const WORKSPACE_DELETED = 'workspace_deleted'
-const WORKSPACE_FEATURES_UPDATED = 'workspace_features_updated'
 
 // State maintenance
 const WORKSPACE_STATE_PRUNED = 'workspace_state_pruned'
@@ -119,6 +115,7 @@ const FILE_STATE_EVENTS: string[] = [
   FILE_STATES_CLEARED,
   CONTEXT_FILE_STATE_TOGGLED,
   CONTEXT_FILE_STATES_BATCH_SET,
+  WORKSPACE_STATE_PRUNED,
 ]
 
 const EXPANDED_DIR_EVENTS: string[] = [
@@ -166,8 +163,6 @@ const SETTINGS_EVENTS: string[] = [
 const FULL_RESET_EVENTS: string[] = [
   WORKSPACE_TOUCHED,
   WORKSPACE_DELETED,
-  WORKSPACE_FEATURES_UPDATED,
-  WORKSPACE_STATE_PRUNED,
   ALL_DATA_CLEARED,
 ]
 
