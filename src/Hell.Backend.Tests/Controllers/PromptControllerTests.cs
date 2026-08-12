@@ -215,14 +215,14 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsHellMdSection()
+    public async Task Build_ValidWorkspace_PromptContainsProjectMdSection()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<hell_md>", prompt);
+        Assert.Contains("<project_md>", prompt);
     }
 
     [Fact]
@@ -498,7 +498,7 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_InitializeMode_PromptContainsHellMdGenerationRules()
+    public async Task Build_InitializeMode_PromptContainsProjectMdGenerationRules()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Init Ctx", ChatMode.Initialize);
@@ -511,7 +511,7 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_InitializeMode_PromptContainsHellMdSection()
+    public async Task Build_InitializeMode_PromptContainsProjectMdSection()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Init Ctx", ChatMode.Initialize);
@@ -520,13 +520,13 @@ public class PromptControllerTests : IAsyncLifetime
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<hell_md>", prompt);
+        Assert.Contains("<project_md>", prompt);
     }
 
     // ── POST /api/prompt/build with features ─────────────────────────────
 
     [Fact]
-    public async Task Build_WithHellMdFeature_IncludesHellMdContent()
+    public async Task Build_WithProjectMdFeature_IncludesProjectMdContent()
     {
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
@@ -534,7 +534,7 @@ public class PromptControllerTests : IAsyncLifetime
         using (IServiceScope scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-            ctx.Features = FeatureFlags.HellMd;
+            ctx.Features = FeatureFlags.ProjectMd;
             db.ChatContexts.Update(ctx);
             await db.SaveChangesAsync();
         }
@@ -544,7 +544,7 @@ public class PromptControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<hell_md>", prompt);
+        Assert.Contains("<project_md>", prompt);
     }
 
     [Fact]
@@ -626,7 +626,7 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_DirectoryStructureAndHellMd_ReturnsOk()
+    public async Task Build_DirectoryStructureAndProjectMd_ReturnsOk()
     {
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
@@ -634,7 +634,7 @@ public class PromptControllerTests : IAsyncLifetime
         using (IServiceScope scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-            ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd;
+            ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd;
             db.ChatContexts.Update(ctx);
             await db.SaveChangesAsync();
         }

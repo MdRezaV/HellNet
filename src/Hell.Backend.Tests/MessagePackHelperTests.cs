@@ -336,14 +336,14 @@ public class MessagePackHelperTests
     [Fact]
     public async Task ReadAsync_FeatureFlags_CombinedFlags_DeserializesCorrectly()
     {
-        FeatureFlags flags = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd | FeatureFlags.ChatHistory;
+        FeatureFlags flags = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd | FeatureFlags.ChatHistory;
         Mock<HttpRequest> mock = CreateMockRequest(flags);
 
         var result = await MessagePackHelper.ReadAsync<FeatureFlags>(mock.Object);
 
         Assert.Equal(flags, result);
         Assert.True(result.HasFlag(FeatureFlags.DirectoryStructure));
-        Assert.True(result.HasFlag(FeatureFlags.HellMd));
+        Assert.True(result.HasFlag(FeatureFlags.ProjectMd));
         Assert.True(result.HasFlag(FeatureFlags.ChatHistory));
         Assert.False(result.HasFlag(FeatureFlags.CommitHistory));
     }
@@ -677,7 +677,7 @@ public class MessagePackHelperTests
     [Fact]
     public async Task RoundTrip_FeatureFlags_SerializeAndDeserialize()
     {
-        const FeatureFlags original = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd;
+        const FeatureFlags original = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd;
         IResult result = MessagePackHelper.Result(original);
         (byte[] body, _) = await ExecuteResultAsync(result);
 
@@ -780,14 +780,14 @@ public class MessagePackHelperTests
     [Fact]
     public async Task ReadAsync_WorkspaceRequestDto_DeserializesCorrectly()
     {
-        var dto = new WorkspaceRequestDto { Path = "/home/user/project", LastOpened = 1700000000000, Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd };
+        var dto = new WorkspaceRequestDto { Path = "/home/user/project", LastOpened = 1700000000000, Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd };
         Mock<HttpRequest> mock = CreateMockRequest(dto);
 
         var result = await MessagePackHelper.ReadAsync<WorkspaceRequestDto>(mock.Object);
 
         Assert.Equal("/home/user/project", result.Path);
         Assert.Equal(1700000000000, result.LastOpened);
-        Assert.Equal(FeatureFlags.DirectoryStructure | FeatureFlags.HellMd, result.Features);
+        Assert.Equal(FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd, result.Features);
     }
 
     [Fact]

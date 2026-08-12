@@ -382,7 +382,7 @@ public class FeatureBlockTests
     [Theory]
     [InlineData(FeatureFlags.DirectoryStructure)]
     [InlineData(FeatureFlags.CommitHistory)]
-    [InlineData(FeatureFlags.HellMd)]
+    [InlineData(FeatureFlags.ProjectMd)]
     [InlineData(FeatureFlags.ChatHistory)]
     [InlineData(FeatureFlags.All)]
     public void Feature_CanBeSetToAnyFlag(FeatureFlags flag)

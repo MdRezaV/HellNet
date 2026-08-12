@@ -294,7 +294,7 @@ public class WorkspaceControllerTests : IAsyncLifetime
     {
         long id = await TouchWorkspace("/tmp/features-ws");
 
-        HttpResponseMessage resp = await PostMsgPack("/api/workspace/update-features", new WorkspaceController.UpdateWorkspaceFeaturesRequest(id, FeatureFlags.DirectoryStructure | FeatureFlags.HellMd));
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/update-features", new WorkspaceController.UpdateWorkspaceFeaturesRequest(id, FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd));
 
         Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
 
@@ -302,7 +302,7 @@ public class WorkspaceControllerTests : IAsyncLifetime
         HttpResponseMessage getResp = await GetMsgPack($"/api/workspace/{id}");
         getResp.EnsureSuccessStatusCode();
         var ws = await ReadMsgPack<WorkspaceController.WorkspaceDto>(getResp);
-        Assert.Equal((int)(FeatureFlags.DirectoryStructure | FeatureFlags.HellMd), ws.Features);
+        Assert.Equal((int)(FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd), ws.Features);
     }
 
     [Fact]

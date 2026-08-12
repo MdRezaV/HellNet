@@ -262,7 +262,7 @@ public class FileSystemService
             else
             {
                 bool isBinary = IsBinaryFile(fullPath);
-                bool isHell = entry.Name == "HELL.md";
+                bool isHell = entry.Name == "PROJECT.md";
                 result.Add(new FileNode
                 {
                     Name = entry.Name,

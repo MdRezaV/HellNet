@@ -153,9 +153,9 @@ public class ChatContextTests
     [Fact]
     public void Features_CanBeCombined()
     {
-        var ctx = new ChatContext { Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd };
+        var ctx = new ChatContext { Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd };
         Assert.True(ctx.Features.HasFlag(FeatureFlags.DirectoryStructure));
-        Assert.True(ctx.Features.HasFlag(FeatureFlags.HellMd));
+        Assert.True(ctx.Features.HasFlag(FeatureFlags.ProjectMd));
         Assert.False(ctx.Features.HasFlag(FeatureFlags.CommitHistory));
     }
 }
@@ -443,15 +443,15 @@ public class MessageVariantTests
         var v = new MessageVariant { AddedFeatures = FeatureFlags.DirectoryStructure | FeatureFlags.ChatHistory };
         Assert.True(v.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.True(v.AddedFeatures.HasFlag(FeatureFlags.ChatHistory));
-        Assert.False(v.AddedFeatures.HasFlag(FeatureFlags.HellMd));
+        Assert.False(v.AddedFeatures.HasFlag(FeatureFlags.ProjectMd));
     }
 
     [Fact]
     public void RemovedFeatures_CanBeCombined()
     {
-        var v = new MessageVariant { RemovedFeatures = FeatureFlags.CommitHistory | FeatureFlags.HellMd };
+        var v = new MessageVariant { RemovedFeatures = FeatureFlags.CommitHistory | FeatureFlags.ProjectMd };
         Assert.True(v.RemovedFeatures.HasFlag(FeatureFlags.CommitHistory));
-        Assert.True(v.RemovedFeatures.HasFlag(FeatureFlags.HellMd));
+        Assert.True(v.RemovedFeatures.HasFlag(FeatureFlags.ProjectMd));
     }
 }
 
@@ -666,7 +666,7 @@ public class WorkspaceTests
         Assert.Equal(FeatureFlags.All, w.Features);
         Assert.True(w.Features.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.True(w.Features.HasFlag(FeatureFlags.CommitHistory));
-        Assert.True(w.Features.HasFlag(FeatureFlags.HellMd));
+        Assert.True(w.Features.HasFlag(FeatureFlags.ProjectMd));
         Assert.True(w.Features.HasFlag(FeatureFlags.ChatHistory));
     }
 }
@@ -1143,9 +1143,9 @@ public class FeatureFlagsTests
     }
 
     [Fact]
-    public void HellMd_IsBit2()
+    public void ProjectMd_IsBit2()
     {
-        Assert.Equal(4, (int)FeatureFlags.HellMd);
+        Assert.Equal(4, (int)FeatureFlags.ProjectMd);
     }
 
     [Fact]
@@ -1157,7 +1157,7 @@ public class FeatureFlagsTests
     [Fact]
     public void All_IsCombinationOfAllFlags()
     {
-        FeatureFlags expected = FeatureFlags.DirectoryStructure | FeatureFlags.CommitHistory | FeatureFlags.HellMd | FeatureFlags.ChatHistory;
+        FeatureFlags expected = FeatureFlags.DirectoryStructure | FeatureFlags.CommitHistory | FeatureFlags.ProjectMd | FeatureFlags.ChatHistory;
         Assert.Equal(expected, FeatureFlags.All);
     }
 
@@ -1174,15 +1174,15 @@ public class FeatureFlagsTests
         Assert.True(combined.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.True(combined.HasFlag(FeatureFlags.ChatHistory));
         Assert.False(combined.HasFlag(FeatureFlags.CommitHistory));
-        Assert.False(combined.HasFlag(FeatureFlags.HellMd));
+        Assert.False(combined.HasFlag(FeatureFlags.ProjectMd));
     }
 
     [Fact]
     public void Flags_CanBeRemoved()
     {
         var all = FeatureFlags.All;
-        FeatureFlags removed = all & ~FeatureFlags.HellMd;
-        Assert.False(removed.HasFlag(FeatureFlags.HellMd));
+        FeatureFlags removed = all & ~FeatureFlags.ProjectMd;
+        Assert.False(removed.HasFlag(FeatureFlags.ProjectMd));
         Assert.True(removed.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.True(removed.HasFlag(FeatureFlags.CommitHistory));
         Assert.True(removed.HasFlag(FeatureFlags.ChatHistory));
@@ -1194,7 +1194,7 @@ public class FeatureFlagsTests
         var none = FeatureFlags.None;
         Assert.False(none.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.False(none.HasFlag(FeatureFlags.CommitHistory));
-        Assert.False(none.HasFlag(FeatureFlags.HellMd));
+        Assert.False(none.HasFlag(FeatureFlags.ProjectMd));
         Assert.False(none.HasFlag(FeatureFlags.ChatHistory));
     }
 
@@ -1822,13 +1822,13 @@ public class EfCoreModelConfigurationTests : IDisposable
     public async Task Workspace_Features_PersistCorrectly()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var ws = new Workspace { Path = "/features-test", LastOpened = now, Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd };
+        var ws = new Workspace { Path = "/features-test", LastOpened = now, Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd };
         _db.Workspaces.Add(ws);
         await _db.SaveChangesAsync();
 
         Workspace loaded = await _db.Workspaces.FirstAsync();
         Assert.True(loaded.Features.HasFlag(FeatureFlags.DirectoryStructure));
-        Assert.True(loaded.Features.HasFlag(FeatureFlags.HellMd));
+        Assert.True(loaded.Features.HasFlag(FeatureFlags.ProjectMd));
         Assert.False(loaded.Features.HasFlag(FeatureFlags.CommitHistory));
         Assert.False(loaded.Features.HasFlag(FeatureFlags.ChatHistory));
     }

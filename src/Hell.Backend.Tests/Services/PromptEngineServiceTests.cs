@@ -135,7 +135,7 @@ public class PromptEngineServiceTests : IDisposable
     }
 
     [Fact]
-    public async Task BuildPrompt_ContainsHellMdSection()
+    public async Task BuildPrompt_ContainsProjectMdSection()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
@@ -144,15 +144,15 @@ public class PromptEngineServiceTests : IDisposable
         string? result = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
-        Assert.Contains("HELL.md is empty.", result);
+        Assert.Contains("PROJECT.md is empty.", result);
     }
 
     [Fact]
-    public async Task BuildPrompt_WithHellMdFile_ContainsContent()
+    public async Task BuildPrompt_WithProjectMdFile_ContainsContent()
     {
-        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "HELL.md"), "# Project Rules\nUse tabs.");
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "PROJECT.md"), "# Project Rules\nUse tabs.");
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-        await _workspaceService.UpdateFeatures(workspaceId, FeatureFlags.HellMd);
+        await _workspaceService.UpdateFeatures(workspaceId, FeatureFlags.ProjectMd);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
 
@@ -491,13 +491,13 @@ public class PromptEngineServiceTests : IDisposable
 
         ChatContext? ctx = await _db.ChatContexts.FindAsync(contextId);
         Assert.NotNull(ctx);
-        ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd;
+        ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd;
         await _db.SaveChangesAsync();
 
         FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
 
         Assert.True(result.HasFlag(FeatureFlags.DirectoryStructure));
-        Assert.True(result.HasFlag(FeatureFlags.HellMd));
+        Assert.True(result.HasFlag(FeatureFlags.ProjectMd));
         Assert.False(result.HasFlag(FeatureFlags.CommitHistory));
     }
 
@@ -551,7 +551,7 @@ public class PromptEngineServiceTests : IDisposable
         // Set context features
         ChatContext? ctx = await _db.ChatContexts.FindAsync(contextId);
         Assert.NotNull(ctx);
-        ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.HellMd;
+        ctx.Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd;
         await _db.SaveChangesAsync();
 
         // Create user message
@@ -561,7 +561,7 @@ public class PromptEngineServiceTests : IDisposable
         long variantId = GetActiveVariantId(userMsgId);
         MessageVariant? variant = await _db.MessageVariants.FindAsync(variantId);
         Assert.NotNull(variant);
-        variant.RemovedFeatures = FeatureFlags.HellMd;
+        variant.RemovedFeatures = FeatureFlags.ProjectMd;
         await _db.SaveChangesAsync();
 
         // Create assistant message after
@@ -570,7 +570,7 @@ public class PromptEngineServiceTests : IDisposable
         FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, true);
 
         Assert.True(result.HasFlag(FeatureFlags.DirectoryStructure));
-        Assert.False(result.HasFlag(FeatureFlags.HellMd));
+        Assert.False(result.HasFlag(FeatureFlags.ProjectMd));
     }
 
     [Fact]

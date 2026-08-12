@@ -60,12 +60,12 @@ public enum FeatureFlags
     /// <summary>Commit history is tracked and available for context.</summary>
     CommitHistory = 1 << 1,
 
-    /// <summary>HELL.md content is injected into prompts.</summary>
-    HellMd = 1 << 2,
+    /// <summary>PROJECT.md content is injected into prompts.</summary>
+    ProjectMd = 1 << 2,
 
     /// <summary>Previous conversation messages are included in prompt context.</summary>
     ChatHistory = 1 << 3,
 
     /// <summary>All known features enabled.</summary>
-    All = DirectoryStructure | CommitHistory | HellMd | ChatHistory
+    All = DirectoryStructure | CommitHistory | ProjectMd | ChatHistory
 }

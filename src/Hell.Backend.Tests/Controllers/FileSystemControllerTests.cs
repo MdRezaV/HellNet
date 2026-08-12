@@ -1299,9 +1299,9 @@ public class FileSystemControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task ReadDirectory_HellMdFile_MarkedAsHell()
+    public async Task ReadDirectory_ProjectMdFile_MarkedAsHell()
     {
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "HELL.md"), "# Rules");
+        await File.WriteAllTextAsync(Path.Combine(_tempDir, "PROJECT.md"), "# Rules");
 
         var request = new FileSystemController.ReadDirectoryRequest(_workspaceId);
         HttpResponseMessage response = await PostMsgPack("/api/fs/read-directory", request);
@@ -1309,7 +1309,7 @@ public class FileSystemControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
         var tree = await ReadResponse<List<FileNode>>(response);
 
-        FileNode? hellNode = tree.FirstOrDefault(n => n.Name == "HELL.md");
+        FileNode? hellNode = tree.FirstOrDefault(n => n.Name == "PROJECT.md");
         Assert.NotNull(hellNode);
         Assert.True(hellNode.IsHell);
         Assert.True(hellNode.IsBinary);

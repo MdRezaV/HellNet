@@ -231,7 +231,7 @@ public class ChatContextControllerTests : IAsyncLifetime
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
 
-        var request = new ChatContextController.UpdateContextFeaturesRequest(ctx.Id, FeatureFlags.DirectoryStructure | FeatureFlags.HellMd);
+        var request = new ChatContextController.UpdateContextFeaturesRequest(ctx.Id, FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd);
 
         HttpResponseMessage response = await PostMsgPack("/api/chat/context/update-features", request);
 
