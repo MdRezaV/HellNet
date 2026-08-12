@@ -1,4 +1,4 @@
-# HELL.md
+# PROJECT.md
 
 ## Project Overview & Tech Stack
 
