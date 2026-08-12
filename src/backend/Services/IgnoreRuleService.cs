@@ -22,7 +22,12 @@ public class IgnoreRuleService
         string relDir = Path.GetRelativePath(rootDir, dir).Replace('\\', '/');
         if (relDir == ".") relDir = "";
 
-        if (isRoot) rules.Add(CreateRule(relDir, ".git", false));
+        if (isRoot)
+        {
+            rules.Add(CreateRule(relDir, ".git", false));
+            rules.Add(CreateRule(relDir, ".gitignore", false));
+            rules.Add(CreateRule(relDir, ".hellignore", false));
+        }
 
         foreach (string ignoreFile in new[] { ".gitignore", ".hellignore" })
         {
