@@ -522,11 +522,15 @@ function App(): React.JSX.Element {
     setFileRefreshKey((k) => k + 1)
   }, [])
 
+  const fileStateFetchGeneration = useRef(0)
+
   const handleFileStateUpdate = useCallback(async () => {
     if (!workspaceId) return
+    const generation = ++fileStateFetchGeneration.current
     try {
       const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
         await apiGet(`/workspace/${workspaceId}/state`)
+      if (generation !== fileStateFetchGeneration.current) return
       const fsMap = new Map<string, FileTag>()
       for (const { relativePath, tag } of state.fileStates) {
         const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
