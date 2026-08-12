@@ -161,7 +161,6 @@ const PROMPT_ENGINE_EVENTS: string[] = [
 
 const SETTINGS_EVENTS: string[] = [
   SETTINGS_SAVED,
-  CLIPBOARD_WRITTEN,
 ]
 
 const FULL_RESET_EVENTS: string[] = [

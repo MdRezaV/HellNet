@@ -1,5 +1,5 @@
 import { useRef } from 'react'
-import { useNotificationSocket } from './useNotificationSocket'
+import { useRealtimeNotifications } from './useRealtimeNotifications'
 
 export function useFileWatcher(
   workspaceId: number | null,
@@ -8,7 +8,7 @@ export function useFileWatcher(
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
 
-  useNotificationSocket(workspaceId, {
-    file_changed: () => onChangeRef.current(),
+  useRealtimeNotifications(workspaceId, {
+    onFileTreeRefresh: () => onChangeRef.current(),
   })
 }
