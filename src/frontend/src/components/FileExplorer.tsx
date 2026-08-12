@@ -25,7 +25,6 @@ import { useVirtualizer } from '@tanstack/react-virtual'
 import FileIcon from './FileIcon'
 import '../styles/FileExplorer.css'
 import { apiPost, apiGet } from '../utils/apiClient'
-import { useFileWatcher } from '../hooks/useFileWatcher'
 import { useWorkspace } from '../WorkspaceContext'
 
 export type FileTag = 'PND' | 'INQ' | 'ADD'
@@ -313,6 +312,7 @@ interface FileExplorerProps {
   onDirPathsChange: (paths: Set<string>) => void
   dirStructureTag: FileTag | null
   onDirStructureTagChange: (tag: FileTag | null) => void
+  refreshTrigger: number
 }
 
 const FileExplorer = forwardRef(function FileExplorer(
@@ -327,7 +327,8 @@ const FileExplorer = forwardRef(function FileExplorer(
     onFilePathsChange,
     onDirPathsChange,
     dirStructureTag,
-    onDirStructureTagChange
+    onDirStructureTagChange,
+    refreshTrigger
   }: FileExplorerProps,
   ref: ForwardedRef<FileExplorerHandle>
 ): React.JSX.Element {
@@ -429,25 +430,7 @@ const FileExplorer = forwardRef(function FileExplorer(
     return () => {
       cancelled = true
     }
-  }, [workspace, workspaceId])
-
-  const handleWorkspaceChanged = useCallback((): void => {
-    if (!workspace || workspaceId == null) return
-
-    apiPost<FileNode[]>('/fs/read-directory', { WorkspaceId: workspaceId, RelativeDir: '' })
-      .then((files) => {
-        const relativized = relativizeTree(files, workspace)
-        const sorted = sortTree(relativized)
-        setTree(sorted)
-        const { filePaths, dirPaths, selectablePaths } = collectAllPaths(sorted)
-        selectablePathsRef.current = selectablePaths
-        onFilePathsChangeRef.current(filePaths)
-        onDirPathsChangeRef.current(dirPaths)
-      })
-      .catch((e) => console.error('Failed to read directory:', e))
-  }, [workspace, workspaceId])
-
-  useFileWatcher(workspaceId, handleWorkspaceChanged)
+  }, [workspace, workspaceId, refreshTrigger])
 
   const browseDirectory = useCallback(async (path?: string) => {
     setDirBrowserLoading(true)
