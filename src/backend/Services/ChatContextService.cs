@@ -16,12 +16,14 @@ public class ChatContextService
     private readonly HellDbContext _db;
     private readonly ILogger<ChatContextService> _logger;
     private readonly OutputParserService _parser;
+    private readonly NotificationHub _hub;
 
-    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger, OutputParserService parser)
+    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger, OutputParserService parser, NotificationHub hub)
     {
         _db = db;
         _logger = logger;
         _parser = parser;
+        _hub = hub;
     }
 
     // ── Context CRUD ──────────────────────────────────────────────────
@@ -62,6 +64,7 @@ public class ChatContextService
         _db.ChatContexts.Add(context);
         await _db.SaveChangesAsync();
         await PruneContexts(ws.Id);
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextCreated, new { id = context.Id });
         return context.Id;
     }
 
@@ -70,6 +73,7 @@ public class ChatContextService
         await _db.ChatContexts
             .Where(c => c.Id == contextId)
             .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, features));
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeaturesUpdated, new { contextId });
     }
 
     private async Task PruneContexts(long workspaceId)
@@ -108,6 +112,7 @@ public class ChatContextService
         ctx.MessagesPreview = messagesPreview;
         ctx.UpdatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextUpdated, new { id });
     }
 
     public async Task<List<ChatContext>> GetChatContexts(long? workspaceId)
@@ -157,6 +162,7 @@ public class ChatContextService
 
         _db.ChatContexts.Remove(ctx);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextDeleted, new { id });
     }
 
     public async Task<List<ChatContext>> GetSubTasks(long parentContextId)
@@ -179,6 +185,7 @@ public class ChatContextService
         _db.ContextExpandedDirs.RemoveRange(_db.ContextExpandedDirs);
         _db.Workspaces.RemoveRange(_db.Workspaces);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.AllDataCleared, null);
     }
 
     // ── Message operations ────────────────────────────────────────────
@@ -221,6 +228,7 @@ public class ChatContextService
         await AddBlocks(variant.Id, blocks);
         await AddMessageFiles(variant.Id, files);
         await TouchContext(contextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageAdded, new { messageId = message.Id, contextId });
 
         return message.Id;
     }
@@ -317,6 +325,7 @@ public class ChatContextService
             await CopyMessageFiles(activeVariant.Id, newVariant.Id);
 
         await TouchContext(message.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId, variantId = newVariant.Id });
         return newVariant.Id;
     }
 
@@ -342,6 +351,7 @@ public class ChatContextService
         _db.Messages.RemoveRange(messages);
         await _db.SaveChangesAsync();
         await TouchContext(message.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageDeleted, new { messageId, contextId = message.ContextId });
     }
 
     private async Task CollectDescendantMessageIds(long messageId, List<long> accumulator)
@@ -477,6 +487,7 @@ public class ChatContextService
         if (activeVariant == null) return;
 
         await AddMessageFiles(activeVariant.Id, files);
+        _ = _hub.BroadcastAsync(NotificationEvents.FilesAddedToMessage, new { messageId });
     }
 
     /// <summary>
@@ -488,6 +499,7 @@ public class ChatContextService
         if (file == null) return;
         _db.MessageFiles.Remove(file);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageFileDeleted, new { fileId });
     }
 
     /// <summary>
@@ -508,6 +520,7 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
         await TouchContext(variant.Message.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.MessageId });
     }
 
     // ── AI Response Processing ────────────────────────────────────────
@@ -594,6 +607,7 @@ public class ChatContextService
         }
 
         await TouchContext(contextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.AIVariantCreated, new { variantId = newVariant.Id, messageId, contextId });
         return newVariant.Id;
     }
 
@@ -641,6 +655,7 @@ public class ChatContextService
         };
         _db.ContentBlocks.Add(block);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.BlockAdded, new { blockId = block.Id, variantId });
         return block.Id;
     }
 
@@ -651,6 +666,7 @@ public class ChatContextService
         block.Data = data;
         block.SearchText = searchText;
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.BlockUpdated, new { blockId });
     }
 
     public async Task DeleteBlock(long blockId)
@@ -659,6 +675,7 @@ public class ChatContextService
         if (block == null) return;
         _db.ContentBlocks.Remove(block);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.BlockDeleted, new { blockId });
     }
 
     public async Task<bool> ApplyBlock(long blockId, long workspaceId, FileSystemService fs)
@@ -691,6 +708,7 @@ public class ChatContextService
         {
             block.IsApplied = true;
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.BlockApplied, new { blockId });
         }
 
         return success;
@@ -726,6 +744,7 @@ public class ChatContextService
         {
             block.IsApplied = false;
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.BlockUnapplied, new { blockId });
         }
 
         return success;
@@ -763,6 +782,7 @@ public class ChatContextService
         {
             block.IsExecuted = true;
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.BlockRun, new { blockId });
         }
 
         return success;
@@ -1023,18 +1043,21 @@ public class ChatContextService
     {
         foreach (long id in blockIds)
             await ApplyBlock(id, workspaceId, fs);
+        _ = _hub.BroadcastAsync(NotificationEvents.BatchBlocksApplied, new { blockIds });
     }
 
     public async Task BatchUnApplyBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
     {
         foreach (long id in blockIds)
             await UnApplyBlock(id, workspaceId, fs);
+        _ = _hub.BroadcastAsync(NotificationEvents.BatchBlocksUnapplied, new { blockIds });
     }
 
     public async Task BatchRunBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
     {
         foreach (long id in blockIds)
             await RunBlock(id, workspaceId, fs);
+        _ = _hub.BroadcastAsync(NotificationEvents.BatchBlocksRun, new { blockIds });
     }
 
     // ── Block action implementations ───────────────────────────────
@@ -1297,6 +1320,7 @@ public class ChatContextService
         }
 
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchSet, new { contextId });
     }
 
     public async Task<(bool Success, string? Error)> ToggleContextFileState(
@@ -1358,6 +1382,7 @@ public class ChatContextService
             }
 
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
             return (true, null);
         }
 
@@ -1375,11 +1400,16 @@ public class ChatContextService
                 await _db.SaveChangesAsync();
             }
 
+            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
             return (true, null);
         }
 
         List<string> dirFiles = fs.ListFilesInDirectory(workspacePath, relativePath);
-        if (dirFiles.Count == 0) return (true, null);
+        if (dirFiles.Count == 0)
+        {
+            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
+            return (true, null);
+        }
 
         List<ContextFileState> dirStates = await _db.ContextFileStates
             .Where(f => f.ChatContextId == contextId && dirFiles.Contains(f.RelativePath))
@@ -1395,6 +1425,7 @@ public class ChatContextService
         _db.ContextFileStates.RemoveRange(toRemove);
         await _db.SaveChangesAsync();
 
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
         return (true, null);
     }
 
