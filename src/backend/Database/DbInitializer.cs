@@ -1,4 +1,5 @@
 using System.Data.Common;
+using Hell.Backend;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Database;
@@ -9,7 +10,7 @@ public static class DbInitializer
 
     public static void Initialize(IConfiguration configuration, IServiceCollection services)
     {
-        string dbPath = configuration["Database:Path"] ?? "hell.db";
+        string dbPath = configuration["Database:Path"] ?? AppPaths.DatabasePath;
         var connectionString = $"Data Source={dbPath}";
 
         services.AddDbContext<HellDbContext>(options =>

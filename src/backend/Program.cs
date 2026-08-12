@@ -8,8 +8,10 @@ using Microsoft.EntityFrameworkCore;
 
 WebApplicationBuilder builder = WebApplication.CreateBuilder(args);
 
+AppPaths.EnsureDataDir();
+
 builder.Services.AddDbContext<HellDbContext>(options =>
-    options.UseSqlite($"Data Source={builder.Configuration["Database:Path"] ?? "hell.db"}"));
+    options.UseSqlite($"Data Source={builder.Configuration["Database:Path"] ?? AppPaths.DatabasePath}"));
 
 builder.Services.AddScoped<WorkspaceService>();
 builder.Services.AddScoped<ChatContextService>();
