@@ -244,24 +244,46 @@ function App(): React.JSX.Element {
   const handleClearSelections = useCallback(async (): Promise<void> => {
     try {
       if (!workspaceId) return
-      setFileStates((prev) => {
-        const next = new Map<string, FileTag>()
-        const toRemove: string[] = []
-        prev.forEach((state, path) => {
-          if (state === 'ADD') {
-            next.set(path, 'ADD')
-          } else {
-            toRemove.push(path)
+      const ctxId = activeChatIdRef.current
+      if (ctxId) {
+        setFileStates((prev) => {
+          const next = new Map<string, FileTag>()
+          const toRemove: string[] = []
+          prev.forEach((state, path) => {
+            if (state === 'ADD') {
+              next.set(path, 'ADD')
+            } else {
+              toRemove.push(path)
+            }
+          })
+          if (toRemove.length > 0) {
+            apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
+              ContextId: parseInt(ctxId, 10),
+              RelativePaths: toRemove
+            }).catch((e) => console.error('Failed to batch remove file states:', e))
           }
+          return next
         })
-        if (toRemove.length > 0) {
-          apiPost('/workspace/file-state/batch-remove', {
-            WorkspaceId: workspaceId,
-            RelativePaths: toRemove
-          }).catch((e) => console.error('Failed to batch remove file states:', e))
-        }
-        return next
-      })
+      } else {
+        setFileStates((prev) => {
+          const next = new Map<string, FileTag>()
+          const toRemove: string[] = []
+          prev.forEach((state, path) => {
+            if (state === 'ADD') {
+              next.set(path, 'ADD')
+            } else {
+              toRemove.push(path)
+            }
+          })
+          if (toRemove.length > 0) {
+            apiPost('/workspace/file-state/batch-remove', {
+              WorkspaceId: workspaceId,
+              RelativePaths: toRemove
+            }).catch((e) => console.error('Failed to batch remove file states:', e))
+          }
+          return next
+        })
+      }
     } catch (e) {
       console.error('Failed to clear selections:', e)
     }
@@ -363,6 +385,13 @@ function App(): React.JSX.Element {
   const handleNewChat = useCallback(async (): Promise<void> => {
     isNewChatRef.current = true
     try {
+      const ctxId = activeChatIdRef.current
+      if (ctxId && workspaceId) {
+        await apiPost(`/chat/context/${ctxId}/file-states/copy-to-workspace`, {
+          ContextId: parseInt(ctxId, 10),
+          WorkspaceId: workspaceId
+        })
+      }
       resetPreprocessCache()
       chatRef.current?.loadChat([])
       setDirStructureTag('PND')
@@ -373,18 +402,7 @@ function App(): React.JSX.Element {
         resetPromptSession(workspaceId).catch((e) =>
           console.error('Failed to reset prompt session:', e)
         )
-        const statesToUpdate: Array<{ RelativePath: string; Tag: number }> = []
-        fileStates.forEach((state, path) => {
-          if (state === 'ADD' || state === 'INQ') {
-            statesToUpdate.push({ RelativePath: path, Tag: 0 })
-          }
-        })
-        if (statesToUpdate.length > 0) {
-          await apiPost('/workspace/file-state/batch-set', {
-            WorkspaceId: workspaceId,
-            States: statesToUpdate
-          })
-        }
+        await loadWorkspaceState(workspaceId)
       }
       setChatHistoryKey((k) => k + 1)
     } catch (e) {
@@ -392,7 +410,7 @@ function App(): React.JSX.Element {
     } finally {
       isNewChatRef.current = false
     }
-  }, [fileStates, workspaceId])
+  }, [workspaceId, loadWorkspaceState])
 
   const handleSelectChat = useCallback(
     async (id: string): Promise<void> => {
