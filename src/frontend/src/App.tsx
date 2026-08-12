@@ -616,33 +616,10 @@ const handleFileStateUpdate = useCallback(async () => {
 }, [workspaceId])
 
   const handleMessagesChange = useCallback(
-    async (msgs: ChatMessage[], _modeLabel: string, _task: string): Promise<void> => {
+    (msgs: ChatMessage[], _modeLabel: string, _task: string): void => {
       if (!workspaceId || msgs.length === 0) return
       if (msgs.length <= persistedMsgCountRef.current) return
-
-      try {
-        let ctxId = activeChatIdRef.current ? parseInt(activeChatIdRef.current, 10) : null
-
-        if (ctxId === null) return
-
-        for (let i = persistedMsgCountRef.current; i < msgs.length; i++) {
-          const msg = msgs[i]
-          if (msg.role === 'user') {
-            const content = msg.variants[msg.activeVariant].content
-            await apiPost('/chat/message/add', {
-              ContextId: ctxId,
-              ParentVariantId: null,
-              Role: 0,
-              Blocks: [{ BlockType: 0, Data: JSON.stringify({ text: content }), SearchText: '' }],
-            })
-          }
-        }
-
-        persistedMsgCountRef.current = msgs.length
-        setChatHistoryKey((k) => k + 1)
-      } catch (e) {
-        console.error('Failed to persist chat messages:', e)
-      }
+      persistedMsgCountRef.current = msgs.length
     },
     [workspaceId]
   )
