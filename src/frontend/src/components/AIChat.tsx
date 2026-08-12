@@ -26,7 +26,7 @@ import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import { useClickOutside } from '../hooks/useClickOutside'
 import { useAutoResizeTextarea } from '../hooks/useAutoResizeTextarea'
-import { buildPrompt, fetchChatModes, type ChatModeInfo } from '../utils/PromptEngine'
+import { buildPrompt, fetchChatModes, setPromptMode, type ChatModeInfo } from '../utils/PromptEngine'
 import { useWorkspace } from '../WorkspaceContext'
 import { clipboardWriteText, clipboardReadText } from '../utils/clipboard'
 import { apiGet, apiPost } from '../utils/apiClient'
@@ -608,10 +608,20 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const resizeTextarea = useAutoResizeTextarea()
   const { workspace, workspaceId } = useWorkspace()
   const workspaceRef = useRef({ workspace, workspaceId })
-
   useEffect(() => {
     workspaceRef.current = { workspace, workspaceId }
   }, [workspace, workspaceId])
+
+  const MODE_TO_INT: Record<string, number> = { Coding: 0, Planning: 1, Initialize: 2 }
+
+  const handleModeChange = useCallback((newMode: ChatMode): void => {
+    setMode(newMode)
+    const wsId = workspaceRef.current.workspaceId
+    if (wsId) {
+      const modeInt = MODE_TO_INT[newMode] ?? 0
+      setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
+    }
+  }, [])
 
   useEffect(() => {
     fetchChatModes()
@@ -760,9 +770,14 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
       getTaskId(): string {
         return taskIdRef.current
       },
-      setMode(newMode: string): void {
-        setMode(newMode)
-      },
+              setMode(newMode: string): void {
+          setMode(newMode)
+          const wsId = workspaceRef.current.workspaceId
+          if (wsId) {
+            const modeInt = MODE_TO_INT[newMode] ?? 0
+            setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
+          }
+        },
       loadChat(
         newMessages: ChatMessage[],
         newMode?: string,
@@ -1133,7 +1148,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               rows={1}
             />
             <div className="ai-chat-input-footer">
-              <ModeSelector mode={mode} modes={chatModes} onChange={setMode} />
+              <ModeSelector mode={mode} modes={chatModes} onChange={handleModeChange} />
             </div>
           </div>
         </div>

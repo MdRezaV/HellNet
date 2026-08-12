@@ -27,3 +27,7 @@ export async function acknowledgePaste(workspaceId: number): Promise<void> {
 export async function resetPromptSession(workspaceId: number): Promise<void> {
   await apiPost('/prompt/reset-session', { WorkspaceId: workspaceId })
 }
+
+export async function setPromptMode(workspaceId: number, mode: number): Promise<void> {
+  await apiPost('/prompt/set-mode', { WorkspaceId: workspaceId, Mode: mode })
+}
