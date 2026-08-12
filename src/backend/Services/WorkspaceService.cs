@@ -9,13 +9,16 @@ public class WorkspaceService
 {
     private readonly HellDbContext _db;
     private readonly FileSystemService _fs;
+    private readonly NotificationHub _hub;
     private readonly ILogger<WorkspaceService> _logger;
 
-    public WorkspaceService(HellDbContext db, ILogger<WorkspaceService> logger, FileSystemService fs)
+    public WorkspaceService(HellDbContext db, ILogger<WorkspaceService> logger, FileSystemService fs,
+        NotificationHub hub)
     {
         _db = db;
         _logger = logger;
         _fs = fs;
+        _hub = hub;
     }
 
     public static string NormalizeWorkspacePath(string path)
@@ -64,6 +67,8 @@ public class WorkspaceService
 
         await _db.SaveChangesAsync();
         await PruneWorkspaces();
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceTouched,
+            new Dictionary<string, object> { ["id"] = ws.Id, ["path"] = workspacePath });
         return ws.Id;
     }
 
@@ -129,6 +134,8 @@ public class WorkspaceService
         if (ws == null) return;
         _db.Workspaces.Remove(ws);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceDeleted,
+            new Dictionary<string, object> { ["id"] = id });
     }
 
     public async Task UpdateFeatures(long workspaceId, FeatureFlags features)
@@ -136,6 +143,8 @@ public class WorkspaceService
         await _db.Workspaces
             .Where(w => w.Id == workspaceId)
             .ExecuteUpdateAsync(s => s.SetProperty(w => w.Features, features));
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFeaturesUpdated,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     // ── Workspace State ───────────────────────────────────────────────
@@ -187,6 +196,9 @@ public class WorkspaceService
                 { WorkspaceId = workspaceId, ChatContextId = 0, RelativePath = relativePath, Tag = tag });
 
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.FileStateSet,
+            new Dictionary<string, object>
+                { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath, ["tag"] = (int)tag });
     }
 
     public async Task RemoveFileState(long workspaceId, string relativePath)
@@ -198,6 +210,8 @@ public class WorkspaceService
         {
             _db.ContextFileStates.Remove(existing);
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.FileStateRemoved,
+                new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
         }
     }
 
@@ -216,6 +230,8 @@ public class WorkspaceService
         }
 
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     public async Task BatchRemoveFileStates(long workspaceId, List<string> relativePaths)
@@ -227,6 +243,8 @@ public class WorkspaceService
 
         _db.ContextFileStates.RemoveRange(toRemove);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.FileStatesBatchRemoved,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     public async Task ClearFileStates(long workspaceId)
@@ -237,6 +255,8 @@ public class WorkspaceService
 
         _db.ContextFileStates.RemoveRange(all);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.FileStatesCleared,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     // ── Dir Expanded (by workspace ID, relative paths) ────────────────
@@ -252,6 +272,8 @@ public class WorkspaceService
             _db.ContextExpandedDirs.Remove(existing);
 
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.DirExpandedSet,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
     }
 
     public async Task BatchSetDirExpanded(long workspaceId, List<WorkspaceController.DirExpandedEntryDto> entries)
@@ -269,6 +291,8 @@ public class WorkspaceService
         }
 
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.DirExpandedBatchSet,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     public async Task ClearDirExpanded(long workspaceId)
@@ -279,6 +303,8 @@ public class WorkspaceService
 
         _db.ContextExpandedDirs.RemoveRange(all);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.DirExpandedCleared,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     // ── Toggle ───────────────────────────────────────────────────────
@@ -336,6 +362,8 @@ public class WorkspaceService
             }
 
             await _db.SaveChangesAsync();
+            _ = _hub.BroadcastAsync(NotificationEvents.FileStateToggled,
+                new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
             return (true, null);
         }
 
@@ -354,6 +382,8 @@ public class WorkspaceService
                 await _db.SaveChangesAsync();
             }
 
+            _ = _hub.BroadcastAsync(NotificationEvents.FileStateToggled,
+                new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
             return (true, null);
         }
 
@@ -375,6 +405,8 @@ public class WorkspaceService
         _db.ContextFileStates.RemoveRange(toRemove);
         await _db.SaveChangesAsync();
 
+        _ = _hub.BroadcastAsync(NotificationEvents.FileStateToggled,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
         return (true, null);
     }
 
@@ -396,6 +428,8 @@ public class WorkspaceService
         _db.ContextFileStates.RemoveRange(staleFiles);
         _db.ContextExpandedDirs.RemoveRange(staleDirs);
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceStatePruned,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     // ── Legacy support for internal use ───────────────────────────────
