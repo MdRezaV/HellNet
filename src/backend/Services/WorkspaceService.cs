@@ -203,13 +203,12 @@ public class WorkspaceService
 
     public async Task RemoveFileState(long workspaceId, string relativePath)
     {
-        ContextFileState? existing = await _db.ContextFileStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+        int deleted = await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath)
+            .ExecuteDeleteAsync();
 
-        if (existing != null)
+        if (deleted > 0)
         {
-            _db.ContextFileStates.Remove(existing);
-            await _db.SaveChangesAsync();
             _ = _hub.BroadcastAsync(NotificationEvents.FileStateRemoved,
                 new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
         }
@@ -237,24 +236,20 @@ public class WorkspaceService
     public async Task BatchRemoveFileStates(long workspaceId, List<string> relativePaths)
     {
         HashSet<string> relSet = [.. relativePaths];
-        List<ContextFileState> toRemove = await _db.ContextFileStates
+        await _db.ContextFileStates
             .Where(f => f.WorkspaceId == workspaceId && relSet.Contains(f.RelativePath))
-            .ToListAsync();
+            .ExecuteDeleteAsync();
 
-        _db.ContextFileStates.RemoveRange(toRemove);
-        await _db.SaveChangesAsync();
         _ = _hub.BroadcastAsync(NotificationEvents.FileStatesBatchRemoved,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 
     public async Task ClearFileStates(long workspaceId)
     {
-        List<ContextFileState> all = await _db.ContextFileStates
+        await _db.ContextFileStates
             .Where(f => f.WorkspaceId == workspaceId)
-            .ToListAsync();
+            .ExecuteDeleteAsync();
 
-        _db.ContextFileStates.RemoveRange(all);
-        await _db.SaveChangesAsync();
         _ = _hub.BroadcastAsync(NotificationEvents.FileStatesCleared,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
@@ -297,12 +292,10 @@ public class WorkspaceService
 
     public async Task ClearDirExpanded(long workspaceId)
     {
-        List<ContextExpandedDir> all = await _db.ContextExpandedDirs
+        await _db.ContextExpandedDirs
             .Where(d => d.WorkspaceId == workspaceId)
-            .ToListAsync();
+            .ExecuteDeleteAsync();
 
-        _db.ContextExpandedDirs.RemoveRange(all);
-        await _db.SaveChangesAsync();
         _ = _hub.BroadcastAsync(NotificationEvents.DirExpandedCleared,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
@@ -401,9 +394,9 @@ public class WorkspaceService
         if (allAdded)
             return (false, "Cannot uncheck: all files in directory are in Added state");
 
-        List<ContextFileState> toRemove = dirStates.Where(f => f.Tag != FileStateTag.Added).ToList();
-        _db.ContextFileStates.RemoveRange(toRemove);
-        await _db.SaveChangesAsync();
+        await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath) && f.Tag != FileStateTag.Added)
+            .ExecuteDeleteAsync();
 
         _ = _hub.BroadcastAsync(NotificationEvents.FileStateToggled,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId, ["relativePath"] = relativePath });
@@ -417,17 +410,14 @@ public class WorkspaceService
         HashSet<string> validFileRels = [.. validFilePaths];
         HashSet<string> validDirRels = [.. validDirPaths];
 
-        List<ContextFileState> staleFiles = await _db.ContextFileStates
+        await _db.ContextFileStates
             .Where(f => f.WorkspaceId == workspaceId && !validFileRels.Contains(f.RelativePath))
-            .ToListAsync();
+            .ExecuteDeleteAsync();
 
-        List<ContextExpandedDir> staleDirs = await _db.ContextExpandedDirs
+        await _db.ContextExpandedDirs
             .Where(d => d.WorkspaceId == workspaceId && !validDirRels.Contains(d.RelativePath))
-            .ToListAsync();
+            .ExecuteDeleteAsync();
 
-        _db.ContextFileStates.RemoveRange(staleFiles);
-        _db.ContextExpandedDirs.RemoveRange(staleDirs);
-        await _db.SaveChangesAsync();
         _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceStatePruned,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
