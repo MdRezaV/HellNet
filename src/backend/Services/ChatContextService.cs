@@ -82,14 +82,19 @@ public class ChatContextService
         if (count <= ChatContext.MaxPerWorkspace) return;
 
         int excess = count - ChatContext.MaxPerWorkspace;
-        List<ChatContext> oldest = await _db.ChatContexts
+        List<long> oldestIds = await _db.ChatContexts
             .Where(c => c.WorkspaceId == workspaceId)
             .OrderBy(c => c.UpdatedAt)
             .Take(excess)
+            .Select(c => c.Id)
             .ToListAsync();
 
-        _db.ChatContexts.RemoveRange(oldest);
-        await _db.SaveChangesAsync();
+        foreach (long id in oldestIds)
+            await DeleteContextChildren(id);
+
+        await _db.ChatContexts
+            .Where(c => oldestIds.Contains(c.Id))
+            .ExecuteDeleteAsync();
     }
 
     public async Task UpdateChatContext(
@@ -160,9 +165,52 @@ public class ChatContextService
         ChatContext? ctx = await _db.ChatContexts.FindAsync(id);
         if (ctx == null) return;
 
+        await DeleteContextChildren(id);
+
         _db.ChatContexts.Remove(ctx);
         await _db.SaveChangesAsync();
         _ = _hub.BroadcastAsync(NotificationEvents.ContextDeleted, new { id });
+    }
+
+    private async Task DeleteContextChildren(long contextId)
+    {
+        List<long> messageIds = await _db.Messages
+            .Where(m => m.ContextId == contextId)
+            .Select(m => m.Id)
+            .ToListAsync();
+
+        if (messageIds.Count > 0)
+        {
+            List<long> variantIds = await _db.MessageVariants
+                .Where(v => messageIds.Contains(v.MessageId))
+                .Select(v => v.Id)
+                .ToListAsync();
+
+            if (variantIds.Count > 0)
+            {
+                await _db.Messages
+                    .Where(m => m.ParentVariantId != null && variantIds.Contains(m.ParentVariantId.Value))
+                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ParentVariantId, (long?)null));
+
+                await _db.ContentBlocks
+                    .Where(b => variantIds.Contains(b.MessageVariantId))
+                    .ExecuteDeleteAsync();
+                await _db.MessageFiles
+                    .Where(f => variantIds.Contains(f.MessageVariantId))
+                    .ExecuteDeleteAsync();
+                await _db.MessageVariants
+                    .Where(v => variantIds.Contains(v.Id))
+                    .ExecuteDeleteAsync();
+            }
+
+            await _db.Messages
+                .Where(m => messageIds.Contains(m.Id))
+                .ExecuteDeleteAsync();
+        }
+
+        await _db.ContextFileStates
+            .Where(f => f.ChatContextId == contextId)
+            .ExecuteDeleteAsync();
     }
 
     public async Task<List<ChatContext>> GetSubTasks(long parentContextId)
