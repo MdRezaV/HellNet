@@ -21,7 +21,7 @@ export function useNotificationSocket(
     const checkBackend = (): Promise<boolean> => {
       return new Promise((resolve) => {
         const xhr = new XMLHttpRequest()
-        xhr.open('HEAD', 'http://localhost:5158/', true)
+        xhr.open('HEAD', '/api', true)
         xhr.timeout = 2000
         xhr.onload = () => resolve(true)
         xhr.onerror = () => resolve(false)
@@ -43,7 +43,8 @@ export function useNotificationSocket(
         return
       }
 
-      ws = new WebSocket('ws://localhost:5158/api/ws')
+      const wsProtocol = window.location.protocol === 'https:' ? 'wss:' : 'ws:'
+      ws = new WebSocket(`${wsProtocol}//${window.location.host}/api/ws`)
       ws.binaryType = 'arraybuffer'
 
       ws.onopen = () => {
