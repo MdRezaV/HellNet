@@ -81,7 +81,7 @@ public static class PromptController
                 {
                     var body = await MessagePackHelper.ReadAsync<SetModeRequest>(request);
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
-                    await engine.SetMode(body.WorkspaceId, body.Mode);
+                    await engine.SetMode(body.WorkspaceId, body.Mode, body.ContextId);
                     return MessagePackHelper.Result(new { success = true });
                 }
                 catch (Exception ex)
@@ -92,5 +92,5 @@ public static class PromptController
             });
     }
 
-    public record SetModeRequest(long WorkspaceId, ChatMode Mode);
+    public record SetModeRequest(long WorkspaceId, ChatMode Mode, long? ContextId = null);
 }

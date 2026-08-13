@@ -631,7 +631,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     const wsId = workspaceRef.current.workspaceId
     if (wsId) {
       const modeInt = MODE_TO_INT[newMode] ?? 0
-      setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
+      const ctxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+      setPromptMode(wsId, modeInt, ctxId).catch((e) => console.error('Failed to set mode:', e))
     }
     persistModeToWorkspace(newMode)
   }, [persistModeToWorkspace])
@@ -792,7 +793,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           const wsId = workspaceRef.current.workspaceId
           if (wsId) {
             const modeInt = MODE_TO_INT[newMode] ?? 0
-            setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
+            const ctxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+            setPromptMode(wsId, modeInt, ctxId).catch((e) => console.error('Failed to set mode:', e))
           }
           persistModeToWorkspace(newMode)
         },

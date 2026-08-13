@@ -127,7 +127,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         string title = string.IsNullOrWhiteSpace(userMessage) ? "New Chat" : userMessage.Length > 100 ? userMessage[..100] : userMessage;
-        long newContextId = await chatService.CreateChatContext(workspaceId, title);
+        ChatMode wsMode = await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Mode).FirstOrDefaultAsync();
+        long newContextId = await chatService.CreateChatContext(workspaceId, title, wsMode);
         await chatService.CopyWorkspaceFileStatesToContext(workspaceId, newContextId);
         await chatService.CopyWorkspaceFeatureStatesToContext(workspaceId, newContextId);
 
@@ -142,7 +143,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             }
         }
 
-        return (ChatMode.Coding, 0, newContextId);
+        return (wsMode, 0, newContextId);
     }
 
     /// <summary>
@@ -322,16 +323,18 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
-    public async Task SetMode(long workspaceId, ChatMode mode)
+        public async Task SetMode(long workspaceId, ChatMode mode, long? contextId = null)
     {
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
 
-        ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
+        ChatContext? target = null;
+        if (contextId.HasValue && contextId.Value > 0)
+            target = await db.ChatContexts.FindAsync(contextId.Value);
 
-        if (latestContext == null) return;
+        if (target == null) return;
 
-        latestContext.Mode = mode;
+        target.Mode = mode;
         await db.SaveChangesAsync();
         _ = hub.BroadcastAsync(NotificationEvents.PromptModeSet, new { workspaceId, mode });
     }
