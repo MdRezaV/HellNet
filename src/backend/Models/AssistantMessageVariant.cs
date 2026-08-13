@@ -29,18 +29,7 @@ public class AssistantMessageVariant
     /// <summary>Unix timestamp (ms) of variant creation.</summary>
     public long CreatedAt { get; set; }
 
-    /// <summary>
-    ///     Features newly enabled at this variant (positive diff relative to previous state).
-    /// </summary>
-    public FeatureFlags AddedFeatures { get; set; } = FeatureFlags.None;
-
-    /// <summary>
-    ///     Features disabled at this variant (negative diff relative to previous state).
-    /// </summary>
-    public FeatureFlags RemovedFeatures { get; set; } = FeatureFlags.None;
-
     [ForeignKey(nameof(AssistantMessageId))] public AssistantMessage AssistantMessage { get; set; } = null!;
 
     public ICollection<ContentBlock> ContentBlocks { get; set; } = new List<ContentBlock>();
-    public ICollection<MessageFile> Files { get; set; } = new List<MessageFile>();
 }

@@ -87,10 +87,6 @@ public class HellDbContext : DbContext
         {
             entity.HasIndex(e => new { e.UserMessageId, e.VariantIndex });
             entity.HasIndex(e => new { e.UserMessageId, e.IsActive });
-            entity.HasMany(e => e.ContentBlocks)
-                .WithOne(e => e.UserMessageVariant)
-                .HasForeignKey(e => e.UserMessageVariantId)
-                .OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(e => e.Files)
                 .WithOne(e => e.UserMessageVariant)
                 .HasForeignKey(e => e.UserMessageVariantId)
@@ -105,15 +101,10 @@ public class HellDbContext : DbContext
                 .WithOne(e => e.AssistantMessageVariant)
                 .HasForeignKey(e => e.AssistantMessageVariantId)
                 .OnDelete(DeleteBehavior.Cascade);
-            entity.HasMany(e => e.Files)
-                .WithOne(e => e.AssistantMessageVariant)
-                .HasForeignKey(e => e.AssistantMessageVariantId)
-                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ContentBlock>(entity =>
         {
-            entity.HasIndex(e => new { e.UserMessageVariantId, e.OrderIndex });
             entity.HasIndex(e => new { e.AssistantMessageVariantId, e.OrderIndex });
             entity.HasIndex(e => e.BlockType);
             entity.Property(e => e.IsApplied).HasDefaultValue(false);
@@ -123,9 +114,8 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<MessageFile>(entity =>
         {
             entity.HasIndex(e => e.UserMessageVariantId);
-            entity.HasIndex(e => e.AssistantMessageVariantId);
             entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath }).IsUnique();
-            entity.HasIndex(e => new { e.AssistantMessageVariantId, e.RelativePath }).IsUnique();
+            entity.Property(e => e.UserMessageVariantId).IsRequired();
         });
 
         modelBuilder.Entity<ContextFileState>(entity =>
