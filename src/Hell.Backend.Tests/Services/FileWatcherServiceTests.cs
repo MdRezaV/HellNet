@@ -1,3 +1,4 @@
+using System.Net.WebSockets;
 using System.Reflection;
 using System.Text.RegularExpressions;
 using Hell.Backend.Services;
@@ -10,6 +11,7 @@ namespace Hell.Backend.Tests.Services;
 public class FileWatcherServiceTests : IDisposable
 {
     private readonly List<string> _tempDirs = [];
+    private NotificationHub _hub = new();
 
     public void Dispose()
     {
@@ -52,13 +54,23 @@ public class FileWatcherServiceTests : IDisposable
         return new Mock<ILogger<FileWatcherService>>();
     }
 
+    private static TestWebSocket CreateSocket(Action? onSend = null)
+    {
+        return new TestWebSocket(onSend);
+    }
+
+    private static TestWebSocket CreateThrowingSocket(Exception exception)
+    {
+        return new TestWebSocket(null, exception);
+    }
+
     private FileWatcherService CreateService(int debounceMs = 50, List<IgnoreRule>? rules = null, Mock<IgnoreRuleService>? ignoreServiceMock = null, Mock<ILogger<FileWatcherService>>? loggerMock = null)
     {
         Mock<IConfiguration> configMock = CreateMockConfiguration(debounceMs);
         Mock<IgnoreRuleService> ignoreMock = ignoreServiceMock ?? CreateMockIgnoreRuleService(rules);
         Mock<ILogger<FileWatcherService>> logger = loggerMock ?? CreateMockLogger();
-
-        return new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        _hub = new NotificationHub();
+        return new FileWatcherService(configMock.Object, ignoreMock.Object, _hub, logger.Object);
     }
 
     #region Listener Exception Handling
@@ -68,14 +80,10 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
+        var secondCalled = new SemaphoreSlim(0);
 
-        var secondCalled = new SemaphoreSlim(0, 1);
-
-        // First listener throws
-        service.RegisterListener(() => throw new InvalidOperationException("Listener error"));
-
-        // Second listener should still be called
-        service.RegisterListener(() => secondCalled.Release());
+        _hub.Register(CreateThrowingSocket(new InvalidOperationException("Listener error")));
+        _hub.Register(CreateSocket(() => secondCalled.Release()));
 
         service.StartWatching(dir);
         await Task.Delay(50);
@@ -96,10 +104,10 @@ public class FileWatcherServiceTests : IDisposable
         Mock<IConfiguration> configMock = CreateMockConfiguration(300);
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
 
-        // Service should be created without exception
         Assert.NotNull(service);
     }
 
@@ -110,8 +118,9 @@ public class FileWatcherServiceTests : IDisposable
         configMock.Setup(c => c.GetSection("FileWatching:DebounceMs").Value).Returns((string?)null);
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
 
         Assert.NotNull(service);
     }
@@ -138,8 +147,9 @@ public class FileWatcherServiceTests : IDisposable
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration();
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         service.StartWatching(dir);
 
         ignoreMock.Verify(s => s.LoadIgnoreRules(dir, It.IsAny<List<IgnoreRule>>(), true, dir), Times.Once);
@@ -150,15 +160,12 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
+        var eventFired = new SemaphoreSlim(0);
 
-        var eventFired = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => eventFired.Release());
-
+        _hub.Register(CreateSocket(() => eventFired.Release()));
         service.StartWatching(dir);
 
-        // Small delay to let the watcher initialize
         await Task.Delay(50);
-
         await File.WriteAllTextAsync(Path.Combine(dir, "test_file.txt"), "content");
 
         bool signaled = await eventFired.WaitAsync(TimeSpan.FromSeconds(3));
@@ -173,10 +180,9 @@ public class FileWatcherServiceTests : IDisposable
         await File.WriteAllTextAsync(filePath, "initial");
 
         using FileWatcherService service = CreateService(30);
+        var eventFired = new SemaphoreSlim(0);
 
-        var eventFired = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => eventFired.Release());
-
+        _hub.Register(CreateSocket(() => eventFired.Release()));
         service.StartWatching(dir);
         await Task.Delay(50);
 
@@ -194,10 +200,9 @@ public class FileWatcherServiceTests : IDisposable
         await File.WriteAllTextAsync(filePath, "content");
 
         using FileWatcherService service = CreateService(30);
+        var eventFired = new SemaphoreSlim(0);
 
-        var eventFired = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => eventFired.Release());
-
+        _hub.Register(CreateSocket(() => eventFired.Release()));
         service.StartWatching(dir);
         await Task.Delay(50);
 
@@ -212,7 +217,6 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = Path.Combine(Path.GetTempPath(), $"nonexistent_{Guid.NewGuid()}");
         Mock<ILogger<FileWatcherService>> loggerMock = CreateMockLogger();
-
         using FileWatcherService service = CreateService(loggerMock: loggerMock);
 
         Exception? exception = Record.Exception(() => service.StartWatching(dir));
@@ -225,8 +229,8 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = Path.Combine(Path.GetTempPath(), $"nonexistent_{Guid.NewGuid()}");
         Mock<ILogger<FileWatcherService>> loggerMock = CreateMockLogger();
-
         using FileWatcherService service = CreateService(loggerMock: loggerMock);
+
         service.StartWatching(dir);
 
         loggerMock.Verify(x => x.Log(LogLevel.Warning, It.IsAny<EventId>(), It.Is<It.IsAnyType>((v, _) => v.ToString()!.Contains("does not exist")), null, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
@@ -239,8 +243,9 @@ public class FileWatcherServiceTests : IDisposable
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration();
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         service.StartWatching(dir);
 
         ignoreMock.Verify(s => s.LoadIgnoreRules(It.IsAny<string>(), It.IsAny<List<IgnoreRule>>(), It.IsAny<bool>(), It.IsAny<string>()), Times.Never);
@@ -269,11 +274,10 @@ public class FileWatcherServiceTests : IDisposable
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration();
+        var hub = new NotificationHub();
 
-        // Pass with trailing separator to test normalization
         string dirWithSep = dir + Path.DirectorySeparatorChar;
-
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         service.StartWatching(dirWithSep);
 
         string fullPath = Path.GetFullPath(dirWithSep);
@@ -311,19 +315,15 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
-
         var eventCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref eventCount));
 
+        _hub.Register(CreateSocket(() => Interlocked.Increment(ref eventCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
         service.StopWatching();
 
-        // Create file after stopping
         await File.WriteAllTextAsync(Path.Combine(dir, "after_stop.txt"), "content");
-
-        // Wait longer than debounce to ensure no event fires
         await Task.Delay(200);
 
         Assert.Equal(0, eventCount);
@@ -355,10 +355,9 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
+        var called = new SemaphoreSlim(0);
 
-        var called = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => called.Release());
-
+        _hub.Register(CreateSocket(() => called.Release()));
         service.StartWatching(dir);
         await Task.Delay(50);
 
@@ -373,16 +372,15 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
-
         var count = 0;
-        var allCalled = new SemaphoreSlim(0, 1);
+        var allCalled = new SemaphoreSlim(0);
         var totalListeners = 3;
 
         for (var i = 0; i < totalListeners; i++)
-            service.RegisterListener(() =>
+            _hub.Register(CreateSocket(() =>
             {
                 if (Interlocked.Increment(ref count) == totalListeners) allCalled.Release();
-            });
+            }));
 
         service.StartWatching(dir);
         await Task.Delay(50);
@@ -399,19 +397,16 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
-
         var callCount = 0;
-        Action listener = () => Interlocked.Increment(ref callCount);
+        TestWebSocket socket = CreateSocket(() => Interlocked.Increment(ref callCount));
 
-        service.RegisterListener(listener);
+        _hub.Register(socket);
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Unregister before triggering
-        service.UnregisterListener(listener);
+        _hub.Unregister(socket);
 
         await File.WriteAllTextAsync(Path.Combine(dir, "no_call.txt"), "data");
-
         await Task.Delay(200);
 
         Assert.Equal(0, callCount);
@@ -422,9 +417,7 @@ public class FileWatcherServiceTests : IDisposable
     {
         using FileWatcherService service = CreateService();
 
-        Action listener = () => { };
-
-        Exception? exception = Record.Exception(() => service.UnregisterListener(listener));
+        Exception? exception = Record.Exception(() => _hub.Unregister(CreateSocket()));
 
         Assert.Null(exception);
     }
@@ -434,21 +427,19 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(30);
-
         var listener1Called = false;
-        var listener2Called = new SemaphoreSlim(0, 1);
+        var listener2Called = new SemaphoreSlim(0);
 
-        Action listener1 = () => listener1Called = true;
-        Action listener2 = () => listener2Called.Release();
+        TestWebSocket socket1 = CreateSocket(() => listener1Called = true);
+        TestWebSocket socket2 = CreateSocket(() => listener2Called.Release());
 
-        service.RegisterListener(listener1);
-        service.RegisterListener(listener2);
+        _hub.Register(socket1);
+        _hub.Register(socket2);
 
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Remove only listener1
-        service.UnregisterListener(listener1);
+        _hub.Unregister(socket1);
 
         await File.WriteAllTextAsync(Path.Combine(dir, "partial.txt"), "data");
 
@@ -466,17 +457,14 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(200);
-
         var notificationCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref notificationCount));
 
+        _hub.Register(CreateSocket(() => Interlocked.Increment(ref notificationCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Create multiple files rapidly within debounce window
         for (var i = 0; i < 5; i++) await File.WriteAllTextAsync(Path.Combine(dir, $"rapid_{i}.txt"), $"content {i}");
 
-        // Wait for debounce to settle
         await Task.Delay(500);
 
         Assert.Equal(1, notificationCount);
@@ -487,18 +475,15 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(50);
-
         var notificationCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref notificationCount));
 
+        _hub.Register(CreateSocket(() => Interlocked.Increment(ref notificationCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // First change
         await File.WriteAllTextAsync(Path.Combine(dir, "first.txt"), "content");
         await Task.Delay(200);
 
-        // Second change after debounce has elapsed
         await File.WriteAllTextAsync(Path.Combine(dir, "second.txt"), "content");
         await Task.Delay(200);
 
@@ -510,32 +495,29 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService(150);
-
         var firstNotificationTime = DateTime.MinValue;
-        var notified = new SemaphoreSlim(0, 1);
+        var notified = new SemaphoreSlim(0);
 
-        service.RegisterListener(() =>
+        _hub.Register(CreateSocket(() =>
         {
             firstNotificationTime = DateTime.UtcNow;
             notified.Release();
-        });
+        }));
 
         service.StartWatching(dir);
         await Task.Delay(50);
 
         DateTime startTime = DateTime.UtcNow;
 
-        // Create files with small delays, each resetting the debounce
         for (var i = 0; i < 3; i++)
         {
             await File.WriteAllTextAsync(Path.Combine(dir, $"debounce_{i}.txt"), "x");
-            await Task.Delay(50); // Less than debounce, so timer resets
+            await Task.Delay(50);
         }
 
         bool signaled = await notified.WaitAsync(TimeSpan.FromSeconds(3));
         Assert.True(signaled);
 
-        // The notification should fire approximately debounceMs after the LAST event
         double elapsed = (firstNotificationTime - startTime).TotalMilliseconds;
         Assert.True(elapsed >= 150, $"Expected notification after at least 150ms, got {elapsed}ms.");
     }
@@ -567,18 +549,16 @@ public class FileWatcherServiceTests : IDisposable
 
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration(30);
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
-
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         var callCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref callCount));
 
+        hub.Register(CreateSocket(() => Interlocked.Increment(ref callCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Create an ignored file
         await File.WriteAllTextAsync(Path.Combine(dir, "debug.log"), "log content");
-
         await Task.Delay(200);
 
         Assert.Equal(0, callCount);
@@ -607,16 +587,15 @@ public class FileWatcherServiceTests : IDisposable
 
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration(30);
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
+        var called = new SemaphoreSlim(0);
 
-        var called = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => called.Release());
-
+        hub.Register(CreateSocket(() => called.Release()));
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Create a non-ignored file
         await File.WriteAllTextAsync(Path.Combine(dir, "source.cs"), "code");
 
         bool signaled = await called.WaitAsync(TimeSpan.FromSeconds(3));
@@ -627,25 +606,22 @@ public class FileWatcherServiceTests : IDisposable
     public async Task IgnoredDirectory_DoesNotTriggerNotification()
     {
         string dir = CreateTempDir();
-
         var ignoreMock = new Mock<IgnoreRuleService>();
         ignoreMock.Setup(s => s.LoadIgnoreRules(It.IsAny<string>(), It.IsAny<List<IgnoreRule>>(), It.IsAny<bool>(), It.IsAny<string>())).Returns([]);
         ignoreMock.Setup(s => s.IsIgnored(It.IsAny<string>(), It.IsAny<bool>(), It.IsAny<List<IgnoreRule>>())).Returns<string, bool, List<IgnoreRule>>((rel, isDir, r) => rel == "node_modules" || rel.StartsWith("node_modules/"));
 
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration(30);
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
-
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         var callCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref callCount));
 
+        hub.Register(CreateSocket(() => Interlocked.Increment(ref callCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
-        // Create directory that matches ignore
         Directory.CreateDirectory(Path.Combine(dir, "node_modules"));
-
         await Task.Delay(200);
 
         Assert.Equal(0, callCount);
@@ -682,17 +658,15 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         FileWatcherService service = CreateService(30);
-
         var callCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref callCount));
 
+        _hub.Register(CreateSocket(() => Interlocked.Increment(ref callCount)));
         service.StartWatching(dir);
         await Task.Delay(50);
 
         service.Dispose();
 
         await File.WriteAllTextAsync(Path.Combine(dir, "after_dispose.txt"), "content");
-
         await Task.Delay(200);
 
         Assert.Equal(0, callCount);
@@ -727,10 +701,8 @@ public class FileWatcherServiceTests : IDisposable
         var exception = new IOException("Simulated watcher error");
         var errorArgs = new ErrorEventArgs(exception);
 
-        // Invoke private method via reflection
         MethodInfo? method = typeof(FileWatcherService).GetMethod("OnWatcherError", BindingFlags.NonPublic | BindingFlags.Instance);
         Assert.NotNull(method);
-
         method.Invoke(service, [new object(), errorArgs]);
 
         loggerMock.Verify(x => x.Log(LogLevel.Error, It.IsAny<EventId>(), It.IsAny<It.IsAnyType>(), exception, It.IsAny<Func<It.IsAnyType, Exception?, string>>()), Times.Once);
@@ -762,7 +734,6 @@ public class FileWatcherServiceTests : IDisposable
         Mock<ILogger<FileWatcherService>> loggerMock = CreateMockLogger();
         using FileWatcherService service = CreateService(loggerMock: loggerMock);
 
-        // Empty path resolves to current directory, which exists
         Exception? exception = Record.Exception(() => service.StartWatching(""));
 
         Assert.Null(exception);
@@ -776,10 +747,9 @@ public class FileWatcherServiceTests : IDisposable
         Directory.CreateDirectory(subDir);
 
         using FileWatcherService service = CreateService(30);
+        var called = new SemaphoreSlim(0);
 
-        var called = new SemaphoreSlim(0, 1);
-        service.RegisterListener(() => called.Release());
-
+        _hub.Register(CreateSocket(() => called.Release()));
         service.StartWatching(dir);
         await Task.Delay(50);
 
@@ -794,11 +764,10 @@ public class FileWatcherServiceTests : IDisposable
     {
         string dir = CreateTempDir();
         using FileWatcherService service = CreateService();
-
         var callCount = 0;
-        service.RegisterListener(() => Interlocked.Increment(ref callCount));
 
-        // Register before watching starts - should not throw
+        _hub.Register(CreateSocket(() => Interlocked.Increment(ref callCount)));
+
         Exception? exception = Record.Exception(() => service.StartWatching(dir));
 
         Assert.Null(exception);
@@ -813,13 +782,61 @@ public class FileWatcherServiceTests : IDisposable
         Mock<IgnoreRuleService> ignoreMock = CreateMockIgnoreRuleService();
         Mock<ILogger<FileWatcherService>> logger = CreateMockLogger();
         Mock<IConfiguration> configMock = CreateMockConfiguration();
+        var hub = new NotificationHub();
 
-        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, logger.Object);
+        using var service = new FileWatcherService(configMock.Object, ignoreMock.Object, hub, logger.Object);
         service.StartWatching(dir);
 
-        // Verify LoadIgnoreRules was called with isRoot=true
         ignoreMock.Verify(s => s.LoadIgnoreRules(dir, It.IsAny<List<IgnoreRule>>(), true, dir), Times.Once);
     }
 
     #endregion
+
+    private sealed class TestWebSocket(Action? onSend = null, Exception? exception = null) : WebSocket
+    {
+        private int _sendCount;
+
+        public int SendCount => _sendCount;
+
+        public override WebSocketCloseStatus? CloseStatus => null;
+
+        public override string? CloseStatusDescription => null;
+
+        public override string? SubProtocol => null;
+
+        public override WebSocketState State => WebSocketState.Open;
+
+        public override void Dispose()
+        {
+        }
+
+        public override void Abort()
+        {
+        }
+
+        public override Task CloseAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public override Task CloseOutputAsync(WebSocketCloseStatus closeStatus, string? statusDescription, CancellationToken cancellationToken)
+        {
+            return Task.CompletedTask;
+        }
+
+        public override Task<WebSocketReceiveResult> ReceiveAsync(ArraySegment<byte> buffer, CancellationToken cancellationToken)
+        {
+            return Task.FromResult(new WebSocketReceiveResult(0, WebSocketMessageType.Text, true));
+        }
+
+        public override Task SendAsync(ArraySegment<byte> buffer, WebSocketMessageType messageType, bool endOfMessage, CancellationToken cancellationToken)
+        {
+            if (exception != null) throw exception;
+
+            Interlocked.Increment(ref _sendCount);
+            onSend?.Invoke();
+
+            return Task.CompletedTask;
+        }
+    }
 }

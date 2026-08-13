@@ -1199,8 +1199,8 @@ public class PromptControllerErrorTests : IAsyncLifetime
                 var ws = sp.GetRequiredService<WorkspaceService>();
                 var fs = sp.GetRequiredService<FileSystemService>();
                 var logger = sp.GetRequiredService<ILogger<PromptEngineService>>();
-
-                return new PromptEngineService(fs, mockScopeFactory.Object, logger);
+var hub = sp.GetRequiredService<NotificationHub>();
+return new PromptEngineService(fs, mockScopeFactory.Object, logger, hub);
             });
         });
         _app.MapPromptEndpoints();
