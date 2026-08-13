@@ -488,22 +488,35 @@ setWorkspaceFeatures(5)
 
             setWorkspaceFeatures(context.features)
 
-            const activePath = await apiGet<Array<{
-              id: number
-              role: number
-              variants: Array<{
-                isActive: boolean
-                createdAt: number
-                blocks: Array<{
+                            const activePath = await apiGet<Array<{
                   id: number
-                  blockType: number
-                  data: string
-                  searchText: string
-                  isApplied: boolean
-                  isExecuted: boolean
-                }>
-              }>
-            }>>(`/chat/context/${contextId}/active-path`)
+                  contextId: number
+                  orderIndex: number
+                  role: number
+                  createdAt: number
+                  variants: Array<{
+                    id: number
+                    messageId: number
+                    variantIndex: number
+                    isActive: boolean
+                    createdAt: number
+                    addedFeatures?: number
+                    removedFeatures?: number
+                    blocks: Array<{
+                      id: number
+                      blockType: number
+                      orderIndex: number
+                      data: string
+                      searchText: string
+                      isApplied: boolean
+                      isExecuted: boolean
+                    }>
+                    files: Array<{
+                      id: number
+                      relativePath: string
+                    }>
+                  }>
+                }>>(`/chat/context/${contextId}/messages`)
 
             const messages: ChatMessage[] = activePath.map((msg) => {
               if (!msg.variants || msg.variants.length === 0) return null

@@ -934,23 +934,24 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                             if (currentChatId) {
                                 contextId = parseInt(currentChatId, 10)
                             }
-                            if (contextId !== null) {
-                                const path = await apiGet<Array<{
-                                    id: number;
-                                    role: number
-                                }>>(`/chat/context/${contextId}/active-path`)
-                                const lastUserMessage = [...path].reverse().find((m) => m.role === 0)
-                                if (lastUserMessage) {
-                                    const result = await apiPost<{
-                                        variantId: number
-                                    }>('/chat/message/add-ai-variant', {
-                                        MessageId: lastUserMessage.id,
-                                        WorkspaceId: wsId,
-                                        RawText: text
-                                    })
-                                    blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
-                                }
-                            }
+                                          if (contextId !== null) {
+                const messages = await apiGet<Array<{
+                  id: number;
+                  orderIndex: number;
+                  role: number
+                }>>(`/chat/context/${contextId}/messages`)
+                const lastUserMessage = [...messages].reverse().find((m) => m.role === 0)
+                if (lastUserMessage) {
+                  const result = await apiPost<{
+                    variantId: number
+                  }>('/chat/message/add-ai-variant', {
+                    UserMessageId: lastUserMessage.id,
+                    WorkspaceId: wsId,
+                    RawText: text
+                  })
+                  blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
+                }
+              }
                         } catch (e) {
                             console.error('Failed to process AI variant on backend, falling back to raw text', e)
                         }
