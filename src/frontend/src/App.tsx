@@ -35,7 +35,7 @@ function App(): React.JSX.Element {
   const [expandedDirs, setExpandedDirs] = useState<Set<string>>(new Set())
   const [filePaths, setFilePaths] = useState<Set<string>>(new Set())
   const [allDirPaths, setAllDirPaths] = useState<Set<string>>(new Set())
-  const [dirStructureTag, setDirStructureTag] = useState<FileTag | null>('PND')
+  const [featureTags, setFeatureTags] = useState<Map<number, FileTag>>(new Map())
   const [workspaceFeatures, setWorkspaceFeatures] = useState<number>(0)
   const [activeChatId, setActiveChatId] = useState<string | null>(null)
   const [chatHistoryKey, setChatHistoryKey] = useState(0)
@@ -50,7 +50,7 @@ function App(): React.JSX.Element {
   const activeChatIdRef = useRef<string | null>(null)
   const fileStatesRef = useRef<FileStates>(new Map())
   const expandedDirsRef = useRef<Set<string>>(new Set())
-  const dirStructureTagRef = useRef<FileTag | null>('PND')
+  const featureTagsRef = useRef<Map<number, FileTag>>(new Map())
   const workspaceFeaturesRef = useRef<number>(0)
   const isNewChatRef = useRef(false)
   const persistedMsgCountRef = useRef(0)
@@ -75,8 +75,8 @@ function App(): React.JSX.Element {
   }, [expandedDirs])
 
   useEffect(() => {
-    dirStructureTagRef.current = dirStructureTag
-  }, [dirStructureTag])
+    featureTagsRef.current = featureTags
+  }, [featureTags])
 
   useEffect(() => {
     workspaceFeaturesRef.current = workspaceFeatures
@@ -84,8 +84,11 @@ function App(): React.JSX.Element {
 
   const loadWorkspaceState = useCallback(async (wsId: number): Promise<void> => {
     try {
-      const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
-        await apiGet(`/workspace/${wsId}/state`)
+      const state: {
+        fileStates: Array<{ relativePath: string; tag: number }>;
+        expandedDirs: string[];
+        featureStates: Array<{ feature: number; tag: number }>;
+      } = await apiGet(`/workspace/${wsId}/state`)
       const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${wsId}`)
       const newFeatures = wsInfo.features | 1
       setWorkspaceFeatures(newFeatures)
@@ -104,11 +107,24 @@ function App(): React.JSX.Element {
           States: batchStates.map((s) => ({ RelativePath: s.relativePath, Tag: s.tag }))
         })
       }
+      const ftMap = new Map<number, FileTag>()
+      const featureBatchStates: Array<{ feature: number; tag: number }> = []
+      for (const { feature, tag } of state.featureStates ?? []) {
+        ftMap.set(feature, 'PND')
+        if (tag !== 0) {
+          featureBatchStates.push({ feature, tag: 0 })
+        }
+      }
+      if (featureBatchStates.length > 0) {
+        await apiPost('/workspace/feature-state/batch-set', {
+          WorkspaceId: wsId,
+          States: featureBatchStates.map((s) => ({ Feature: s.feature, Tag: s.tag }))
+        })
+      }
       const expSet = new Set<string>(state.expandedDirs)
       setFileStates(fsMap)
       setExpandedDirs(expSet)
-      setDirStructureTag('PND')
-      dirStructureTagRef.current = 'PND'
+      setFeatureTags(ftMap)
       if (newFeatures !== wsInfo.features) {
         apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})
       }
@@ -135,8 +151,7 @@ function App(): React.JSX.Element {
             } else {
               setFileStates(new Map())
               setExpandedDirs(new Set())
-              setDirStructureTag('PND')
-              dirStructureTagRef.current = 'PND'
+              setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
               setWorkspaceFeatures(1)
               apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 1 }).catch(() => {})
             }
@@ -144,8 +159,7 @@ function App(): React.JSX.Element {
             setWorkspaceId(null)
             setFileStates(new Map())
             setExpandedDirs(new Set())
-            setDirStructureTag(null)
-            dirStructureTagRef.current = null
+            setFeatureTags(new Map())
             setWorkspaceFeatures(0)
           }
         } catch (e) {
@@ -397,6 +411,10 @@ function App(): React.JSX.Element {
           ContextId: parseInt(ctxId, 10),
           WorkspaceId: workspaceId
         })
+        await apiPost(`/chat/context/${ctxId}/feature-states/copy-to-workspace`, {
+          ContextId: parseInt(ctxId, 10),
+          WorkspaceId: workspaceId
+        })
         await apiPost('/workspace/update-features', {
           WorkspaceId: workspaceId,
           Features: workspaceFeaturesRef.current
@@ -404,8 +422,6 @@ function App(): React.JSX.Element {
       }
       resetPreprocessCache()
       chatRef.current?.loadChat([])
-      setDirStructureTag('PND')
-      dirStructureTagRef.current = 'PND'
       setActiveChatId(null)
       persistedMsgCountRef.current = 0
       if (workspaceId) {
@@ -465,10 +481,17 @@ function App(): React.JSX.Element {
             }
             setFileStates(fsMap)
 
-                      setWorkspaceFeatures(context.features)
-          const restoredTag = context.features & 1 ? 'PND' : null
-          setDirStructureTag(restoredTag)
-          dirStructureTagRef.current = restoredTag
+            const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${contextId}/feature-states`)
+            if (generation !== fileStateFetchGeneration.current) return
+
+            const ftMap = new Map<number, FileTag>()
+            for (const { feature, tag } of featureStatesResult) {
+              const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+              ftMap.set(feature, normalizedTag)
+            }
+            setFeatureTags(ftMap)
+
+            setWorkspaceFeatures(context.features)
 
             const activePath = await apiGet<Array<{
               id: number
@@ -557,24 +580,66 @@ function App(): React.JSX.Element {
     latestPasteFnRef.current?.()
   }, [])
 
-  const handleDirStructureTagChange = useCallback((tag: FileTag | null) => {
-    setDirStructureTag(tag)
-    dirStructureTagRef.current = tag
+  const handleFeatureToggle = useCallback((feature: number, checked: boolean): void => {
+    const currentTag = featureTagsRef.current.get(feature)
+    if (currentTag === 'ADD') return
+
+    setFeatureTags((prev) => {
+      const next = new Map(prev)
+      if (checked) {
+        next.set(feature, 'PND')
+      } else {
+        next.delete(feature)
+      }
+      return next
+    })
+
     if (workspaceId) {
-      const newFeatures = (workspaceFeatures & ~1) | (tag !== null ? 1 : 0)
+      const newFeatures = checked
+        ? (workspaceFeatures | feature)
+        : (workspaceFeatures & ~feature)
       setWorkspaceFeatures(newFeatures)
+
       const ctxId = activeChatIdRef.current
       if (ctxId) {
+        if (checked) {
+          apiPost(`/chat/context/${ctxId}/feature-state/batch-set`, {
+            ContextId: parseInt(ctxId, 10),
+            States: [{ Feature: feature, Tag: 0 }]
+          }).catch((e) => console.error('Failed to set feature state:', e))
+        } else {
+          apiPost(`/chat/context/${ctxId}/feature-state/batch-remove`, {
+            ContextId: parseInt(ctxId, 10),
+            Features: [feature]
+          }).catch((e) => console.error('Failed to remove feature state:', e))
+        }
         apiPost('/chat/context/update-features', { Id: parseInt(ctxId, 10), Features: newFeatures }).catch((e) =>
-          console.error('Failed to sync dir structure tag to context:', e)
+          console.error('Failed to sync features to context:', e)
         )
       } else {
+        if (checked) {
+          apiPost('/workspace/feature-state/batch-set', {
+            WorkspaceId: workspaceId,
+            States: [{ Feature: feature, Tag: 0 }]
+          }).catch((e) => console.error('Failed to set feature state:', e))
+        } else {
+          apiPost('/workspace/feature-state/batch-remove', {
+            WorkspaceId: workspaceId,
+            Features: [feature]
+          }).catch((e) => console.error('Failed to remove feature state:', e))
+        }
         apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
-          console.error('Failed to sync dir structure tag:', e)
+          console.error('Failed to sync features:', e)
         )
       }
     }
   }, [workspaceId, workspaceFeatures])
+
+  const dirStructureTag = featureTags.get(1) ?? null
+
+  const handleDirStructureTagChange = useCallback((tag: FileTag | null) => {
+    handleFeatureToggle(1, tag !== null)
+  }, [handleFeatureToggle])
 
   const handleToggleWhip = useCallback(() => {
     setWhipActive((prev) => !prev)
@@ -600,9 +665,21 @@ const handleFileStateUpdate = useCallback(async () => {
         fsMap.set(relativePath, normalizedTag)
       }
       setFileStates(fsMap)
+
+      const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${ctxId}/feature-states`)
+      if (generation !== fileStateFetchGeneration.current) return
+      const ftMap = new Map<number, FileTag>()
+      for (const { feature, tag } of featureStatesResult) {
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+        ftMap.set(feature, normalizedTag)
+      }
+      setFeatureTags(ftMap)
     } else {
-      const state: { fileStates: Array<{ relativePath: string; tag: number }>; expandedDirs: string[] } =
-        await apiGet(`/workspace/${workspaceId}/state`)
+      const state: {
+        fileStates: Array<{ relativePath: string; tag: number }>;
+        expandedDirs: string[];
+        featureStates: Array<{ feature: number; tag: number }>;
+      } = await apiGet(`/workspace/${workspaceId}/state`)
       if (generation !== fileStateFetchGeneration.current) return
       const fsMap = new Map<string, FileTag>()
       for (const { relativePath, tag } of state.fileStates) {
@@ -610,6 +687,13 @@ const handleFileStateUpdate = useCallback(async () => {
         fsMap.set(relativePath, normalizedTag)
       }
       setFileStates(fsMap)
+
+      const ftMap = new Map<number, FileTag>()
+      for (const { feature, tag } of state.featureStates ?? []) {
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+        ftMap.set(feature, normalizedTag)
+      }
+      setFeatureTags(ftMap)
     }
   } catch (e) {
     console.error('Failed to refresh file states:', e)
@@ -641,11 +725,22 @@ const handleFileStateUpdate = useCallback(async () => {
           ContextId: parseInt(contextId, 10),
           WorkspaceId: workspaceId
         })
+        await apiPost(`/chat/context/${contextId}/feature-states/copy-from-workspace`, {
+          ContextId: parseInt(contextId, 10),
+          WorkspaceId: workspaceId
+        })
         await apiPost('/chat/context/update-features', {
           Id: parseInt(contextId, 10),
           Features: workspaceFeaturesRef.current
         })
         setFileStates((prev) => {
+          const next = new Map(prev)
+          for (const [k, v] of next) {
+            if (v === 'PND') next.set(k, 'INQ')
+          }
+          return next
+        })
+        setFeatureTags((prev) => {
           const next = new Map(prev)
           for (const [k, v] of next) {
             if (v === 'PND') next.set(k, 'INQ')
@@ -746,8 +841,7 @@ const handleFileStateUpdate = useCallback(async () => {
       try {
         resetPreprocessCache()
         chatRef.current?.loadChat([])
-        setDirStructureTag('PND')
-        dirStructureTagRef.current = 'PND'
+        setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
         setActiveChatId(null)
         setChatHistoryKey((k) => k + 1)
         // 3. Reset prompt session and set file states

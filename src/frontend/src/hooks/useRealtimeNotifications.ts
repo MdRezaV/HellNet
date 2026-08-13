@@ -39,12 +39,22 @@ const FILE_STATES_BATCH_REMOVED = 'file_states_batch_removed'
 const FILE_STATE_TOGGLED = 'file_state_toggled'
 const FILE_STATES_CLEARED = 'file_states_cleared'
 
+// Feature State (workspace-level)
+const FEATURE_STATES_BATCH_SET = 'feature_states_batch_set'
+const FEATURE_STATES_BATCH_REMOVED = 'feature_states_batch_removed'
+
 // File State (context-level)
 const CONTEXT_FILE_STATE_TOGGLED = 'context_file_state_toggled'
 const CONTEXT_FILE_STATES_BATCH_SET = 'context_file_states_batch_set'
 const CONTEXT_FILE_STATES_BATCH_REMOVED = 'context_file_states_batch_removed'
 const CONTEXT_FILE_STATES_COPIED_TO_WORKSPACE = 'context_file_states_copied_to_workspace'
 const WORKSPACE_FILE_STATES_COPIED_TO_CONTEXT = 'workspace_file_states_copied_to_context'
+
+// Feature State (context-level)
+const CONTEXT_FEATURE_STATES_BATCH_SET = 'context_feature_states_batch_set'
+const CONTEXT_FEATURE_STATES_BATCH_REMOVED = 'context_feature_states_batch_removed'
+const CONTEXT_FEATURE_STATES_COPIED_TO_WORKSPACE = 'context_feature_states_copied_to_workspace'
+const WORKSPACE_FEATURE_STATES_COPIED_TO_CONTEXT = 'workspace_feature_states_copied_to_context'
 
 // Expanded Dirs
 const DIR_EXPANDED_SET = 'dir_expanded_set'
@@ -116,11 +126,17 @@ const FILE_STATE_EVENTS: string[] = [
   FILE_STATES_BATCH_REMOVED,
   FILE_STATE_TOGGLED,
   FILE_STATES_CLEARED,
+  FEATURE_STATES_BATCH_SET,
+  FEATURE_STATES_BATCH_REMOVED,
   CONTEXT_FILE_STATE_TOGGLED,
   CONTEXT_FILE_STATES_BATCH_SET,
   CONTEXT_FILE_STATES_BATCH_REMOVED,
   CONTEXT_FILE_STATES_COPIED_TO_WORKSPACE,
   WORKSPACE_FILE_STATES_COPIED_TO_CONTEXT,
+  CONTEXT_FEATURE_STATES_BATCH_SET,
+  CONTEXT_FEATURE_STATES_BATCH_REMOVED,
+  CONTEXT_FEATURE_STATES_COPIED_TO_WORKSPACE,
+  WORKSPACE_FEATURE_STATES_COPIED_TO_CONTEXT,
   WORKSPACE_STATE_PRUNED,
 ]
 
