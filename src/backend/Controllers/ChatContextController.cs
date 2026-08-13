@@ -196,15 +196,22 @@ public static class ChatContextController
                 {
                     var body = await MessagePackHelper.ReadAsync<AddMessageRequest>(request);
                     if (body.ContextId <= 0) return Results.BadRequest("Invalid contextId");
-                    if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
-                    List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
                     List<MessageFileInput>? files = body.Files?
                         .Select(f => new MessageFileInput(f.RelativePath))
                         .ToList();
 
-                    long messageId = body.Role == ChatRole.User
-                        ? await chatService.AddUserMessage(body.ContextId, blocks, files)
-                        : await chatService.AddAssistantMessage(body.ContextId, blocks, files);
+                    long messageId;
+                    if (body.Role == ChatRole.User)
+                    {
+                        if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
+                        messageId = await chatService.AddUserMessage(body.ContextId, body.Text, files);
+                    }
+                    else
+                    {
+                        if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
+                        List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
+                        messageId = await chatService.AddAssistantMessage(body.ContextId, blocks);
+                    }
 
                     return MessagePackHelper.Result(new { messageId });
                 }
@@ -246,15 +253,22 @@ public static class ChatContextController
                 {
                     var body = await MessagePackHelper.ReadAsync<EditMessageRequest>(request);
                     if (body.MessageId <= 0) return Results.BadRequest("Invalid messageId");
-                    if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
-                    List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
                     List<MessageFileInput>? files = body.Files?
                         .Select(f => new MessageFileInput(f.RelativePath))
                         .ToList();
 
-                    long newVariantId = body.Role == ChatRole.User
-                        ? await chatService.EditUserMessage(body.MessageId, blocks, files)
-                        : await chatService.EditAssistantMessage(body.MessageId, blocks, files);
+                    long newVariantId;
+                    if (body.Role == ChatRole.User)
+                    {
+                        if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
+                        newVariantId = await chatService.EditUserMessage(body.MessageId, body.Text, files);
+                    }
+                    else
+                    {
+                        if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
+                        List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
+                        newVariantId = await chatService.EditAssistantMessage(body.MessageId, blocks);
+                    }
 
                     return MessagePackHelper.Result(new { variantId = newVariantId });
                 }
@@ -405,7 +419,7 @@ public static class ChatContextController
         // ── File Operations on Messages ─────────────────────────────
 
         group.MapPost("/message/{id}/files/add",
-            async (long id, ChatRole role, HttpRequest request, ChatContextService chatService,
+            async (long id, HttpRequest request, ChatContextService chatService,
                 ILoggerFactory loggerFactory) =>
             {
                 try
@@ -414,10 +428,7 @@ public static class ChatContextController
                     if (body.Files == null || body.Files.Count == 0) return Results.BadRequest("Files are required");
                     List<MessageFileInput> files = [.. body.Files.Select(f => new MessageFileInput(f.RelativePath))];
 
-                    if (role == ChatRole.User)
-                        await chatService.AddFilesToUserMessage(id, files);
-                    else
-                        await chatService.AddFilesToAssistantMessage(id, files);
+                    await chatService.AddFilesToUserMessage(id, files);
 
                     return MessagePackHelper.Empty();
                 }
@@ -750,16 +761,8 @@ public static class ChatContextController
             variantIndex = v.VariantIndex,
             isActive = v.IsActive,
             createdAt = v.CreatedAt,
-            blocks = v.ContentBlocks.Select(b => new
-            {
-                id = b.Id,
-                blockType = (int)b.BlockType,
-                orderIndex = b.OrderIndex,
-                data = b.Data,
-                searchText = b.SearchText,
-                isApplied = b.IsApplied,
-                isExecuted = b.IsExecuted
-            }).ToList(),
+            text = v.Text,
+            addedFeatures = (int)v.AddedFeatures,
             files = v.Files.Select(f => new
             {
                 id = f.Id,
@@ -777,8 +780,6 @@ public static class ChatContextController
             variantIndex = v.VariantIndex,
             isActive = v.IsActive,
             createdAt = v.CreatedAt,
-            addedFeatures = (int)v.AddedFeatures,
-            removedFeatures = (int)v.RemovedFeatures,
             blocks = v.ContentBlocks.Select(b => new
             {
                 id = b.Id,
@@ -788,11 +789,6 @@ public static class ChatContextController
                 searchText = b.SearchText,
                 isApplied = b.IsApplied,
                 isExecuted = b.IsExecuted
-            }).ToList(),
-            files = v.Files.Select(f => new
-            {
-                id = f.Id,
-                relativePath = f.RelativePath
             }).ToList()
         };
     }
@@ -822,13 +818,15 @@ public static class ChatContextController
     public record AddMessageRequest(
         long ContextId,
         ChatRole Role,
-        List<ContentBlockDto> Blocks,
+        List<ContentBlockDto>? Blocks = null,
+        string? Text = null,
         List<MessageFileDto>? Files = null);
 
     public record EditMessageRequest(
         long MessageId,
         ChatRole Role,
-        List<ContentBlockDto> Blocks,
+        List<ContentBlockDto>? Blocks = null,
+        string? Text = null,
         List<MessageFileDto>? Files = null);
 
     public record AddMessageFilesRequest(List<MessageFileDto> Files);
