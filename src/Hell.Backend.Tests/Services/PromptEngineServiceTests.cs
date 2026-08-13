@@ -1491,6 +1491,93 @@ public class PromptEngineServiceTests : IDisposable
         Assert.DoesNotContain(file1Content, promptE);
     }
 
+    // ── Feature State Lifecycle Integration (Copy / Paste / BuildPrompt) ─
+
+    [Fact]
+    public async Task FeatureStateLifecycle_CopyPasteBuildPrompt_FullIntegration()
+    {
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "feature-test.ts"), "export const x = 42;");
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Feature Lifecycle Integration");
+
+        // ── Test F: Initial copy transitions feature Pending → InQueue and prompt contains directory_structure ──
+
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.DirectoryStructure, FileStateTag.Pending)]);
+
+        var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "FIRST MESSAGE" };
+        (string? promptF, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptF);
+
+        List<ContextFeatureState> statesF = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? dirStateF = statesF.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(dirStateF);
+        Assert.Equal(FileStateTag.InQueue, dirStateF.Tag);
+        Assert.Contains("<directory_structure>", promptF);
+        Assert.Contains("feature-test.ts", promptF);
+
+        // ── Test G: AcknowledgePaste transitions feature InQueue → Added and sets variant AddedFeatures ──
+
+        await _engine.AcknowledgePaste(workspaceId);
+
+        List<ContextFeatureState> statesG = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? dirStateG = statesG.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(dirStateG);
+        Assert.Equal(FileStateTag.Added, dirStateG.Tag);
+
+        Message? lastUserMsgG = await _db.Messages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId && m.Role == ChatRole.User)
+            .OrderByDescending(m => m.CreatedAt)
+            .FirstOrDefaultAsync();
+        Assert.NotNull(lastUserMsgG);
+
+        MessageVariant? activeVariantG = lastUserMsgG.Variants.FirstOrDefault(v => v.IsActive);
+        Assert.NotNull(activeVariantG);
+        Assert.True(activeVariantG.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
+
+        // ── Test H: Second copy after paste (empty message) includes Added feature from variant ──
+
+        request.UserMessage = "";
+        (string? promptH, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptH);
+        Assert.Contains("<directory_structure>", promptH);
+        Assert.Contains("feature-test.ts", promptH);
+
+        // ── Test I: New non-empty message does NOT include variant Added features ──
+
+        request.UserMessage = "SECOND MESSAGE";
+        (string? promptI, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptI);
+        Assert.DoesNotContain("<directory_structure>", promptI);
+
+        // ── Test J: RemovedFeatures on variant suppresses a feature ──
+
+        await chatService.SetContextFileState(contextId, "feature-test.ts", FileStateTag.Pending);
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.DirectoryStructure, FileStateTag.InQueue)]);
+
+        // Create a new user message so we have a variant to set RemovedFeatures on
+        long userMsgJ = await chatService.AddMessage(contextId, null, ChatRole.User, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"setup\"}", "setup")]);
+        long variantIdJ = GetActiveVariantId(userMsgJ);
+        MessageVariant? variantJ = await _db.MessageVariants.FindAsync(variantIdJ);
+        Assert.NotNull(variantJ);
+        variantJ.RemovedFeatures = FeatureFlags.DirectoryStructure;
+        await _db.SaveChangesAsync();
+
+        // Add assistant message so the last message is assistant (enables includeVariantFeatures)
+        await chatService.AddMessage(contextId, variantIdJ, ChatRole.Assistant, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"response\"}", "response")]);
+
+        request.UserMessage = "";
+        (string? promptJ, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptJ);
+        Assert.DoesNotContain("<directory_structure>", promptJ);
+    }
+
     // ── Helper methods ───────────────────────────────────────────────
 
     private async Task<long> CreateTestWorkspace(string path)
