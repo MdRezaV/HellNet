@@ -136,19 +136,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 return (existing.Mode, idx, existing.Id);
             }
         }
-        else
-        {
-            ChatContext? latest = await db.ChatContexts
-                .Where(c => c.WorkspaceId == workspaceId)
-                .OrderByDescending(c => c.UpdatedAt)
-                .FirstOrDefaultAsync();
-            if (latest != null)
-            {
-                int msgCount = await db.Messages.CountAsync(m => m.ContextId == latest.Id);
-                int idx = await ComputeEffectiveIndex(db, latest.Id, msgCount, userMessage);
-                return (latest.Mode, idx, latest.Id);
-            }
-        }
+
 
         string title = string.IsNullOrWhiteSpace(userMessage) ? "New Chat" : userMessage.Length > 100 ? userMessage[..100] : userMessage;
         ChatMode wsMode = await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Mode).FirstOrDefaultAsync();
