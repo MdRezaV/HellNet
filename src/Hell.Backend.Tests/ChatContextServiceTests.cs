@@ -481,4 +481,244 @@ public class ChatContextServiceTests : IDisposable
         Assert.NotNull(block);
         Assert.True(block.IsApplied);
     }
+
+    // ── (9) File State Three-Level Tracking ─────────────────────────
+
+    [Fact]
+    public async Task WorkspaceLevelFileStates_StoresWithChatContextIdZero()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            RelativePath = "src/main.ts", Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        _db.ChangeTracker.Clear();
+
+        ContextFileState? state = await _db.ContextFileStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.RelativePath == "src/main.ts");
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+        Assert.Equal("src/main.ts", state.RelativePath);
+    }
+
+    [Fact]
+    public async Task CopyWorkspaceFileStatesToContext_CopiesAsInQueue()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            RelativePath = "src/app.ts", Tag = FileStateTag.Pending
+        });
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            RelativePath = "src/utils.ts", Tag = FileStateTag.Added
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+        await _service.CopyWorkspaceFileStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFileState> states = await _service.GetContextFileStates(ctx.Id);
+
+        Assert.Equal(2, states.Count);
+        Assert.All(states, s => Assert.Equal(FileStateTag.InQueue, s.Tag));
+        Assert.Contains(states, s => s.RelativePath == "src/app.ts");
+        Assert.Contains(states, s => s.RelativePath == "src/utils.ts");
+    }
+
+    [Fact]
+    public async Task CopyWorkspaceFileStatesToContext_DoesNotOverwriteExisting()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            RelativePath = "src/existing.ts", Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/existing.ts", Tag = FileStateTag.Added
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyWorkspaceFileStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFileState> states = await _service.GetContextFileStates(ctx.Id);
+        ContextFileState? state = states.FirstOrDefault(s => s.RelativePath == "src/existing.ts");
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task ContextFileStates_TransitionPendingToInQueueToAdded()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        await _service.BatchSetContextFileStates(ctx.Id, [("src/file.ts", FileStateTag.Pending)]);
+
+        List<ContextFileState> states = await _service.GetContextFileStates(ctx.Id);
+        Assert.Single(states);
+        Assert.Equal(FileStateTag.Pending, states[0].Tag);
+
+        await _service.BatchSetContextFileStates(ctx.Id, [("src/file.ts", FileStateTag.InQueue)]);
+
+        _db.ChangeTracker.Clear();
+        states = await _service.GetContextFileStates(ctx.Id);
+        Assert.Single(states);
+        Assert.Equal(FileStateTag.InQueue, states[0].Tag);
+
+        await _service.BatchSetContextFileStates(ctx.Id, [("src/file.ts", FileStateTag.Added)]);
+
+        _db.ChangeTracker.Clear();
+        states = await _service.GetContextFileStates(ctx.Id);
+        Assert.Single(states);
+        Assert.Equal(FileStateTag.Added, states[0].Tag);
+    }
+
+    [Fact]
+    public async Task ProcessAIResponse_InQueueFilesTransitionToAddedAndAttachToVariant()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"user prompt\"}", "user prompt") };
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
+
+        _db.ChangeTracker.Clear();
+        Message msg = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == messageId);
+        long originalVariantId = msg.Variants.Single().Id;
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/changed.ts", Tag = FileStateTag.InQueue
+        });
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/other.ts", Tag = FileStateTag.InQueue
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.ProcessAIResponse(messageId, ws.Id, "AI response text");
+
+        _db.ChangeTracker.Clear();
+
+        List<ContextFileState> fileStates = await _service.GetContextFileStates(ctx.Id);
+        Assert.All(fileStates, s => Assert.Equal(FileStateTag.Added, s.Tag));
+
+        Message updatedMsg = await _db.Messages
+            .Include(m => m.Variants).ThenInclude(v => v.Files)
+            .FirstAsync(m => m.Id == messageId);
+        MessageVariant activeVariant = updatedMsg.Variants.Single(v => v.IsActive);
+        Assert.NotEqual(originalVariantId, activeVariant.Id);
+        Assert.Equal(2, activeVariant.Files.Count);
+        Assert.Contains(activeVariant.Files, f => f.RelativePath == "src/changed.ts");
+        Assert.Contains(activeVariant.Files, f => f.RelativePath == "src/other.ts");
+    }
+
+    [Fact]
+    public async Task CopyContextFileStatesToWorkspace_CopiesAsPending()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/a.ts", Tag = FileStateTag.Added
+        });
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/b.ts", Tag = FileStateTag.InQueue
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyContextFileStatesToWorkspace(ctx.Id);
+
+        _db.ChangeTracker.Clear();
+
+        List<ContextFileState> wsStates = await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0)
+            .ToListAsync();
+
+        Assert.Equal(2, wsStates.Count);
+        Assert.All(wsStates, s => Assert.Equal(FileStateTag.Pending, s.Tag));
+        Assert.Contains(wsStates, s => s.RelativePath == "src/a.ts");
+        Assert.Contains(wsStates, s => s.RelativePath == "src/b.ts");
+    }
+
+    [Fact]
+    public async Task CopyContextFileStatesToWorkspace_RemovesStaleWorkspaceStates()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            RelativePath = "src/stale.ts", Tag = FileStateTag.Pending
+        });
+        _db.ContextFileStates.Add(new ContextFileState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            RelativePath = "src/current.ts", Tag = FileStateTag.Added
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyContextFileStatesToWorkspace(ctx.Id);
+
+        _db.ChangeTracker.Clear();
+
+        ContextFileState? staleState = await _db.ContextFileStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.RelativePath == "src/stale.ts");
+        Assert.Null(staleState);
+
+        ContextFileState? copiedState = await _db.ContextFileStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.RelativePath == "src/current.ts");
+        Assert.NotNull(copiedState);
+        Assert.Equal(FileStateTag.Pending, copiedState.Tag);
+    }
+
+    [Fact]
+    public async Task AddMessage_WithFiles_PopulatesMessageVariantFiles()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"with files\"}", "with files") };
+        var files = new List<MessageFileInput> { new("src/one.ts"), new("src/two.ts"), new("src/three.ts") };
+
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks, files);
+
+        Assert.True(messageId > 0);
+
+        _db.ChangeTracker.Clear();
+
+        Message? msg = await _db.Messages
+            .Include(m => m.Variants).ThenInclude(v => v.Files)
+            .FirstOrDefaultAsync(m => m.Id == messageId);
+
+        Assert.NotNull(msg);
+        MessageVariant variant = Assert.Single(msg.Variants);
+        Assert.Equal(3, variant.Files.Count);
+        Assert.Contains(variant.Files, f => f.RelativePath == "src/one.ts");
+        Assert.Contains(variant.Files, f => f.RelativePath == "src/two.ts");
+        Assert.Contains(variant.Files, f => f.RelativePath == "src/three.ts");
+    }
 }
