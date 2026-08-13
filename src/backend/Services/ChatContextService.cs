@@ -631,7 +631,14 @@ public class ChatContextService
         foreach (ContextFileState fileState in inQueueFiles)
             fileState.Tag = FileStateTag.Added;
 
-        if (inQueueFiles.Count > 0)
+        List<ContextFeatureState> inQueueFeatureStates = await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId && f.Tag == FileStateTag.InQueue)
+            .ToListAsync();
+
+        foreach (ContextFeatureState featureState in inQueueFeatureStates)
+            featureState.Tag = FileStateTag.Added;
+
+        if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
             await _db.SaveChangesAsync();
 
         // 5. Find the last user message in the active path and attach files to its active variant
