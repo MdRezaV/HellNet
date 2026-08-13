@@ -854,7 +854,7 @@ public class ChatContextServiceTests : IDisposable
 
         MessageVariant activeVariant = path[0].Variants.Single(v => v.IsActive);
         Assert.Single(activeVariant.ContentBlocks);
-        Assert.Equal("FIRST MESSAGE", activeVariant.ContentBlocks[0].SearchText);
+        Assert.Equal("FIRST MESSAGE", activeVariant.ContentBlocks.First().SearchText);
     }
 
     [Fact]
@@ -882,7 +882,7 @@ public class ChatContextServiceTests : IDisposable
         Assert.Equal(messageId, latestUserMessage.Id);
 
         MessageVariant activeVariant = latestUserMessage.Variants.Single(v => v.IsActive);
-        Assert.Equal("FIRST MESSAGE", activeVariant.ContentBlocks[0].SearchText);
+        Assert.Equal("FIRST MESSAGE", activeVariant.ContentBlocks.First().SearchText);
     }
 
     [Fact]
@@ -926,7 +926,7 @@ public class ChatContextServiceTests : IDisposable
         List<Message> path = await _service.GetActivePath(ctx.Id);
         Message latestUserMsg = path.Last(m => m.Role == ChatRole.User);
         MessageVariant latestUserVariant = latestUserMsg.Variants.Single(v => v.IsActive);
-        Assert.Equal("FIRST MESSAGE", latestUserVariant.ContentBlocks[0].SearchText);
+        Assert.Equal("FIRST MESSAGE", latestUserVariant.ContentBlocks.First().SearchText);
 
         // The "copy" set includes both FILE1 (Added) and FILE2 (InQueue)
         var copySetFiles = fileStates
@@ -967,7 +967,7 @@ public class ChatContextServiceTests : IDisposable
         Assert.NotNull(userVariant);
         Assert.True(userVariant.IsActive);
         Assert.Single(userVariant.Files);
-        Assert.Equal("src/FILE1.ts", userVariant.Files[0].RelativePath);
+        Assert.Equal("src/FILE1.ts", userVariant.Files.First().RelativePath);
 
         // The AI variant should have content blocks from parsing, but no MessageFiles
         MessageVariant? aiVariant = await _service.GetVariant(aiVariantId);
@@ -1034,9 +1034,304 @@ public class ChatContextServiceTests : IDisposable
         // Verify: each variant's Files enables reconstruction of what was "copied" at that step
         MessageVariant pathVariant1 = path[0].Variants.Single(v => v.IsActive);
         Assert.Single(pathVariant1.Files);
-        Assert.Equal("src/FILE1.ts", pathVariant1.Files[0].RelativePath);
+        Assert.Equal("src/FILE1.ts", pathVariant1.Files.First().RelativePath);
 
         MessageVariant pathVariant2 = path[2].Variants.Single(v => v.IsActive);
         Assert.Equal(2, pathVariant2.Files.Count);
+    }
+
+    // ── (11) Feature State Copy/Paste Lifecycle Integration ──────────
+
+    [Fact]
+    public async Task FeatureCopy_WorkspaceToContext_AsInQueue()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        // Set workspace-level feature state (ChatContextId == 0)
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+        await _service.CopyWorkspaceFeatureStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.InQueue, state.Tag);
+        Assert.Equal(ctx.Id, state.ChatContextId);
+        Assert.Equal(ws.Id, state.WorkspaceId);
+    }
+
+    [Fact]
+    public async Task FeatureCopy_Again_WithoutNewMessage_SameState()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+        await _service.CopyWorkspaceFeatureStatesToContext(ws.Id, ctx.Id);
+
+        // Copy again without any changes
+        await _service.CopyWorkspaceFeatureStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.InQueue, state.Tag);
+
+        // Verify no duplicate entries were created
+        int count = states.Count(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.Equal(1, count);
+    }
+
+    [Fact]
+    public async Task FeaturePaste_ProcessAIResponse_TransitionsToAdded()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        // Set feature to InQueue at context level
+        await _service.BatchSetContextFeatureStates(ctx.Id, [(FeatureFlags.DirectoryStructure, FileStateTag.InQueue)]);
+
+        // Add user message
+        var userBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"user prompt\"}", "user prompt") };
+        long userMsgId = await _service.AddMessage(ctx.Id, null, ChatRole.User, userBlocks);
+
+        _db.ChangeTracker.Clear();
+        Message userMsg = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == userMsgId);
+        long userVariantId = userMsg.Variants.Single(v => v.IsActive).Id;
+
+        // Add AI message placeholder
+        var aiBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"thinking\"}", "thinking") };
+        long aiMsgId = await _service.AddMessage(ctx.Id, userVariantId, ChatRole.Assistant, aiBlocks);
+
+        // ProcessAIResponse: transitions InQueue → Added
+        await _service.ProcessAIResponse(aiMsgId, ws.Id, "AI response with content");
+
+        _db.ChangeTracker.Clear();
+
+        // Verify context-level feature transitioned to Added
+        List<ContextFeatureState> featureStates = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? featureState = featureStates.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(featureState);
+        Assert.Equal(FileStateTag.Added, featureState.Tag);
+
+        // Verify the last user message's active variant gets AddedFeatures set
+        MessageVariant? userVariant = await _service.GetVariant(userVariantId);
+        Assert.NotNull(userVariant);
+        Assert.True(userVariant.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
+    }
+
+    [Fact]
+    public async Task FeatureCopy_AfterPaste_NewFeatureInQueue_OldFeatureAdded()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        // Step 1: Set DirectoryStructure to InQueue, add user + AI messages, process
+        await _service.BatchSetContextFeatureStates(ctx.Id, [(FeatureFlags.DirectoryStructure, FileStateTag.InQueue)]);
+
+        var userBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"first\"}", "first") };
+        long userMsgId = await _service.AddMessage(ctx.Id, null, ChatRole.User, userBlocks);
+
+        _db.ChangeTracker.Clear();
+        Message userMsg = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == userMsgId);
+        long userVariantId = userMsg.Variants.Single(v => v.IsActive).Id;
+
+        var aiBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"ai\"}", "ai") };
+        long aiMsgId = await _service.AddMessage(ctx.Id, userVariantId, ChatRole.Assistant, aiBlocks);
+        await _service.ProcessAIResponse(aiMsgId, ws.Id, "Response");
+
+        // Step 2: After paste, add CommitHistory as InQueue
+        await _service.BatchSetContextFeatureStates(ctx.Id, [(FeatureFlags.CommitHistory, FileStateTag.InQueue)]);
+
+        _db.ChangeTracker.Clear();
+
+        // Verify: DirectoryStructure is Added, CommitHistory is InQueue
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+
+        ContextFeatureState? dirStruct = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(dirStruct);
+        Assert.Equal(FileStateTag.Added, dirStruct.Tag);
+
+        ContextFeatureState? commitHist = states.FirstOrDefault(s => s.Feature == FeatureFlags.CommitHistory);
+        Assert.NotNull(commitHist);
+        Assert.Equal(FileStateTag.InQueue, commitHist.Tag);
+
+        // The "copy" set includes both (Added + InQueue)
+        var copySet = states
+            .Where(s => s.Tag == FileStateTag.Added || s.Tag == FileStateTag.InQueue)
+            .Select(s => s.Feature)
+            .ToList();
+        Assert.Contains(FeatureFlags.DirectoryStructure, copySet);
+        Assert.Contains(FeatureFlags.CommitHistory, copySet);
+        Assert.Equal(2, copySet.Count);
+    }
+
+    [Fact]
+    public async Task FeatureVariantDiff_AccumulatesCorrectly()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var ignoreService = new IgnoreRuleService();
+        var fs = new FileSystemService(ignoreService);
+
+        // Message 1 (User): root
+        var blocks1 = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"msg1\"}", "msg1") };
+        long msg1Id = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks1);
+
+        _db.ChangeTracker.Clear();
+        Message msg1 = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == msg1Id);
+        long variant1Id = msg1.Variants.Single(v => v.IsActive).Id;
+
+        // Message 2 (Assistant): AI response with FeatureRequest to add DirectoryStructure
+        var featureData1 = "{\"Feature\":\"DirectoryStructure\",\"IsAdd\":true}";
+        var aiBlocks1 = new List<ContentBlockInput>
+        {
+            new(ContentBlockType.Text, "{\"text\":\"adding feature\"}", "adding feature"),
+            new(ContentBlockType.FeatureRequest, featureData1, "DirectoryStructure")
+        };
+        long msg2Id = await _service.AddMessage(ctx.Id, variant1Id, ChatRole.Assistant, aiBlocks1);
+
+        _db.ChangeTracker.Clear();
+        Message msg2 = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == msg2Id);
+        long variant2Id = msg2.Variants.Single(v => v.IsActive).Id;
+
+        // Run the FeatureRequest block to add DirectoryStructure
+        ContentBlock featureBlock1 = await _db.ContentBlocks
+            .FirstAsync(b => b.MessageVariantId == variant2Id && b.BlockType == ContentBlockType.FeatureRequest);
+        bool result1 = await _service.RunBlock(featureBlock1.Id, ws.Id, fs);
+        Assert.True(result1);
+
+        _db.ChangeTracker.Clear();
+
+        // Verify: context Features now includes DirectoryStructure
+        ChatContext? ctxAfterAdd = await _db.ChatContexts.FindAsync(ctx.Id);
+        Assert.NotNull(ctxAfterAdd);
+        Assert.True(ctxAfterAdd.Features.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.False(ctxAfterAdd.Features.HasFlag(FeatureFlags.CommitHistory));
+
+        // Message 3 (User): follow up
+        var blocks3 = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"msg3\"}", "msg3") };
+        long msg3Id = await _service.AddMessage(ctx.Id, variant2Id, ChatRole.User, blocks3);
+
+        _db.ChangeTracker.Clear();
+        Message msg3 = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == msg3Id);
+        long variant3Id = msg3.Variants.Single(v => v.IsActive).Id;
+
+        // Message 4 (Assistant): AI response with FeatureRequest to add CommitHistory AND remove DirectoryStructure
+        var featureData2 = "{\"Feature\":\"CommitHistory\",\"IsAdd\":true}";
+        var featureData3 = "{\"Feature\":\"DirectoryStructure\",\"IsAdd\":false}";
+        var aiBlocks2 = new List<ContentBlockInput>
+        {
+            new(ContentBlockType.Text, "{\"text\":\"modifying features\"}", "modifying features"),
+            new(ContentBlockType.FeatureRequest, featureData2, "CommitHistory"),
+            new(ContentBlockType.FeatureRequest, featureData3, "DirectoryStructure")
+        };
+        long msg4Id = await _service.AddMessage(ctx.Id, variant3Id, ChatRole.Assistant, aiBlocks2);
+
+        _db.ChangeTracker.Clear();
+        Message msg4 = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == msg4Id);
+        long variant4Id = msg4.Variants.Single(v => v.IsActive).Id;
+
+        // Run both FeatureRequest blocks
+        List<ContentBlock> featureBlocks2 = await _db.ContentBlocks
+            .Where(b => b.MessageVariantId == variant4Id && b.BlockType == ContentBlockType.FeatureRequest)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+        Assert.Equal(2, featureBlocks2.Count);
+
+        foreach (ContentBlock fb in featureBlocks2)
+        {
+            bool r = await _service.RunBlock(fb.Id, ws.Id, fs);
+            Assert.True(r);
+        }
+
+        _db.ChangeTracker.Clear();
+
+        // Verify: accumulated features = CommitHistory only (DirectoryStructure removed)
+        ChatContext? ctxFinal = await _db.ChatContexts.FindAsync(ctx.Id);
+        Assert.NotNull(ctxFinal);
+        Assert.False(ctxFinal.Features.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.True(ctxFinal.Features.HasFlag(FeatureFlags.CommitHistory));
+        Assert.Equal(FeatureFlags.CommitHistory, ctxFinal.Features);
+
+        // Verify variant diffs are correct
+        MessageVariant? v2 = await _db.MessageVariants.FindAsync(variant2Id);
+        Assert.NotNull(v2);
+        Assert.True(v2.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.Equal(FeatureFlags.None, v2.RemovedFeatures);
+
+        MessageVariant? v4 = await _db.MessageVariants.FindAsync(variant4Id);
+        Assert.NotNull(v4);
+        Assert.True(v4.AddedFeatures.HasFlag(FeatureFlags.CommitHistory));
+        Assert.True(v4.RemovedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
+    }
+
+    [Fact]
+    public async Task FeatureCopy_IncludesVariantDiffFeatures()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        // Set DirectoryStructure and ProjectMd to InQueue
+        await _service.BatchSetContextFeatureStates(ctx.Id,
+        [
+            (FeatureFlags.DirectoryStructure, FileStateTag.InQueue),
+            (FeatureFlags.ProjectMd, FileStateTag.InQueue)
+        ]);
+
+        // Add user message
+        var userBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"prompt\"}", "prompt") };
+        long userMsgId = await _service.AddMessage(ctx.Id, null, ChatRole.User, userBlocks);
+
+        _db.ChangeTracker.Clear();
+        Message userMsg = await _db.Messages.Include(m => m.Variants).FirstAsync(m => m.Id == userMsgId);
+        long userVariantId = userMsg.Variants.Single(v => v.IsActive).Id;
+
+        // Add AI message and process
+        var aiBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"response\"}", "response") };
+        long aiMsgId = await _service.AddMessage(ctx.Id, userVariantId, ChatRole.Assistant, aiBlocks);
+        await _service.ProcessAIResponse(aiMsgId, ws.Id, "AI output");
+
+        _db.ChangeTracker.Clear();
+
+        // Verify: both features transitioned to Added
+        List<ContextFeatureState> featureStates = await _service.GetContextFeatureStates(ctx.Id);
+        Assert.All(featureStates, s => Assert.Equal(FileStateTag.Added, s.Tag));
+        Assert.Equal(2, featureStates.Count);
+
+        // Verify: user variant has AddedFeatures with both flags
+        MessageVariant? userVariant = await _service.GetVariant(userVariantId);
+        Assert.NotNull(userVariant);
+        Assert.True(userVariant.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.True(userVariant.AddedFeatures.HasFlag(FeatureFlags.ProjectMd));
+        Assert.Equal(FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd, userVariant.AddedFeatures);
+
+        // Verify: walking the active path and accumulating diffs reconstructs the features
+        List<Message> path = await _service.GetActivePath(ctx.Id);
+        var accumulated = FeatureFlags.None;
+        foreach (Message msg in path)
+        {
+            MessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (active == null) continue;
+            accumulated |= active.AddedFeatures;
+            accumulated &= ~active.RemovedFeatures;
+        }
+
+        Assert.True(accumulated.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.True(accumulated.HasFlag(FeatureFlags.ProjectMd));
+        Assert.Equal(FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd, accumulated);
     }
 }
