@@ -268,6 +268,46 @@ public static class WorkspaceController
                 }
             });
 
+        // ── Feature States ────────────────────────────────────────────
+
+        group.MapPost("/feature-state/batch-set",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchSetFeatureStatesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (body.States == null || body.States.Count == 0) return Results.BadRequest("States are required");
+                    await ws.BatchSetFeatureStates(body.WorkspaceId, body.States);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to batch set feature states");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/feature-state/batch-remove",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchRemoveFeatureStatesRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (body.Features == null || body.Features.Count == 0)
+                        return Results.BadRequest("Features are required");
+                    await ws.BatchRemoveFeatureStates(body.WorkspaceId, body.Features);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController")
+                        .LogError(ex, "Failed to batch remove feature states");
+                    return Results.StatusCode(500);
+                }
+            });
+
         // ── Dir Expanded (relative paths) ─────────────────────────────
 
         group.MapPost("/dir-expanded/set",
@@ -375,6 +415,10 @@ public static class WorkspaceController
     public record FileStateEntryDto(string RelativePath, FileStateTag Tag);
 
     public record FeatureStateEntryDto(FeatureFlags Feature, FileStateTag Tag);
+
+    public record BatchSetFeatureStatesRequest(long WorkspaceId, List<FeatureStateEntryDto> States);
+
+    public record BatchRemoveFeatureStatesRequest(long WorkspaceId, List<FeatureFlags> Features);
 
     public record BatchRemoveFileStatesRequest(long WorkspaceId, List<string> RelativePaths);
 

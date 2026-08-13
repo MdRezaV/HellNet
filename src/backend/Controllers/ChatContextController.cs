@@ -511,6 +511,101 @@ public static class ChatContextController
                     return Results.StatusCode(500);
                 }
             });
+
+        // ── Context Feature States ────────────────────────────────────
+
+        group.MapGet("/context/{id}/feature-states",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    List<ContextFeatureState> states = await chatService.GetContextFeatureStates(id);
+                    return MessagePackHelper.Result(states.Select(s => new
+                    {
+                        feature = (int)s.Feature,
+                        tag = (int)s.Tag
+                    }).ToList());
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to get feature states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/feature-state/batch-set",
+            async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchSetContextFeatureStatesRequest>(request);
+                    if (body.States == null || body.States.Count == 0)
+                        return Results.BadRequest("States are required");
+                    await chatService.BatchSetContextFeatureStates(id,
+                        [.. body.States.Select(s => (s.Feature, s.Tag))]);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to batch set feature states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/feature-state/batch-remove",
+            async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFeatureStatesRequest>(request);
+                    if (body.Features == null || body.Features.Count == 0)
+                        return Results.BadRequest("Features are required");
+                    await chatService.BatchRemoveContextFeatureStates(id, body.Features);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to batch remove feature states for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/feature-states/copy-to-workspace",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    await chatService.CopyContextFeatureStatesToWorkspace(id);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to copy feature states to workspace for context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/context/{id}/feature-states/copy-from-workspace",
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    ChatContext? context = await chatService.GetChatContext(id);
+                    if (context == null) return Results.NotFound();
+                    await chatService.CopyWorkspaceFeatureStatesToContext(context.WorkspaceId, id);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController")
+                        .LogError(ex, "Failed to copy workspace feature states to context {ContextId}", id);
+                    return Results.StatusCode(500);
+                }
+            });
     }
 
     private static object MapContextSummary(ChatContext c)
@@ -643,4 +738,10 @@ public static class ChatContextController
     public record BatchRemoveContextFileStatesRequest(List<string> RelativePaths);
 
     public record ContextFileStateDto(string RelativePath, FileStateTag Tag);
+
+    public record BatchSetContextFeatureStatesRequest(List<ContextFeatureStateDto> States);
+
+    public record BatchRemoveContextFeatureStatesRequest(List<FeatureFlags> Features);
+
+    public record ContextFeatureStateDto(FeatureFlags Feature, FileStateTag Tag);
 }
