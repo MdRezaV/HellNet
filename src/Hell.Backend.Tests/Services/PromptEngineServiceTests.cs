@@ -564,17 +564,14 @@ public class PromptEngineServiceTests : IDisposable
         Assert.False(result.HasFlag(FeatureFlags.ProjectMd));
     }
 
-    [Fact]
-    public async Task ResolveFeaturesForPrompt_LastMessageIsUser_DoesNotApplyVariantFeatures()
+        [Fact]
+    public async Task ResolveFeaturesForPrompt_LastMessageIsUser_AppliesVariantFeatures()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
-
         var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
-        // Create user message only (last message is user, not assistant)
         long userMsgId = await chatService.AddMessage(contextId, null, ChatRole.User, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"hi\"}", "hi")]);
-
         long variantId = GetActiveVariantId(userMsgId);
         MessageVariant? variant = await _db.MessageVariants.FindAsync(variantId);
         Assert.NotNull(variant);
@@ -583,8 +580,7 @@ public class PromptEngineServiceTests : IDisposable
 
         FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, true);
 
-        // Since last message is User (not Assistant), variant features should NOT be applied
-        Assert.False(result.HasFlag(FeatureFlags.CommitHistory));
+        Assert.True(result.HasFlag(FeatureFlags.CommitHistory));
     }
 
     // ── AcknowledgePaste ─────────────────────────────────────────────

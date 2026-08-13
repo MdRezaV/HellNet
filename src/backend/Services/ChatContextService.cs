@@ -655,11 +655,14 @@ public class ChatContextService
                 if (lastUserActiveVariant != null)
                 {
                     foreach (ContextFileState fileState in inQueueFiles)
-                        _db.MessageFiles.Add(new MessageFile
-                        {
-                            MessageVariantId = lastUserActiveVariant.Id,
-                            RelativePath = fileState.RelativePath
-                        });
+                    {
+                        if (!lastUserActiveVariant.Files.Any(f => f.RelativePath == fileState.RelativePath))
+                            _db.MessageFiles.Add(new MessageFile
+                            {
+                                MessageVariantId = lastUserActiveVariant.Id,
+                                RelativePath = fileState.RelativePath
+                            });
+                    }
 
                     if (inQueueFeatureStates.Count > 0)
                     {

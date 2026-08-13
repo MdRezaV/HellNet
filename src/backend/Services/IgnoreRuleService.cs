@@ -25,8 +25,6 @@ public class IgnoreRuleService
         if (isRoot)
         {
             rules.Add(CreateRule(relDir, ".git", false));
-            rules.Add(CreateRule(relDir, ".gitignore", false));
-            rules.Add(CreateRule(relDir, ".hellignore", false));
         }
 
         foreach (string ignoreFile in new[] { ".gitignore", ".hellignore" })
