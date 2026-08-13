@@ -165,6 +165,30 @@ public static class ChatContextController
 
         // ── Message Operations ──────────────────────────────────────
 
+        group.MapPost("/send-message",
+            async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<SendMessageRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    if (string.IsNullOrWhiteSpace(body.UserMessage)) return Results.BadRequest("UserMessage is required");
+                    (long contextId, long messageId) = await chatService.SendMessage(
+                        body.WorkspaceId, body.UserMessage, body.ContextId);
+                    return MessagePackHelper.Result(new { contextId, messageId });
+                }
+                catch (InvalidOperationException ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController").LogWarning(ex, "Send message failed");
+                    return Results.NotFound(ex.Message);
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to send message");
+                    return Results.StatusCode(500);
+                }
+            });
+
         group.MapPost("/message/add",
             async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
@@ -726,6 +750,8 @@ public static class ChatContextController
     public record AddMessageFilesRequest(List<MessageFileDto> Files);
 
     public record AddAIVariantRequest(long MessageId, long WorkspaceId, string RawText);
+
+    public record SendMessageRequest(long WorkspaceId, string UserMessage, long? ContextId = null);
 
     public record ContentBlockDto(ContentBlockType BlockType, string Data, string SearchText);
 

@@ -286,6 +286,60 @@ public class ChatContextService
         return message.Id;
     }
 
+    /// <summary>
+    ///     Creates a context when needed and adds a user message to it.
+    /// </summary>
+    public async Task<(long ContextId, long MessageId)> SendMessage(long workspaceId, string userMessage, long? contextId)
+    {
+        long targetContextId;
+
+        if (contextId is > 0)
+        {
+            ChatContext? context = await _db.ChatContexts
+                .FirstOrDefaultAsync(c => c.Id == contextId.Value && c.WorkspaceId == workspaceId);
+            if (context == null)
+            {
+                _logger.LogWarning("SendMessage: context {ContextId} not found for workspace {WorkspaceId}", contextId, workspaceId);
+                throw new InvalidOperationException($"Context not found: {contextId}");
+            }
+
+            targetContextId = context.Id;
+        }
+        else
+        {
+            Workspace? workspace = await _db.Workspaces.FindAsync(workspaceId);
+            if (workspace == null)
+            {
+                _logger.LogWarning("SendMessage: workspace {WorkspaceId} not found", workspaceId);
+                throw new InvalidOperationException($"Workspace not found: {workspaceId}");
+            }
+
+            targetContextId = await CreateChatContext(workspaceId, DeriveContextTitle(userMessage), workspace.Mode);
+            await CopyWorkspaceFileStatesToContext(workspaceId, targetContextId);
+            await CopyWorkspaceFeatureStatesToContext(workspaceId, targetContextId);
+        }
+
+        List<Message> path = await GetActivePath(targetContextId);
+        long? parentVariantId = path.Count > 0
+            ? path[^1].Variants.FirstOrDefault(v => v.IsActive)?.Id
+            : null;
+
+        long messageId = await AddMessage(
+            targetContextId,
+            parentVariantId,
+            ChatRole.User,
+            [new ContentBlockInput(ContentBlockType.Text, userMessage, userMessage)]);
+
+        return (targetContextId, messageId);
+    }
+
+    private static string DeriveContextTitle(string userMessage)
+    {
+        string text = userMessage ?? "";
+        if (text.Length == 0) return "New Chat";
+        return text.Length > 100 ? text[..100] : text;
+    }
+
     private async Task AddBlocks(long variantId, List<ContentBlockInput> blocks)
     {
         for (var i = 0; i < blocks.Count; i++)
