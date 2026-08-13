@@ -11,8 +11,10 @@ public class HellDbContext : DbContext
 
     public DbSet<Workspace> Workspaces => Set<Workspace>();
     public DbSet<ChatContext> ChatContexts => Set<ChatContext>();
-    public DbSet<Message> Messages => Set<Message>();
-    public DbSet<MessageVariant> MessageVariants => Set<MessageVariant>();
+    public DbSet<UserMessage> UserMessages => Set<UserMessage>();
+    public DbSet<AssistantMessage> AssistantMessages => Set<AssistantMessage>();
+    public DbSet<UserMessageVariant> UserMessageVariants => Set<UserMessageVariant>();
+    public DbSet<AssistantMessageVariant> AssistantMessageVariants => Set<AssistantMessageVariant>();
     public DbSet<ContentBlock> ContentBlocks => Set<ContentBlock>();
     public DbSet<ContextFileState> ContextFileStates => Set<ContextFileState>();
     public DbSet<ContextExpandedDir> ContextExpandedDirs => Set<ContextExpandedDir>();
@@ -49,7 +51,11 @@ public class HellDbContext : DbContext
         {
             entity.HasIndex(e => new { e.WorkspaceId, e.UpdatedAt });
             entity.HasIndex(e => e.UpdatedAt);
-            entity.HasMany(e => e.Messages)
+            entity.HasMany(e => e.UserMessages)
+                .WithOne(e => e.Context)
+                .HasForeignKey(e => e.ContextId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.AssistantMessages)
                 .WithOne(e => e.Context)
                 .HasForeignKey(e => e.ContextId)
                 .OnDelete(DeleteBehavior.Cascade);
@@ -59,40 +65,56 @@ public class HellDbContext : DbContext
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<Message>(entity =>
+        modelBuilder.Entity<UserMessage>(entity =>
         {
-            entity.HasIndex(e => new { e.ContextId, e.ParentVariantId });
-            entity.HasOne(e => e.ParentVariant)
-                .WithMany(e => e.Children)
-                .HasForeignKey(e => e.ParentVariantId)
-                .OnDelete(DeleteBehavior.Restrict);
+            entity.HasIndex(e => new { e.ContextId, e.OrderIndex }).IsUnique();
             entity.HasMany(e => e.Variants)
-                .WithOne(e => e.Message)
-                .HasForeignKey(e => e.MessageId)
+                .WithOne(e => e.UserMessage)
+                .HasForeignKey(e => e.UserMessageId)
                 .OnDelete(DeleteBehavior.Cascade);
         });
 
-        modelBuilder.Entity<MessageVariant>(entity =>
+        modelBuilder.Entity<AssistantMessage>(entity =>
         {
-            entity.HasIndex(e => new { e.MessageId, e.VariantIndex });
-            entity.HasIndex(e => new { e.MessageId, e.IsActive });
+            entity.HasIndex(e => new { e.ContextId, e.OrderIndex }).IsUnique();
+            entity.HasMany(e => e.Variants)
+                .WithOne(e => e.AssistantMessage)
+                .HasForeignKey(e => e.AssistantMessageId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+
+        modelBuilder.Entity<UserMessageVariant>(entity =>
+        {
+            entity.HasIndex(e => new { e.UserMessageId, e.VariantIndex });
+            entity.HasIndex(e => new { e.UserMessageId, e.IsActive });
             entity.HasMany(e => e.ContentBlocks)
-                .WithOne(e => e.MessageVariant)
-                .HasForeignKey(e => e.MessageVariantId)
+                .WithOne(e => e.UserMessageVariant)
+                .HasForeignKey(e => e.UserMessageVariantId)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(e => e.Files)
-                .WithOne(e => e.MessageVariant)
-                .HasForeignKey(e => e.MessageVariantId)
+                .WithOne(e => e.UserMessageVariant)
+                .HasForeignKey(e => e.UserMessageVariantId)
                 .OnDelete(DeleteBehavior.Cascade);
-            entity.HasMany(e => e.Children)
-                .WithOne(e => e.ParentVariant)
-                .HasForeignKey(e => e.ParentVariantId)
-                .OnDelete(DeleteBehavior.Restrict);
+        });
+
+        modelBuilder.Entity<AssistantMessageVariant>(entity =>
+        {
+            entity.HasIndex(e => new { e.AssistantMessageId, e.VariantIndex });
+            entity.HasIndex(e => new { e.AssistantMessageId, e.IsActive });
+            entity.HasMany(e => e.ContentBlocks)
+                .WithOne(e => e.AssistantMessageVariant)
+                .HasForeignKey(e => e.AssistantMessageVariantId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.Files)
+                .WithOne(e => e.AssistantMessageVariant)
+                .HasForeignKey(e => e.AssistantMessageVariantId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<ContentBlock>(entity =>
         {
-            entity.HasIndex(e => new { e.MessageVariantId, e.OrderIndex });
+            entity.HasIndex(e => new { e.UserMessageVariantId, e.OrderIndex });
+            entity.HasIndex(e => new { e.AssistantMessageVariantId, e.OrderIndex });
             entity.HasIndex(e => e.BlockType);
             entity.Property(e => e.IsApplied).HasDefaultValue(false);
             entity.Property(e => e.IsExecuted).HasDefaultValue(false);
@@ -100,8 +122,10 @@ public class HellDbContext : DbContext
 
         modelBuilder.Entity<MessageFile>(entity =>
         {
-            entity.HasIndex(e => e.MessageVariantId);
-            entity.HasIndex(e => new { e.MessageVariantId, e.RelativePath }).IsUnique();
+            entity.HasIndex(e => e.UserMessageVariantId);
+            entity.HasIndex(e => e.AssistantMessageVariantId);
+            entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath }).IsUnique();
+            entity.HasIndex(e => new { e.AssistantMessageVariantId, e.RelativePath }).IsUnique();
         });
 
         modelBuilder.Entity<ContextFileState>(entity =>
