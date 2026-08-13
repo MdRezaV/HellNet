@@ -1389,6 +1389,108 @@ public class PromptEngineServiceTests : IDisposable
         Assert.Equal(FileStateTag.Pending, states.First(s => s.Feature == FeatureFlags.CommitHistory).Tag);
     }
 
+    // ── File State Lifecycle Integration (Copy / Paste / BuildPrompt) ─
+
+    [Fact]
+    public async Task FileStateLifecycle_CopyPasteBuildPrompt_FullIntegration()
+    {
+        const string file1Content = "file one content for integration test";
+        const string file2Content = "file two content for integration test";
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "FILE1"), file1Content);
+        await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "FILE2"), file2Content);
+
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Lifecycle Integration");
+        await chatService.SetContextFileState(contextId, "FILE1", FileStateTag.Pending);
+
+        // ── Test A: Initial copy transitions Pending → InQueue and includes file in prompt ──
+
+        var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "FIRST MESSAGE" };
+        (string? promptA, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptA);
+
+        List<ContextFileState> statesA = await chatService.GetContextFileStates(contextId);
+        ContextFileState? file1StateA = statesA.FirstOrDefault(s => s.RelativePath == "FILE1");
+        Assert.NotNull(file1StateA);
+        Assert.Equal(FileStateTag.InQueue, file1StateA.Tag);
+        Assert.Contains(file1Content, promptA);
+        Assert.Contains("FIRST MESSAGE", promptA);
+
+        // ── Test B: Re-copy with no assistant response keeps InQueue files ──
+
+        request.UserMessage = "FIRST MESSAGE";
+        (string? promptB, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptB);
+
+        List<ContextFileState> statesB = await chatService.GetContextFileStates(contextId);
+        ContextFileState? file1StateB = statesB.FirstOrDefault(s => s.RelativePath == "FILE1");
+        Assert.NotNull(file1StateB);
+        Assert.Equal(FileStateTag.InQueue, file1StateB.Tag);
+        Assert.Contains(file1Content, promptB);
+
+        // ── Test C: AcknowledgePaste transitions InQueue → Added and attaches to variant ──
+
+        await _engine.AcknowledgePaste(workspaceId);
+
+        List<ContextFileState> statesC = await chatService.GetContextFileStates(contextId);
+        ContextFileState? file1StateC = statesC.FirstOrDefault(s => s.RelativePath == "FILE1");
+        Assert.NotNull(file1StateC);
+        Assert.Equal(FileStateTag.Added, file1StateC.Tag);
+
+        Message? lastUserMsg = await _db.Messages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId && m.Role == ChatRole.User)
+            .OrderByDescending(m => m.CreatedAt)
+            .FirstOrDefaultAsync();
+        Assert.NotNull(lastUserMsg);
+
+        MessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
+        Assert.NotNull(activeVariant);
+
+        bool hasFile1OnVariant = await _db.MessageFiles
+            .AnyAsync(f => f.MessageVariantId == activeVariant.Id && f.RelativePath == "FILE1");
+        Assert.True(hasFile1OnVariant);
+
+        // ── Test D: Second copy after paste includes both Added (variant) and new InQueue files ──
+
+        await chatService.SetContextFileState(contextId, "FILE2", FileStateTag.Pending);
+
+        request.UserMessage = "";
+        (string? promptD, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptD);
+
+        List<ContextFileState> statesD = await chatService.GetContextFileStates(contextId);
+        ContextFileState? file2StateD = statesD.FirstOrDefault(s => s.RelativePath == "FILE2");
+        Assert.NotNull(file2StateD);
+        Assert.Equal(FileStateTag.InQueue, file2StateD.Tag);
+
+        Assert.Contains(file1Content, promptD);
+        Assert.Contains(file2Content, promptD);
+        Assert.Contains("FIRST MESSAGE", promptD);
+
+        // ── Test E: Copy with a new non-empty message does NOT include variant Added files ──
+
+        await chatService.SetContextFileState(contextId, "FILE2", FileStateTag.Pending);
+
+        request.UserMessage = "SECOND MESSAGE";
+        (string? promptE, _) = await _engine.BuildPrompt(request);
+
+        Assert.NotNull(promptE);
+
+        List<ContextFileState> statesE = await chatService.GetContextFileStates(contextId);
+        ContextFileState? file2StateE = statesE.FirstOrDefault(s => s.RelativePath == "FILE2");
+        Assert.NotNull(file2StateE);
+        Assert.Equal(FileStateTag.InQueue, file2StateE.Tag);
+
+        Assert.Contains(file2Content, promptE);
+        Assert.DoesNotContain(file1Content, promptE);
+    }
+
     // ── Helper methods ───────────────────────────────────────────────
 
     private async Task<long> CreateTestWorkspace(string path)
