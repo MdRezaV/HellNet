@@ -51,6 +51,7 @@ function App(): React.JSX.Element {
   const fileStatesRef = useRef<FileStates>(new Map())
   const expandedDirsRef = useRef<Set<string>>(new Set())
   const dirStructureTagRef = useRef<FileTag | null>('PND')
+  const workspaceFeaturesRef = useRef<number>(0)
   const isNewChatRef = useRef(false)
   const persistedMsgCountRef = useRef(0)
   const isSwitchingChatRef = useRef(false)
@@ -76,6 +77,10 @@ function App(): React.JSX.Element {
   useEffect(() => {
     dirStructureTagRef.current = dirStructureTag
   }, [dirStructureTag])
+
+  useEffect(() => {
+    workspaceFeaturesRef.current = workspaceFeatures
+  }, [workspaceFeatures])
 
   const loadWorkspaceState = useCallback(async (wsId: number): Promise<void> => {
     try {
@@ -392,6 +397,10 @@ function App(): React.JSX.Element {
           ContextId: parseInt(ctxId, 10),
           WorkspaceId: workspaceId
         })
+        await apiPost('/workspace/update-features', {
+          WorkspaceId: workspaceId,
+          Features: workspaceFeaturesRef.current
+        })
       }
       resetPreprocessCache()
       chatRef.current?.loadChat([])
@@ -456,9 +465,10 @@ function App(): React.JSX.Element {
             }
             setFileStates(fsMap)
 
-            const restoredTag = context.features & 1 ? 'PND' : null
-            setDirStructureTag(restoredTag)
-            dirStructureTagRef.current = restoredTag
+                      setWorkspaceFeatures(context.features)
+          const restoredTag = context.features & 1 ? 'PND' : null
+          setDirStructureTag(restoredTag)
+          dirStructureTagRef.current = restoredTag
 
             const activePath = await apiGet<Array<{
               id: number
@@ -553,9 +563,16 @@ function App(): React.JSX.Element {
     if (workspaceId) {
       const newFeatures = (workspaceFeatures & ~1) | (tag !== null ? 1 : 0)
       setWorkspaceFeatures(newFeatures)
-      apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
-        console.error('Failed to sync dir structure tag:', e)
-      )
+      const ctxId = activeChatIdRef.current
+      if (ctxId) {
+        apiPost('/chat/context/update-features', { Id: parseInt(ctxId, 10), Features: newFeatures }).catch((e) =>
+          console.error('Failed to sync dir structure tag to context:', e)
+        )
+      } else {
+        apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
+          console.error('Failed to sync dir structure tag:', e)
+        )
+      }
     }
   }, [workspaceId, workspaceFeatures])
 
@@ -614,28 +631,32 @@ const handleFileStateUpdate = useCallback(async () => {
     setChatHistoryKey((k) => k + 1)
   }, [])
 
-  const handleContextResolved = useCallback(async (contextId: string): Promise<void> => {
-  setActiveChatId(contextId)
-  activeChatIdRef.current = contextId
-  setChatHistoryKey((k) => k + 1)
-  if (workspaceId) {
-    try {
-      await apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
-        ContextId: parseInt(contextId, 10),
-        WorkspaceId: workspaceId
-      })
-      setFileStates((prev) => {
-        const next = new Map(prev)
-        for (const [k, v] of next) {
-          if (v === 'PND') next.set(k, 'INQ')
-        }
-        return next
-      })
-    } catch (e) {
-      console.error('Failed to copy workspace file states to context:', e)
+    const handleContextResolved = useCallback(async (contextId: string): Promise<void> => {
+    setActiveChatId(contextId)
+    activeChatIdRef.current = contextId
+    setChatHistoryKey((k) => k + 1)
+    if (workspaceId) {
+      try {
+        await apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
+          ContextId: parseInt(contextId, 10),
+          WorkspaceId: workspaceId
+        })
+        await apiPost('/chat/context/update-features', {
+          Id: parseInt(contextId, 10),
+          Features: workspaceFeaturesRef.current
+        })
+        setFileStates((prev) => {
+          const next = new Map(prev)
+          for (const [k, v] of next) {
+            if (v === 'PND') next.set(k, 'INQ')
+          }
+          return next
+        })
+      } catch (e) {
+        console.error('Failed to copy workspace file states to context:', e)
+      }
     }
-  }
-}, [workspaceId])
+  }, [workspaceId])
 
   const handleMessagesChange = useCallback(
     (msgs: ChatMessage[], _modeLabel: string, _task: string): void => {
