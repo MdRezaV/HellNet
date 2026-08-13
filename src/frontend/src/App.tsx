@@ -28,7 +28,7 @@ function App(): React.JSX.Element {
   const { leftWidth, rightWidth, layoutRef, startResizeLeft, startResizeRight } =
     useResizableLayout()
   const { withLoading } = useLoading()
-  const { settings, reloadSettings } = useSettings()
+  const { reloadSettings } = useSettings()
   const [workspace, setWorkspace] = useState<string | null>(null)
   const [workspaceId, setWorkspaceId] = useState<number | null>(null)
   const [fileStates, setFileStates] = useState<FileStates>(new Map())
@@ -394,15 +394,7 @@ setWorkspaceFeatures(5)
     latestCopyFnRef.current?.()
   }, [])
 
-  const autoCopyRef = useRef(settings.autoCopy)
-  useEffect(() => {
-    autoCopyRef.current = settings.autoCopy
-  }, [settings.autoCopy])
-
   const handleUserSend = useCallback(() => {
-    if (autoCopyRef.current) {
-      latestCopyFnRef.current?.()
-    }
   }, [])
 
   const handleNewChat = useCallback(async (): Promise<void> => {
