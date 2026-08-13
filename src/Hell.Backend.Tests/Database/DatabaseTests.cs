@@ -154,7 +154,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
         DbInitializer.EnsureCreated(context);
 
         string userVersion = GetPragma(context, "user_version");
-        Assert.Equal("16", userVersion);
+        Assert.Equal("17", userVersion);
     }
 
     [Fact]
@@ -180,6 +180,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
         Assert.Contains("ContentBlocks", tables);
         Assert.Contains("MessageFiles", tables);
         Assert.Contains("ContextFileStates", tables);
+        Assert.Contains("ContextFeatureStates", tables);
         Assert.Contains("ContextExpandedDirs", tables);
     }
 
@@ -202,7 +203,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
         DbInitializer.EnsureCreated(context);
 
         string userVersion = GetPragma(context, "user_version");
-        Assert.Equal("16", userVersion);
+        Assert.Equal("17", userVersion);
     }
 
     [Fact]
@@ -214,7 +215,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
             setupContext.Database.EnsureCreated();
             setupContext.Database.OpenConnection();
             using DbCommand cmd = setupContext.Database.GetDbConnection().CreateCommand();
-            cmd.CommandText = "PRAGMA user_version = 16;";
+            cmd.CommandText = "PRAGMA user_version = 17;";
             cmd.ExecuteNonQuery();
 
             // Insert a marker row

@@ -16,7 +16,7 @@ public class ChatContextServiceTests : IDisposable
     public ChatContextServiceTests()
     {
         (_db, _connection) = TestHelpers.CreateInMemoryDbContext();
-        _service = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), new OutputParserService());
+        _service = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), new OutputParserService(), new NotificationHub());
         _tempDir = Path.Combine(Path.GetTempPath(), Guid.NewGuid().ToString());
         Directory.CreateDirectory(_tempDir);
     }
@@ -268,7 +268,183 @@ public class ChatContextServiceTests : IDisposable
         Assert.False(msg.Variants.First(v => v.Id == newVariantId).IsActive);
     }
 
-    // ── (7) ApplyBlock with FileCreate ────────────────────────────────
+    // ── (7) Feature State Lifecycle ──────────────────────────────────
+
+    [Fact]
+    public async Task CopyWorkspaceFeatureStatesToContext_CopiesAsInQueue()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        // Set workspace-level feature state
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+        await _service.CopyWorkspaceFeatureStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.InQueue, state.Tag);
+        Assert.Equal(ctx.Id, state.ChatContextId);
+    }
+
+    [Fact]
+    public async Task CopyWorkspaceFeatureStatesToContext_DoesNotOverwriteExisting()
+    {
+        Workspace ws = await SeedWorkspace();
+
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        // Pre-set context-level state
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Added
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyWorkspaceFeatureStatesToContext(ws.Id, ctx.Id);
+
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.ProjectMd);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task CopyContextFeatureStatesToWorkspace_CopiesAsPending()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            Feature = FeatureFlags.CommitHistory, Tag = FileStateTag.Added
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyContextFeatureStatesToWorkspace(ctx.Id);
+
+        ContextFeatureState? wsState = await _db.ContextFeatureStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.Feature == FeatureFlags.CommitHistory);
+        Assert.NotNull(wsState);
+        Assert.Equal(FileStateTag.Pending, wsState.Tag);
+    }
+
+    [Fact]
+    public async Task CopyContextFeatureStatesToWorkspace_RemovesStaleWorkspaceStates()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        // Workspace has a feature not in context
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = 0,
+            Feature = FeatureFlags.ChatHistory, Tag = FileStateTag.Pending
+        });
+        // Context has a different feature
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.InQueue
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.CopyContextFeatureStatesToWorkspace(ctx.Id);
+
+        // Stale workspace state should be removed
+        ContextFeatureState? staleState = await _db.ContextFeatureStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.Feature == FeatureFlags.ChatHistory);
+        Assert.Null(staleState);
+
+        // Context feature should be copied as Pending
+        ContextFeatureState? copiedState = await _db.ContextFeatureStates
+            .FirstOrDefaultAsync(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0 && f.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(copiedState);
+        Assert.Equal(FileStateTag.Pending, copiedState.Tag);
+    }
+
+    [Fact]
+    public async Task ProcessAIResponse_FeatureInQueueTransitionsToAdded()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello") };
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
+
+        // Set feature state to InQueue
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.InQueue
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.ProcessAIResponse(messageId, ws.Id, "Some AI response");
+
+        _db.ChangeTracker.Clear();
+        ContextFeatureState? state = await _db.ContextFeatureStates
+            .FirstOrDefaultAsync(f => f.ChatContextId == ctx.Id && f.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task ProcessAIResponse_FeaturePendingRemainsPending()
+    {
+        Workspace ws = await SeedWorkspace(_tempDir);
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello") };
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
+
+        _db.ContextFeatureStates.Add(new ContextFeatureState
+        {
+            WorkspaceId = ws.Id, ChatContextId = ctx.Id,
+            Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Pending
+        });
+        await _db.SaveChangesAsync();
+
+        await _service.ProcessAIResponse(messageId, ws.Id, "Some AI response");
+
+        _db.ChangeTracker.Clear();
+        ContextFeatureState? state = await _db.ContextFeatureStates
+            .FirstOrDefaultAsync(f => f.ChatContextId == ctx.Id && f.Feature == FeatureFlags.ProjectMd);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    [Fact]
+    public async Task BatchSetContextFeatureStates_AddedNotResetToPending()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        await _service.BatchSetContextFeatureStates(ctx.Id, [(FeatureFlags.DirectoryStructure, FileStateTag.Added)]);
+        await _service.BatchSetContextFeatureStates(ctx.Id, [(FeatureFlags.DirectoryStructure, FileStateTag.Pending)]);
+
+        List<ContextFeatureState> states = await _service.GetContextFeatureStates(ctx.Id);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    // ── (8) ApplyBlock with FileCreate ────────────────────────────────
 
     [Fact]
     public async Task ApplyBlock_FileCreate_WritesFileAndSetsIsApplied()

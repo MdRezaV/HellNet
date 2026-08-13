@@ -30,22 +30,22 @@ public class PromptEngineServiceTests : IDisposable
         _fileSystemService = new FileSystemService(_ignoreRuleService);
         _outputParserService = new OutputParserService();
 
-        var services = new ServiceCollection();
+                var services = new ServiceCollection();
         services.AddSingleton(_db);
         services.AddSingleton(_fileSystemService);
         services.AddSingleton(_ignoreRuleService);
         services.AddSingleton(_outputParserService);
+        services.AddSingleton<NotificationHub>();
         services.AddScoped<WorkspaceService>();
         services.AddScoped<ChatContextService>();
         services.AddSingleton<SettingsService>();
         services.AddSingleton<PromptEngineService>();
         services.AddLogging(builder => builder.AddDebug());
-
         _serviceProvider = services.BuildServiceProvider();
         _scopeFactory = TestHelpers.CreateMockScopeFactory(_serviceProvider);
 
-        _workspaceService = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>(), _fileSystemService);
-        _engine = new PromptEngineService(_fileSystemService, _scopeFactory, TestHelpers.CreateMockLogger<PromptEngineService>());
+        _workspaceService = new WorkspaceService(_db, TestHelpers.CreateMockLogger<WorkspaceService>(), _fileSystemService, new NotificationHub());
+        _engine = new PromptEngineService(_fileSystemService, _scopeFactory, TestHelpers.CreateMockLogger<PromptEngineService>(), new NotificationHub());
 
         _tempWorkspace = Path.Combine(Path.GetTempPath(), $"hell_prompt_test_{Guid.NewGuid()}");
         Directory.CreateDirectory(_tempWorkspace);
@@ -111,43 +111,39 @@ public class PromptEngineServiceTests : IDisposable
 
     // ── BuildPrompt ──────────────────────────────────────────────────
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WithNonExistentWorkspace_ReturnsNull()
     {
         var request = new BuildPromptRequest { WorkspaceId = 99999, UserMessage = "Hello" };
-
-        string? result = await _engine.BuildPrompt(request);
-
+        (string? result, _) = await _engine.BuildPrompt(request);
         Assert.Null(result);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WithValidWorkspace_ReturnsPrompt()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Hello world" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Hello world", result);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_ContainsProjectMdSection()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("PROJECT.md is empty.", result);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WithProjectMdFile_ContainsContent()
     {
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "PROJECT.md"), "# Project Rules\nUse tabs.");
@@ -155,35 +151,32 @@ public class PromptEngineServiceTests : IDisposable
         await _workspaceService.UpdateFeatures(workspaceId, FeatureFlags.ProjectMd);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("# Project Rules", result);
         Assert.Contains("Use tabs.", result);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_ContainsUserMessage()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Fix the login bug" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Fix the login bug", result);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_ContainsContextSection()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("<context>", result);
@@ -256,7 +249,7 @@ public class PromptEngineServiceTests : IDisposable
         Assert.Equal(ChatRole.User, msg.Role);
     }
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WithDirectoryStructureFeature_IncludesTree()
     {
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "index.ts"), "console.log('hi');");
@@ -266,8 +259,7 @@ public class PromptEngineServiceTests : IDisposable
         await _workspaceService.UpdateFeatures(workspaceId, FeatureFlags.DirectoryStructure);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("index.ts", result);
@@ -346,11 +338,11 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "file1.ts"), "content1");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "file1.ts", FileStateTag.Pending);
 
-        await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         List<ContextFileState> states = await chatService.GetContextFileStates(contextId);
         ContextFileState? fileState = states.FirstOrDefault(s => s.RelativePath == "file1.ts");
@@ -364,11 +356,11 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "queued.ts"), "queued content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "queued.ts", FileStateTag.InQueue);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.Contains(files, f => f.Path == "queued.ts");
         Assert.Contains(files, f => f.Content == "queued content");
@@ -380,11 +372,11 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "added.ts"), "added content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.DoesNotContain(files, f => f.Path == "added.ts");
     }
@@ -395,11 +387,11 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "pending.ts"), "pending content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.Contains(files, f => f.Path == "pending.ts");
         Assert.Contains(files, f => f.Content == "pending content");
@@ -413,13 +405,13 @@ public class PromptEngineServiceTests : IDisposable
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "b.ts"), "b");
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "c.ts"), "c");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.Pending);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
         await chatService.SetContextFileState(contextId, "c.ts", FileStateTag.Added);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.Equal(2, files.Count);
         Assert.Contains(files, f => f.Path == "a.ts");
@@ -433,7 +425,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "variant-file.ts"), "variant content");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message with file
@@ -442,25 +434,24 @@ public class PromptEngineServiceTests : IDisposable
         // Create assistant message after user
         await chatService.AddMessage(contextId, GetActiveVariantId(userMsgId), ChatRole.Assistant, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"response\"}", "response")]);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, true);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, true);
 
         Assert.Contains(files, f => f.Path == "variant-file.ts");
     }
 
-    [Fact]
+        [Fact]
     public async Task ResolveFilesForPrompt_WithVariantFilesFalse_DoesNotIncludeVariantFiles()
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "variant-file2.ts"), "variant content 2");
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         long userMsgId = await chatService.AddMessage(contextId, null, ChatRole.User, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"hello\"}", "hello")], [new MessageFileInput("variant-file2.ts")]);
-
         await chatService.AddMessage(contextId, GetActiveVariantId(userMsgId), ChatRole.Assistant, [new ContentBlockInput(ContentBlockType.Text, "{\"text\":\"response\"}", "response")]);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.DoesNotContain(files, f => f.Path == "variant-file2.ts");
     }
@@ -470,11 +461,11 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "nonexistent.ts", FileStateTag.InQueue);
 
-        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, _tempWorkspace, false);
+        List<FileContextDto> files = await _engine.ResolveFilesForPrompt(chatService, contextId, workspaceId, _tempWorkspace, false);
 
         Assert.DoesNotContain(files, f => f.Path == "nonexistent.ts");
     }
@@ -486,7 +477,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         ChatContext? ctx = await _db.ChatContexts.FindAsync(contextId);
@@ -506,7 +497,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
@@ -519,7 +510,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message
@@ -545,7 +536,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Set context features
@@ -578,7 +569,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
 
         // Create user message only (last message is user, not assistant)
@@ -603,7 +594,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "file.ts", FileStateTag.InQueue);
 
@@ -620,7 +611,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
@@ -637,7 +628,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
@@ -654,7 +645,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.InQueue);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
@@ -692,7 +683,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "added.ts", FileStateTag.Added);
 
@@ -709,7 +700,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "queued.ts", FileStateTag.InQueue);
 
@@ -726,7 +717,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "pending.ts", FileStateTag.Pending);
 
@@ -743,7 +734,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long contextId = await chatService.CreateChatContext(workspaceId, "Test");
         await chatService.SetContextFileState(contextId, "a.ts", FileStateTag.Added);
         await chatService.SetContextFileState(contextId, "b.ts", FileStateTag.InQueue);
@@ -780,7 +771,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         await chatService.CreateChatContext(workspaceId, "Test");
 
         await _engine.SetMode(workspaceId, ChatMode.Planning);
@@ -796,7 +787,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         await chatService.CreateChatContext(workspaceId, "Test");
 
         await _engine.SetMode(workspaceId, ChatMode.Initialize);
@@ -812,7 +803,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         long firstId = await chatService.CreateChatContext(workspaceId, "First");
 
         // Small delay to ensure different timestamps
@@ -1110,7 +1101,7 @@ public class PromptEngineServiceTests : IDisposable
 
     // ── Integration: BuildPrompt with file context ───────────────────
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WithPendingFiles_IncludesFileContent()
     {
         await File.WriteAllTextAsync(Path.Combine(_tempWorkspace, "app.ts"), "const x = 1;");
@@ -1120,8 +1111,7 @@ public class PromptEngineServiceTests : IDisposable
         await _workspaceService.SetFileState(workspaceId, "app.ts", FileStateTag.Pending);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Review this file" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("const x = 1;", result);
@@ -1140,7 +1130,7 @@ public class PromptEngineServiceTests : IDisposable
         ChatContext? ctx = await _db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).FirstOrDefaultAsync();
         Assert.NotNull(ctx);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         List<Message> path = await chatService.GetActivePath(ctx.Id);
         if (path.Count > 0)
         {
@@ -1149,7 +1139,7 @@ public class PromptEngineServiceTests : IDisposable
         }
 
         request.UserMessage = "Second";
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
 
         Assert.NotNull(result);
         Assert.Contains("Second", result);
@@ -1157,7 +1147,7 @@ public class PromptEngineServiceTests : IDisposable
 
     // ── Edge cases ───────────────────────────────────────────────────
 
-    [Fact]
+        [Fact]
     public async Task BuildPrompt_WorkspaceWithSpecialCharsInPath()
     {
         string specialPath = Path.Combine(_tempWorkspace, "dir with spaces & symbols");
@@ -1165,8 +1155,7 @@ public class PromptEngineServiceTests : IDisposable
         long workspaceId = await CreateTestWorkspace(specialPath);
 
         var request = new BuildPromptRequest { WorkspaceId = workspaceId, UserMessage = "Test" };
-
-        string? result = await _engine.BuildPrompt(request);
+        (string? result, _) = await _engine.BuildPrompt(request);
         Assert.NotNull(result);
     }
 
@@ -1175,7 +1164,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         await chatService.CreateChatContext(workspaceId, "Empty");
 
         Exception? exception = await Record.ExceptionAsync(() => Task.Run(() => _engine.AcknowledgePaste(workspaceId)));
@@ -1187,7 +1176,7 @@ public class PromptEngineServiceTests : IDisposable
     {
         long workspaceId = await CreateTestWorkspace(_tempWorkspace);
 
-        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService);
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
         await chatService.CreateChatContext(workspaceId, "Empty");
 
         Exception? exception = await Record.ExceptionAsync(() => Task.Run(() => _engine.ResetSession(workspaceId)));
@@ -1206,6 +1195,198 @@ public class PromptEngineServiceTests : IDisposable
             Assert.Equal(first[i].Id, second[i].Id);
             Assert.Equal(first[i].Label, second[i].Label);
         }
+    }
+
+    // ── Feature State Lifecycle ─────────────────────────────────────
+
+    [Fact]
+    public async Task ResolveFeaturesForPrompt_PendingFeatures_TransitionToInQueue()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.DirectoryStructure, FileStateTag.Pending)]);
+
+        await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? featureState = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(featureState);
+        Assert.Equal(FileStateTag.InQueue, featureState.Tag);
+    }
+
+    [Fact]
+    public async Task ResolveFeaturesForPrompt_InQueueFeatures_AreIncluded()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.ProjectMd, FileStateTag.InQueue)]);
+
+        FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
+
+        Assert.True(result.HasFlag(FeatureFlags.ProjectMd));
+    }
+
+    [Fact]
+    public async Task ResolveFeaturesForPrompt_AddedFeatures_AreNotIncluded()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.CommitHistory, FileStateTag.Added)]);
+
+        FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
+
+        Assert.False(result.HasFlag(FeatureFlags.CommitHistory));
+    }
+
+    [Fact]
+    public async Task ResolveFeaturesForPrompt_MixedStates_OnlyPendingAndInQueueIncluded()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId,
+        [
+            (FeatureFlags.DirectoryStructure, FileStateTag.Pending),
+            (FeatureFlags.ProjectMd, FileStateTag.InQueue),
+            (FeatureFlags.CommitHistory, FileStateTag.Added)
+        ]);
+
+        FeatureFlags result = await _engine.ResolveFeaturesForPrompt(chatService, contextId, false);
+
+        Assert.True(result.HasFlag(FeatureFlags.DirectoryStructure));
+        Assert.True(result.HasFlag(FeatureFlags.ProjectMd));
+        Assert.False(result.HasFlag(FeatureFlags.CommitHistory));
+    }
+
+    [Fact]
+    public async Task AcknowledgePaste_FeatureInQueueTransitionsToAdded()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.DirectoryStructure, FileStateTag.InQueue)]);
+
+        await _engine.AcknowledgePaste(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task AcknowledgePaste_FeaturePendingRemainsPending()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.ProjectMd, FileStateTag.Pending)]);
+
+        await _engine.AcknowledgePaste(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.ProjectMd);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    [Fact]
+    public async Task AcknowledgePaste_FeatureAddedRemainsAdded()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.CommitHistory, FileStateTag.Added)]);
+
+        await _engine.AcknowledgePaste(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.CommitHistory);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Added, state.Tag);
+    }
+
+    [Fact]
+    public async Task ResetSession_FeatureAddedTransitionsToPending()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.DirectoryStructure, FileStateTag.Added)]);
+
+        await _engine.ResetSession(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.DirectoryStructure);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    [Fact]
+    public async Task ResetSession_FeatureInQueueTransitionsToPending()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.ProjectMd, FileStateTag.InQueue)]);
+
+        await _engine.ResetSession(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.ProjectMd);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    [Fact]
+    public async Task ResetSession_FeaturePendingRemainsPending()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId, [(FeatureFlags.CommitHistory, FileStateTag.Pending)]);
+
+        await _engine.ResetSession(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        ContextFeatureState? state = states.FirstOrDefault(s => s.Feature == FeatureFlags.CommitHistory);
+        Assert.NotNull(state);
+        Assert.Equal(FileStateTag.Pending, state.Tag);
+    }
+
+    [Fact]
+    public async Task ResetSession_FeatureMixedStates_OnlyAddedAndInQueueReset()
+    {
+        long workspaceId = await CreateTestWorkspace(_tempWorkspace);
+
+        var chatService = new ChatContextService(_db, TestHelpers.CreateMockLogger<ChatContextService>(), _outputParserService, new NotificationHub());
+        long contextId = await chatService.CreateChatContext(workspaceId, "Test");
+        await chatService.BatchSetContextFeatureStates(contextId,
+        [
+            (FeatureFlags.DirectoryStructure, FileStateTag.Added),
+            (FeatureFlags.ProjectMd, FileStateTag.InQueue),
+            (FeatureFlags.CommitHistory, FileStateTag.Pending)
+        ]);
+
+        await _engine.ResetSession(workspaceId);
+
+        List<ContextFeatureState> states = await chatService.GetContextFeatureStates(contextId);
+        Assert.Equal(FileStateTag.Pending, states.First(s => s.Feature == FeatureFlags.DirectoryStructure).Tag);
+        Assert.Equal(FileStateTag.Pending, states.First(s => s.Feature == FeatureFlags.ProjectMd).Tag);
+        Assert.Equal(FileStateTag.Pending, states.First(s => s.Feature == FeatureFlags.CommitHistory).Tag);
     }
 
     // ── Helper methods ───────────────────────────────────────────────

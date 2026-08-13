@@ -98,6 +98,7 @@ public static class TestHelpers
 
         builder.Services.AddDbContext<HellDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
 
+        builder.Services.AddSingleton<NotificationHub>();
         builder.Services.AddScoped<WorkspaceService>();
         builder.Services.AddScoped<ChatContextService>();
         builder.Services.AddSingleton<IgnoreRuleService>();

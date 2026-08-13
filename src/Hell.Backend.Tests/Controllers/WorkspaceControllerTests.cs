@@ -68,17 +68,15 @@ public class WorkspaceControllerTests : IAsyncLifetime
         return result["id"];
     }
 
-    private async Task<Dictionary<string, int>> GetFileStateTags(long workspaceId)
+        private async Task<Dictionary<string, int>> GetFileStateTags(long workspaceId)
     {
         HttpResponseMessage resp = await GetMsgPack($"/api/workspace/{workspaceId}/state");
         resp.EnsureSuccessStatusCode();
         byte[] bytes = await resp.Content.ReadAsByteArrayAsync();
         var state = MessagePackSerializer.Deserialize<Dictionary<string, object>>(bytes, MessagePackHelper.Options);
-
         var result = new Dictionary<string, int>();
         if (state == null) return result;
         if (!state.TryGetValue("fileStates", out object? fsObj) || fsObj == null) return result;
-
         if (fsObj is IEnumerable<object> items)
         {
             foreach (object? item in items)
@@ -91,7 +89,30 @@ public class WorkspaceControllerTests : IAsyncLifetime
                 }
             }
         }
+        return result;
+    }
 
+    private async Task<Dictionary<int, int>> GetFeatureStateTags(long workspaceId)
+    {
+        HttpResponseMessage resp = await GetMsgPack($"/api/workspace/{workspaceId}/state");
+        resp.EnsureSuccessStatusCode();
+        byte[] bytes = await resp.Content.ReadAsByteArrayAsync();
+        var state = MessagePackSerializer.Deserialize<Dictionary<string, object>>(bytes, MessagePackHelper.Options);
+        var result = new Dictionary<int, int>();
+        if (state == null) return result;
+        if (!state.TryGetValue("featureStates", out object? fsObj) || fsObj == null) return result;
+        if (fsObj is IEnumerable<object> items)
+        {
+            foreach (object? item in items)
+            {
+                if (item is Dictionary<object, object> entry)
+                {
+                    int feature = Convert.ToInt32(entry.GetValueOrDefault("feature") ?? 0);
+                    int tag = Convert.ToInt32(entry.GetValueOrDefault("tag") ?? 0);
+                    result[feature] = tag;
+                }
+            }
+        }
         return result;
     }
 
@@ -1107,14 +1128,168 @@ public class WorkspaceControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
     }
 
-    [Fact]
+        [Fact]
     public async Task ToggleFileState_EmptyRelativePath_Returns400()
     {
         long id = await TouchWorkspace("/tmp/toggle-empty-path");
-
         HttpResponseMessage resp = await PostMsgPack("/api/workspace/file-state/toggle",
             new WorkspaceController.ToggleFileStateRequest(id, "", false, true));
-
         Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    // ── POST /api/workspace/feature-state/batch-set ─────────────────
+
+    [Fact]
+    public async Task FeatureStateBatchSet_ValidRequest_ReturnsOk()
+    {
+        long id = await TouchWorkspace("/tmp/feat-batch");
+        var states = new List<WorkspaceController.FeatureStateEntryDto>
+        {
+            new(FeatureFlags.DirectoryStructure, FileStateTag.Pending),
+            new(FeatureFlags.ProjectMd, FileStateTag.InQueue)
+        };
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, states));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchSet_InvalidWorkspaceId_Returns400()
+    {
+        var states = new List<WorkspaceController.FeatureStateEntryDto> { new(FeatureFlags.DirectoryStructure, FileStateTag.Pending) };
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(0, states));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchSet_NullStates_Returns400()
+    {
+        long id = await TouchWorkspace("/tmp/feat-batch-null");
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, null!));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchSet_EmptyStates_Returns400()
+    {
+        long id = await TouchWorkspace("/tmp/feat-batch-empty");
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, []));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchSet_AddedNotResetToPending()
+    {
+        long id = await TouchWorkspace("/tmp/feat-batch-added");
+
+        var setAdded = new List<WorkspaceController.FeatureStateEntryDto> { new(FeatureFlags.ProjectMd, FileStateTag.Added) };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, setAdded));
+
+        var setPending = new List<WorkspaceController.FeatureStateEntryDto> { new(FeatureFlags.ProjectMd, FileStateTag.Pending) };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, setPending));
+
+        Dictionary<int, int> tags = await GetFeatureStateTags(id);
+        Assert.True(tags.ContainsKey((int)FeatureFlags.ProjectMd));
+        Assert.Equal((int)FileStateTag.Added, tags[(int)FeatureFlags.ProjectMd]);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchSet_CheckCreatesPending()
+    {
+        long id = await TouchWorkspace("/tmp/feat-batch-check");
+
+        var states = new List<WorkspaceController.FeatureStateEntryDto> { new(FeatureFlags.CommitHistory, FileStateTag.Pending) };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, states));
+
+        Dictionary<int, int> tags = await GetFeatureStateTags(id);
+        Assert.True(tags.ContainsKey((int)FeatureFlags.CommitHistory));
+        Assert.Equal((int)FileStateTag.Pending, tags[(int)FeatureFlags.CommitHistory]);
+    }
+
+    // ── POST /api/workspace/feature-state/batch-remove ──────────────
+
+    [Fact]
+    public async Task FeatureStateBatchRemove_ValidRequest_ReturnsOk()
+    {
+        long id = await TouchWorkspace("/tmp/feat-rm");
+        var states = new List<WorkspaceController.FeatureStateEntryDto> { new(FeatureFlags.DirectoryStructure, FileStateTag.Pending) };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, states));
+
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-remove",
+            new WorkspaceController.BatchRemoveFeatureStatesRequest(id, [FeatureFlags.DirectoryStructure]));
+        Assert.Equal(HttpStatusCode.OK, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchRemove_InvalidWorkspaceId_Returns400()
+    {
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-remove",
+            new WorkspaceController.BatchRemoveFeatureStatesRequest(0, [FeatureFlags.DirectoryStructure]));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchRemove_NullFeatures_Returns400()
+    {
+        long id = await TouchWorkspace("/tmp/feat-rm-null");
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-remove",
+            new WorkspaceController.BatchRemoveFeatureStatesRequest(id, null!));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchRemove_EmptyFeatures_Returns400()
+    {
+        long id = await TouchWorkspace("/tmp/feat-rm-empty");
+        HttpResponseMessage resp = await PostMsgPack("/api/workspace/feature-state/batch-remove",
+            new WorkspaceController.BatchRemoveFeatureStatesRequest(id, []));
+        Assert.Equal(HttpStatusCode.BadRequest, resp.StatusCode);
+    }
+
+    [Fact]
+    public async Task FeatureStateBatchRemove_RemovesFromState()
+    {
+        long id = await TouchWorkspace("/tmp/feat-rm-verify");
+        var states = new List<WorkspaceController.FeatureStateEntryDto>
+        {
+            new(FeatureFlags.DirectoryStructure, FileStateTag.Pending),
+            new(FeatureFlags.ProjectMd, FileStateTag.InQueue)
+        };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, states));
+
+        await PostMsgPack("/api/workspace/feature-state/batch-remove",
+            new WorkspaceController.BatchRemoveFeatureStatesRequest(id, [FeatureFlags.DirectoryStructure]));
+
+        Dictionary<int, int> tags = await GetFeatureStateTags(id);
+        Assert.False(tags.ContainsKey((int)FeatureFlags.DirectoryStructure));
+        Assert.True(tags.ContainsKey((int)FeatureFlags.ProjectMd));
+    }
+
+    // ── GET /api/workspace/{id}/state with feature states ───────────
+
+    [Fact]
+    public async Task GetState_WithFeatureStates_ReturnsFeatureStates()
+    {
+        long id = await TouchWorkspace("/tmp/state-feat");
+        var states = new List<WorkspaceController.FeatureStateEntryDto>
+        {
+            new(FeatureFlags.DirectoryStructure, FileStateTag.Pending),
+            new(FeatureFlags.CommitHistory, FileStateTag.Added)
+        };
+        await PostMsgPack("/api/workspace/feature-state/batch-set",
+            new WorkspaceController.BatchSetFeatureStatesRequest(id, states));
+
+        Dictionary<int, int> tags = await GetFeatureStateTags(id);
+        Assert.Equal(2, tags.Count);
+        Assert.Equal((int)FileStateTag.Pending, tags[(int)FeatureFlags.DirectoryStructure]);
+        Assert.Equal((int)FileStateTag.Added, tags[(int)FeatureFlags.CommitHistory]);
     }
 }
