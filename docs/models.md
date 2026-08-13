@@ -43,46 +43,70 @@ Represents a single conversation session within a workspace.
 | `Workspace` | `Workspace` | Navigation property. |
 | `ParentContext` | `ChatContext?` | Navigation to parent (for sub-tasks). |
 | `SubTasks` | `ICollection<ChatContext>` | Child sub-contexts. |
-| `Messages` | `ICollection<Message>` | Messages in this context. |
+| `UserMessages` | `ICollection<UserMessage>` | User messages in this context. |
+| `AssistantMessages` | `ICollection<AssistantMessage>` | Assistant messages in this context. |
 
 Max per workspace: `100` (`ChatContext.MaxPerWorkspace`).
 
-### Message
+### UserMessage
 
-A single message position in the conversation tree.
+A user message position in the conversation sequence.
 
 | Property | Type | Description |
 |---|---|---|
 | `Id` | `long` | Primary key. |
 | `ContextId` | `long` | FK to owning `ChatContext`. |
-| `ParentVariantId` | `long?` | The variant this message follows; null for root messages. |
-| `Role` | `ChatRole` | User or Assistant. |
+| `OrderIndex` | `int` | Position of this message within the context sequence. |
 | `CreatedAt` | `long` | Unix timestamp (ms). |
 | `Context` | `ChatContext` | Navigation property. |
-| `ParentVariant` | `MessageVariant?` | Navigation to the parent variant. |
-| `Variants` | `ICollection<MessageVariant>` | All variants at this message position. |
+| `Variants` | `ICollection<UserMessageVariant>` | Variants of this user message. |
 
-### MessageVariant
+### AssistantMessage
 
-A specific version of a message (supports editing/branching).
+An assistant message position in the conversation sequence.
 
 | Property | Type | Description |
 |---|---|---|
 | `Id` | `long` | Primary key. |
-| `MessageId` | `long` | FK to parent `Message`. |
+| `ContextId` | `long` | FK to owning `ChatContext`. |
+| `OrderIndex` | `int` | Position of this message within the context sequence. |
+| `CreatedAt` | `long` | Unix timestamp (ms). |
+| `Context` | `ChatContext` | Navigation property. |
+| `Variants` | `ICollection<AssistantMessageVariant>` | Variants of this assistant message. |
+
+### UserMessageVariant
+
+A specific version of a user message (supports editing/branching).
+
+| Property | Type | Description |
+|---|---|---|
+| `Id` | `long` | Primary key. |
+| `UserMessageId` | `long` | FK to parent `UserMessage`. |
 | `VariantIndex` | `int` | Distinguishes variants (0 = original, 1 = first edit, …). |
 | `IsActive` | `bool` | Whether this is the currently active variant. |
 | `CreatedAt` | `long` | Unix timestamp (ms). |
-| `AddedFeatures` | `FeatureFlags` | Features newly enabled at this variant. |
-| `RemovedFeatures` | `FeatureFlags` | Features disabled at this variant. |
-| `Message` | `Message` | Navigation property. |
-| `ContentBlocks` | `ICollection<ContentBlock>` | Ordered content blocks. |
+| `Text` | `string` | The user's message text content. |
+| `AddedFeatures` | `FeatureFlags` | Features newly enabled at this variant (positive diff). |
+| `UserMessage` | `UserMessage` | Navigation property. |
 | `Files` | `ICollection<MessageFile>` | Files attached to this variant. |
-| `Children` | `ICollection<Message>` | Child messages following this variant. |
+
+### AssistantMessageVariant
+
+A specific version of an assistant message (supports editing/branching).
+
+| Property | Type | Description |
+|---|---|---|
+| `Id` | `long` | Primary key. |
+| `AssistantMessageId` | `long` | FK to parent `AssistantMessage`. |
+| `VariantIndex` | `int` | Distinguishes variants (0 = original, 1 = first edit, …). |
+| `IsActive` | `bool` | Whether this is the currently active variant. |
+| `CreatedAt` | `long` | Unix timestamp (ms). |
+| `AssistantMessage` | `AssistantMessage` | Navigation property. |
+| `ContentBlocks` | `ICollection<ContentBlock>` | Ordered content blocks. |
 
 ### ContentBlock
 
-A single typed content unit within a message variant.
+A single typed content unit within an assistant message variant.
 
 | Property | Type | Description |
 |---|---|---|
@@ -116,16 +140,16 @@ A single typed content unit within a message variant.
 
 ### MessageFile
 
-Tracks a file attached to a message variant.
+Tracks a file attached to a user message variant.
 
 | Property | Type | Description |
 |---|---|---|
 | `Id` | `long` | Primary key. |
-| `MessageVariantId` | `long` | FK to parent `MessageVariant`. |
+| `UserMessageVariantId` | `long` | FK to parent `UserMessageVariant`. |
 | `RelativePath` | `string` (max 2048) | Path relative to workspace root. |
-| `MessageVariant` | `MessageVariant` | Navigation property. |
+| `UserMessageVariant` | `UserMessageVariant` | Navigation property. |
 
-Unique constraint on (`MessageVariantId`, `RelativePath`).
+Unique constraint on (`UserMessageVariantId`, `RelativePath`).
 
 ### ContextFileState
 
@@ -523,12 +547,13 @@ Located in `src/backend/Models/PromptModels.cs`.
 
 ```
 Workspace (1) ──< ChatContext (N)
-ChatContext (1) ──< Message (N)
+ChatContext (1) ──< UserMessage (N)
+ChatContext (1) ──< AssistantMessage (N)
 ChatContext (0..1) ──< ChatContext (N)  [SubTasks via ParentContextId]
-Message (1) ──< MessageVariant (N)
-MessageVariant (1) ──< ContentBlock (N)
-MessageVariant (1) ──< MessageFile (N)
-MessageVariant (1) ──< Message (N)  [Children]
+UserMessage (1) ──< UserMessageVariant (N)
+AssistantMessage (1) ──< AssistantMessageVariant (N)
+UserMessageVariant (1) ──< MessageFile (N)
+AssistantMessageVariant (1) ──< ContentBlock (N)
 Workspace (1) ──< ContextFileState (N)
 Workspace (1) ──< ContextFeatureState (N)
 Workspace (1) ──< ContextExpandedDir (N)

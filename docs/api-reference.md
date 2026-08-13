@@ -202,13 +202,12 @@ Base path: `/api/chat`
 | POST | `/api/chat/message/add` | Add a message to a context |
 | POST | `/api/chat/message/add-ai-variant` | Process raw AI text into a new variant |
 | POST | `/api/chat/message/edit` | Edit a message (creates new variant) |
-| DELETE | `/api/chat/message/{id}` | Delete a message |
-| GET | `/api/chat/message/{id}` | Get a single message with variants |
-| GET | `/api/chat/context/{id}/active-path` | Get the active message path for a context |
-| GET | `/api/chat/context/{id}/all-messages` | Get all messages (all branches) |
-| POST | `/api/chat/variant/{id}/set-active` | Set a variant as the active one |
-| GET | `/api/chat/variant/{id}` | Get a single variant |
-| GET | `/api/chat/message/{id}/variants` | List all variants for a message |
+| DELETE | `/api/chat/message/{id}` | Delete a message (requires `role` query param: 0=User, 1=Assistant) |
+| GET | `/api/chat/message/{id}` | Get a single message with variants (requires `role` query param) |
+| GET | `/api/chat/context/{id}/messages` | Get ordered messages for a context |
+| POST | `/api/chat/variant/{id}/set-active` | Set a variant as the active one (requires `role` query param) |
+| GET | `/api/chat/variant/{id}` | Get a single variant (requires `role` query param) |
+| GET | `/api/chat/message/{id}/variants` | List all variants for a message (requires `role` query param) |
 | POST | `/api/chat/message/{id}/files/add` | Attach files to a message |
 | DELETE | `/api/chat/message-file/{id}` | Remove a file attachment |
 | GET | `/api/chat/context/{id}/file-states` | Get file states tracked by a context |
@@ -279,6 +278,8 @@ Returns full context with embedded messages.
 Response: ContextSummary + { messages: Message[] }
 ```
 
+The `messages` entries use the user/assistant message shapes documented for `GET /api/chat/context/{id}/messages` below.
+
 #### `POST /api/chat/send-message`
 
 ```
@@ -297,10 +298,10 @@ Creates a context when `contextId` is omitted or `null`; otherwise appends to th
 ```
 Body: {
   contextId: long,
-  parentVariantId?: long,
   role: int,              // 0=User, 1=Assistant
-  blocks: [{ blockType: int, data: string, searchText: string }],
-  files?: [{ relativePath: string }]
+  text?: string,          // required when role is User
+  blocks?: [{ blockType: int, data: string, searchText: string }], // required when role is Assistant
+  files?: [{ relativePath: string }]  // optional user message file attachments
 }
 Response: { messageId: long }
 ```
@@ -327,45 +328,49 @@ Response: { messageId: long }
 #### `POST /api/chat/message/add-ai-variant`
 
 ```
-Body: { messageId: long, workspaceId: long, rawText: string }
+Body: { userMessageId: long, workspaceId: long, rawText: string }
 Response: { variantId: long }
 ```
 
-Parses `rawText` into content blocks and creates a new assistant variant under the given message.
+Parses `rawText` into content blocks and creates a new assistant variant under the given user message.
 
 #### `POST /api/chat/message/edit`
 
 ```
 Body: {
   messageId: long,
-  blocks: [{ blockType: int, data: string, searchText: string }],
-  files?: [{ relativePath: string }]
+  role: int,              // 0=User, 1=Assistant
+  text?: string,          // required when role is User
+  blocks?: [{ blockType: int, data: string, searchText: string }], // required when role is Assistant
+  files?: [{ relativePath: string }]  // optional user message file attachments
 }
 Response: { variantId: long }
 ```
 
-Creates a new variant with the provided blocks, replacing the active variant's content.
+Creates a new variant with the provided text or blocks, replacing the active variant's content.
 
-#### `GET /api/chat/context/{id}/active-path`
+#### `GET /api/chat/context/{id}/messages`
 
-Returns the linear chain of messages following the active variant pointers.
+Returns all messages in the context ordered by `OrderIndex` across user and assistant messages.
 
 ```
 Response: Message[]
 ```
 
-**Message shape:**
+Each item is either a user message or an assistant message, indicated by `role` (`0` = User, `1` = Assistant).
+
+**User message shape:**
 
 | Field | Type |
 |-------|------|
 | id | long |
 | contextId | long |
-| parentVariantId | long? |
+| orderIndex | int |
 | role | int |
 | createdAt | DateTime |
-| variants | Variant[] |
+| variants | UserVariant[] |
 
-**Variant shape:**
+**UserVariant shape:**
 
 | Field | Type |
 |-------|------|
@@ -374,10 +379,31 @@ Response: Message[]
 | variantIndex | int |
 | isActive | bool |
 | createdAt | DateTime |
+| text | string |
 | addedFeatures | int |
-| removedFeatures | int |
+| files | [{ id: long, relativePath: string }] |
+
+**Assistant message shape:**
+
+| Field | Type |
+|-------|------|
+| id | long |
+| contextId | long |
+| orderIndex | int |
+| role | int |
+| createdAt | DateTime |
+| variants | AssistantVariant[] |
+
+**AssistantVariant shape:**
+
+| Field | Type |
+|-------|------|
+| id | long |
+| messageId | long |
+| variantIndex | int |
+| isActive | bool |
+| createdAt | DateTime |
 | blocks | ContentBlock[] |
-| files | [{ id, relativePath }] |
 
 **ContentBlock shape:**
 
@@ -476,7 +502,7 @@ Base path: `/api/block`
 
 ```
 Response: {
-  id, messageVariantId, blockType, orderIndex, data, searchText, isApplied, isExecuted
+  id, assistantMessageVariantId, blockType, orderIndex, data, searchText, isApplied, isExecuted
 }
 ```
 
@@ -511,6 +537,8 @@ Response: { success: bool }
 ```
 Body: { blockIds: long[], workspaceId: long }
 ```
+
+Response: empty on success.
 
 ---
 
