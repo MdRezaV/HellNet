@@ -36,6 +36,10 @@ public static class NotificationEvents
     public const string ContextFileStatesBatchRemoved = "context_file_states_batch_removed";
     public const string ContextFileStatesCopiedToWorkspace = "context_file_states_copied_to_workspace";
     public const string WorkspaceFileStatesCopiedToContext = "workspace_file_states_copied_to_context";
+    public const string ContextFeatureStatesBatchSet = "context_feature_states_batch_set";
+    public const string ContextFeatureStatesBatchRemoved = "context_feature_states_batch_removed";
+    public const string ContextFeatureStatesCopiedToWorkspace = "context_feature_states_copied_to_workspace";
+    public const string WorkspaceFeatureStatesCopiedToContext = "workspace_feature_states_copied_to_context";
 
     // Workspace
     public const string WorkspaceTouched = "workspace_touched";
@@ -47,6 +51,8 @@ public static class NotificationEvents
     public const string FileStateRemoved = "file_state_removed";
     public const string FileStatesBatchSet = "file_states_batch_set";
     public const string FileStatesBatchRemoved = "file_states_batch_removed";
+    public const string FeatureStatesBatchSet = "feature_states_batch_set";
+    public const string FeatureStatesBatchRemoved = "feature_states_batch_removed";
     public const string FileStateToggled = "file_state_toggled";
     public const string FileStatesCleared = "file_states_cleared";
     public const string DirExpandedSet = "dir_expanded_set";

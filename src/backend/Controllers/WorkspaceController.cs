@@ -134,6 +134,11 @@ public static class WorkspaceController
                         relativePath = f.RelativePath,
                         tag = (int)f.Tag
                     }).ToList(),
+                    featureStates = state.FeatureStates.Select(f => new
+                    {
+                        feature = (int)f.Feature,
+                        tag = (int)f.Tag
+                    }).ToList(),
                     expandedDirs = state.ExpandedDirs
                 });
             }
@@ -368,6 +373,8 @@ public static class WorkspaceController
     public record BatchSetFileStatesRequest(long WorkspaceId, List<FileStateEntryDto> States);
 
     public record FileStateEntryDto(string RelativePath, FileStateTag Tag);
+
+    public record FeatureStateEntryDto(FeatureFlags Feature, FileStateTag Tag);
 
     public record BatchRemoveFileStatesRequest(long WorkspaceId, List<string> RelativePaths);
 

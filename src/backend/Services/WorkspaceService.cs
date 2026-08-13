@@ -160,6 +160,10 @@ public class WorkspaceService
         if (ws == null) return state;
 
         state.FileStates = [.. ws.FileStates.Where(f => f.ChatContextId == 0).Select(f => (f.RelativePath, f.Tag))];
+        state.FeatureStates = [.. (await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .ToListAsync())
+            .Select(f => (f.Feature, f.Tag))];
         state.ExpandedDirs = [.. ws.ExpandedDirs.Select(d => d.RelativePath)];
 
         return state;
@@ -178,6 +182,10 @@ public class WorkspaceService
         if (ws == null) return state;
 
         state.FileStates = [.. ws.FileStates.Where(f => f.ChatContextId == 0).Select(f => (f.RelativePath, f.Tag))];
+        state.FeatureStates = [.. (await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == ws.Id && f.ChatContextId == 0)
+            .ToListAsync())
+            .Select(f => (f.Feature, f.Tag))];
         state.ExpandedDirs = [.. ws.ExpandedDirs.Select(d => d.RelativePath)];
 
         return state;
@@ -251,6 +259,42 @@ public class WorkspaceService
             .ExecuteDeleteAsync();
 
         _ = _hub.BroadcastAsync(NotificationEvents.FileStatesCleared,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
+    }
+
+    // ── Feature States (by workspace ID) ───────────────────────────
+
+    public async Task BatchSetFeatureStates(long workspaceId, List<WorkspaceController.FeatureStateEntryDto> states)
+    {
+        foreach (WorkspaceController.FeatureStateEntryDto entry in states)
+        {
+            ContextFeatureState? existing = await _db.ContextFeatureStates
+                .FirstOrDefaultAsync(f =>
+                    f.WorkspaceId == workspaceId && f.Feature == entry.Feature && f.ChatContextId == 0);
+
+            if (existing != null)
+            {
+                if (existing.Tag == FileStateTag.Added && entry.Tag == FileStateTag.Pending) continue;
+                existing.Tag = entry.Tag;
+            }
+            else
+                _db.ContextFeatureStates.Add(new ContextFeatureState
+                    { WorkspaceId = workspaceId, ChatContextId = 0, Feature = entry.Feature, Tag = entry.Tag });
+        }
+
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.FeatureStatesBatchSet,
+            new Dictionary<string, object> { ["workspaceId"] = workspaceId });
+    }
+
+    public async Task BatchRemoveFeatureStates(long workspaceId, List<FeatureFlags> features)
+    {
+        HashSet<FeatureFlags> featureSet = [.. features];
+        await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId && featureSet.Contains(f.Feature) && f.ChatContextId == 0)
+            .ExecuteDeleteAsync();
+
+        _ = _hub.BroadcastAsync(NotificationEvents.FeatureStatesBatchRemoved,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
     }
 

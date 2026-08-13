@@ -1556,6 +1556,129 @@ public class ChatContextService
         return (true, null);
     }
 
+    // ── Context Feature States ─────────────────────────────────────
+
+    public async Task<List<ContextFeatureState>> GetContextFeatureStates(long contextId)
+    {
+        return await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId)
+            .ToListAsync();
+    }
+
+    public async Task BatchSetContextFeatureStates(long contextId,
+        List<(FeatureFlags Feature, FileStateTag Tag)> states)
+    {
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstOrDefaultAsync();
+
+        if (workspaceId == 0) return;
+        foreach ((FeatureFlags feature, FileStateTag tag) in states)
+        {
+            ContextFeatureState? existing = await _db.ContextFeatureStates
+                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.Feature == feature);
+            if (existing != null)
+                existing.Tag = tag;
+            else
+                _db.ContextFeatureStates.Add(new ContextFeatureState
+                    { WorkspaceId = workspaceId, ChatContextId = contextId, Feature = feature, Tag = tag });
+        }
+
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesBatchSet, new { contextId });
+    }
+
+    public async Task BatchRemoveContextFeatureStates(long contextId, List<FeatureFlags> features)
+    {
+        await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId && features.Contains(f.Feature))
+            .ExecuteDeleteAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesBatchRemoved, new { contextId });
+    }
+
+    /// <summary>
+    ///     Copies all workspace-level feature states (ChatContextId == 0) into context-level states.
+    /// </summary>
+    public async Task CopyWorkspaceFeatureStatesToContext(long workspaceId, long contextId)
+    {
+        List<ContextFeatureState> wsStates = await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .ToListAsync();
+        HashSet<FeatureFlags> existingFeatures = (await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId)
+            .Select(f => f.Feature)
+            .ToListAsync())
+            .ToHashSet();
+        foreach (ContextFeatureState ws in wsStates)
+        {
+            if (existingFeatures.Contains(ws.Feature)) continue;
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+            {
+                WorkspaceId = workspaceId,
+                ChatContextId = contextId,
+                Feature = ws.Feature,
+                Tag = FileStateTag.InQueue
+            });
+        }
+
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFeatureStatesCopiedToContext,
+            new { contextId, workspaceId });
+    }
+
+    public async Task CopyContextFeatureStatesToWorkspace(long contextId)
+    {
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstOrDefaultAsync();
+
+        if (workspaceId == 0) return;
+
+        List<ContextFeatureState> contextStates = await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId)
+            .ToListAsync();
+
+        List<FeatureFlags> contextFeatures = contextStates.Select(f => f.Feature).ToList();
+
+        List<ContextFeatureState> workspaceStates = await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .ToListAsync();
+
+        List<ContextFeatureState> toRemove = workspaceStates
+            .Where(ws => !contextFeatures.Contains(ws.Feature))
+            .ToList();
+        if (toRemove.Count > 0)
+            _db.ContextFeatureStates.RemoveRange(toRemove);
+
+        Dictionary<FeatureFlags, ContextFeatureState> wsMap = workspaceStates
+            .Where(ws => contextFeatures.Contains(ws.Feature))
+            .ToDictionary(ws => ws.Feature);
+
+        foreach (ContextFeatureState ctx in contextStates)
+        {
+            if (wsMap.TryGetValue(ctx.Feature, out ContextFeatureState? existing))
+            {
+                existing.Tag = FileStateTag.Pending;
+            }
+            else
+            {
+                _db.ContextFeatureStates.Add(new ContextFeatureState
+                {
+                    WorkspaceId = workspaceId,
+                    ChatContextId = 0,
+                    Feature = ctx.Feature,
+                    Tag = FileStateTag.Pending
+                });
+            }
+        }
+
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesCopiedToWorkspace,
+            new { contextId, workspaceId });
+    }
+
 // ── Helpers ───────────────────────────────────────────────────────
     private async Task TouchContext(long contextId)
     {
