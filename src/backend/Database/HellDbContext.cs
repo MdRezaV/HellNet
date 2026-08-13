@@ -17,6 +17,7 @@ public class HellDbContext : DbContext
     public DbSet<ContextFileState> ContextFileStates => Set<ContextFileState>();
     public DbSet<ContextExpandedDir> ContextExpandedDirs => Set<ContextExpandedDir>();
     public DbSet<MessageFile> MessageFiles => Set<MessageFile>();
+    public DbSet<ContextFeatureState> ContextFeatureStates => Set<ContextFeatureState>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -35,6 +36,10 @@ public class HellDbContext : DbContext
                 .HasForeignKey(e => e.WorkspaceId)
                 .OnDelete(DeleteBehavior.Cascade);
             entity.HasMany(e => e.Contexts)
+                .WithOne(e => e.Workspace)
+                .HasForeignKey(e => e.WorkspaceId)
+                .OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.FeatureStates)
                 .WithOne(e => e.Workspace)
                 .HasForeignKey(e => e.WorkspaceId)
                 .OnDelete(DeleteBehavior.Cascade);
@@ -107,6 +112,11 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<ContextExpandedDir>(entity =>
         {
             entity.HasKey(e => new { e.WorkspaceId, e.RelativePath });
+        });
+
+        modelBuilder.Entity<ContextFeatureState>(entity =>
+        {
+            entity.HasKey(e => new { e.WorkspaceId, e.ChatContextId, e.Feature });
         });
     }
 }

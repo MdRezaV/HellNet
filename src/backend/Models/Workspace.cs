@@ -28,6 +28,8 @@ public class Workspace
     /// <summary>Per-file context states (Pending / InQueue / Added) scoped to this workspace.</summary>
     public ICollection<ContextFileState> FileStates { get; set; } = new List<ContextFileState>();
 
+    public ICollection<ContextFeatureState> FeatureStates { get; set; } = new List<ContextFeatureState>();
+
     public ICollection<ContextExpandedDir> ExpandedDirs { get; set; } = new List<ContextExpandedDir>();
     public ICollection<ChatContext> Contexts { get; set; } = new List<ChatContext>();
 }

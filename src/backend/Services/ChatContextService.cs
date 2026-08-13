@@ -211,6 +211,10 @@ public class ChatContextService
         await _db.ContextFileStates
             .Where(f => f.ChatContextId == contextId)
             .ExecuteDeleteAsync();
+
+        await _db.ContextFeatureStates
+            .Where(f => f.ChatContextId == contextId)
+            .ExecuteDeleteAsync();
     }
 
     public async Task<List<ChatContext>> GetSubTasks(long parentContextId)
@@ -230,6 +234,7 @@ public class ChatContextService
         _db.Messages.RemoveRange(_db.Messages);
         _db.ChatContexts.RemoveRange(_db.ChatContexts);
         _db.ContextFileStates.RemoveRange(_db.ContextFileStates);
+        _db.ContextFeatureStates.RemoveRange(_db.ContextFeatureStates);
         _db.ContextExpandedDirs.RemoveRange(_db.ContextExpandedDirs);
         _db.Workspaces.RemoveRange(_db.Workspaces);
         await _db.SaveChangesAsync();
