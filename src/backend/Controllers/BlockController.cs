@@ -27,11 +27,13 @@ public static class BlockController
         });
 
         group.MapGet("/variant/{variantId}",
-            async (long variantId, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = await chatService.GetBlocksForVariant(variantId);
+                    List<ContentBlock> blocks = role == ChatRole.User
+                        ? await chatService.GetBlocksForUserVariant(variantId)
+                        : await chatService.GetBlocksForAssistantVariant(variantId);
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
@@ -50,8 +52,13 @@ public static class BlockController
                     var body = await MessagePackHelper.ReadAsync<AddBlockRequest>(request);
                     if (body.VariantId <= 0) return Results.BadRequest("Invalid variantId");
                     if (string.IsNullOrEmpty(body.Data)) return Results.BadRequest("Data is required");
-                    long blockId = await chatService.AddBlock(body.VariantId, body.BlockType, body.Data,
-                        body.SearchText ?? "", body.OrderIndex);
+
+                    long blockId = body.Role == ChatRole.User
+                        ? await chatService.AddBlockToUserVariant(body.VariantId, body.BlockType, body.Data,
+                            body.SearchText ?? "", body.OrderIndex)
+                        : await chatService.AddBlockToAssistantVariant(body.VariantId, body.BlockType, body.Data,
+                            body.SearchText ?? "", body.OrderIndex);
+
                     return MessagePackHelper.Result(new { id = blockId });
                 }
                 catch (Exception ex)
@@ -215,11 +222,13 @@ public static class BlockController
         // ── Applied State Query ───────────────────────────────────────
 
         group.MapGet("/variant/{variantId}/applied",
-            async (long variantId, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = await chatService.GetAppliedBlocksForVariant(variantId);
+                    List<ContentBlock> blocks = role == ChatRole.User
+                        ? await chatService.GetAppliedBlocksForUserVariant(variantId)
+                        : await chatService.GetAppliedBlocksForAssistantVariant(variantId);
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
@@ -231,11 +240,13 @@ public static class BlockController
             });
 
         group.MapGet("/variant/{variantId}/pending",
-            async (long variantId, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = await chatService.GetPendingBlocksForVariant(variantId);
+                    List<ContentBlock> blocks = role == ChatRole.User
+                        ? await chatService.GetPendingBlocksForUserVariant(variantId)
+                        : await chatService.GetPendingBlocksForAssistantVariant(variantId);
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
@@ -252,7 +263,8 @@ public static class BlockController
         return new
         {
             id = b.Id,
-            messageVariantId = b.MessageVariantId,
+            userMessageVariantId = b.UserMessageVariantId,
+            assistantMessageVariantId = b.AssistantMessageVariantId,
             blockType = (int)b.BlockType,
             orderIndex = b.OrderIndex,
             data = b.Data,
@@ -265,6 +277,7 @@ public static class BlockController
     // ── DTOs ──────────────────────────────────────────────────────────
     public record AddBlockRequest(
         long VariantId,
+        ChatRole Role,
         ContentBlockType BlockType,
         string Data,
         string SearchText,
