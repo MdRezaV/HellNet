@@ -598,6 +598,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   const inputValueRef = useRef('')
   const onMessagesChangeRef = useRef(onMessagesChange)
   const onUserSendRef = useRef(onUserSend)
+  const onContextResolvedRef = useRef(onContextResolved)
   const modeRef = useRef(mode)
   const taskIdRef = useRef('')
   const chatIdRef = useRef<string | undefined>(undefined)
@@ -694,6 +695,10 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
   useEffect(() => {
     onUserSendRef.current = onUserSend
   }, [onUserSend])
+
+  useEffect(() => {
+    onContextResolvedRef.current = onContextResolved
+  }, [onContextResolved])
 
   useEffect(() => {
     modeRef.current = mode
@@ -893,7 +898,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           const ctxIdStr = String(resolvedCtxId)
           setChatId(ctxIdStr)
           chatIdRef.current = ctxIdStr
-          onContextResolved?.(ctxIdStr)
+          onContextResolvedRef.current?.(ctxIdStr)
           await clipboardWriteText(promptText)
           return true
         } catch {
@@ -924,7 +929,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
           const ctxIdStr = String(resolvedCtxId)
           setChatId(ctxIdStr)
           chatIdRef.current = ctxIdStr
-          onContextResolved?.(ctxIdStr)
+          onContextResolvedRef.current?.(ctxIdStr)
           await clipboardWriteText(promptText)
           return true
         } catch {
