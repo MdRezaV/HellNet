@@ -159,7 +159,7 @@ public class WorkspaceService
         var state = new WorkspaceState();
         if (ws == null) return state;
 
-        state.FileStates = [.. ws.FileStates.Select(f => (f.RelativePath, f.Tag))];
+        state.FileStates = [.. ws.FileStates.Where(f => f.ChatContextId == 0).Select(f => (f.RelativePath, f.Tag))];
         state.ExpandedDirs = [.. ws.ExpandedDirs.Select(d => d.RelativePath)];
 
         return state;
@@ -177,7 +177,7 @@ public class WorkspaceService
         var state = new WorkspaceState();
         if (ws == null) return state;
 
-        state.FileStates = [.. ws.FileStates.Select(f => (f.RelativePath, f.Tag))];
+        state.FileStates = [.. ws.FileStates.Where(f => f.ChatContextId == 0).Select(f => (f.RelativePath, f.Tag))];
         state.ExpandedDirs = [.. ws.ExpandedDirs.Select(d => d.RelativePath)];
 
         return state;
@@ -187,7 +187,7 @@ public class WorkspaceService
     public async Task SetFileState(long workspaceId, string relativePath, FileStateTag tag)
     {
         ContextFileState? existing = await _db.ContextFileStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath && f.ChatContextId == 0);
 
         if (existing != null)
             existing.Tag = tag;
@@ -204,7 +204,7 @@ public class WorkspaceService
     public async Task RemoveFileState(long workspaceId, string relativePath)
     {
         int deleted = await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath)
+            .Where(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath && f.ChatContextId == 0)
             .ExecuteDeleteAsync();
 
         if (deleted > 0)
@@ -219,7 +219,7 @@ public class WorkspaceService
         foreach (WorkspaceController.FileStateEntryDto entry in states)
         {
             ContextFileState? existing = await _db.ContextFileStates
-                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == entry.RelativePath);
+                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == entry.RelativePath && f.ChatContextId == 0);
 
             if (existing != null)
                 existing.Tag = entry.Tag;
@@ -237,7 +237,7 @@ public class WorkspaceService
     {
         HashSet<string> relSet = [.. relativePaths];
         await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && relSet.Contains(f.RelativePath))
+            .Where(f => f.WorkspaceId == workspaceId && relSet.Contains(f.RelativePath) && f.ChatContextId == 0)
             .ExecuteDeleteAsync();
 
         _ = _hub.BroadcastAsync(NotificationEvents.FileStatesBatchRemoved,
@@ -247,7 +247,7 @@ public class WorkspaceService
     public async Task ClearFileStates(long workspaceId)
     {
         await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId)
+            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
             .ExecuteDeleteAsync();
 
         _ = _hub.BroadcastAsync(NotificationEvents.FileStatesCleared,
@@ -313,7 +313,7 @@ public class WorkspaceService
             {
                 List<string> files = _fs.ListFilesInDirectory(workspacePath, relativePath);
                 List<ContextFileState> existingStates = await _db.ContextFileStates
-                    .Where(f => f.WorkspaceId == workspaceId && files.Contains(f.RelativePath))
+                    .Where(f => f.WorkspaceId == workspaceId && files.Contains(f.RelativePath) && f.ChatContextId == 0)
                     .ToListAsync();
                 Dictionary<string, ContextFileState> stateMap = existingStates.ToDictionary(f => f.RelativePath);
 
@@ -337,7 +337,7 @@ public class WorkspaceService
             else
             {
                 ContextFileState? existing = await _db.ContextFileStates
-                    .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+                    .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath && f.ChatContextId == 0);
 
                 if (existing != null)
                 {
@@ -364,7 +364,7 @@ public class WorkspaceService
         if (!isDirectory)
         {
             ContextFileState? existing = await _db.ContextFileStates
-                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
+                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath && f.ChatContextId == 0);
 
             if (existing != null && existing.Tag == FileStateTag.Added)
                 return (false, "Cannot uncheck a file in Added state");
@@ -385,7 +385,7 @@ public class WorkspaceService
         if (dirFiles.Count == 0) return (true, null);
 
         List<ContextFileState> dirStates = await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath))
+            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath) && f.ChatContextId == 0)
             .ToListAsync();
 
         Dictionary<string, FileStateTag> tagMap = dirStates.ToDictionary(f => f.RelativePath, f => f.Tag);
@@ -395,7 +395,7 @@ public class WorkspaceService
             return (false, "Cannot uncheck: all files in directory are in Added state");
 
         await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath) && f.Tag != FileStateTag.Added)
+            .Where(f => f.WorkspaceId == workspaceId && dirFiles.Contains(f.RelativePath) && f.Tag != FileStateTag.Added && f.ChatContextId == 0)
             .ExecuteDeleteAsync();
 
         _ = _hub.BroadcastAsync(NotificationEvents.FileStateToggled,
@@ -411,7 +411,7 @@ public class WorkspaceService
         HashSet<string> validDirRels = [.. validDirPaths];
 
         await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && !validFileRels.Contains(f.RelativePath))
+            .Where(f => f.WorkspaceId == workspaceId && !validFileRels.Contains(f.RelativePath) && f.ChatContextId == 0)
             .ExecuteDeleteAsync();
 
         await _db.ContextExpandedDirs

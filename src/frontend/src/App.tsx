@@ -614,14 +614,26 @@ const handleFileStateUpdate = useCallback(async () => {
     setChatHistoryKey((k) => k + 1)
   }, [])
 
-  const handleContextResolved = useCallback((contextId: string): void => {
+  const handleContextResolved = useCallback(async (contextId: string): Promise<void> => {
   setActiveChatId(contextId)
+  activeChatIdRef.current = contextId
   setChatHistoryKey((k) => k + 1)
   if (workspaceId) {
-    apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
-      ContextId: parseInt(contextId, 10),
-      WorkspaceId: workspaceId
-    }).catch((e) => console.error('Failed to copy workspace file states to context:', e))
+    try {
+      await apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
+        ContextId: parseInt(contextId, 10),
+        WorkspaceId: workspaceId
+      })
+      setFileStates((prev) => {
+        const next = new Map(prev)
+        for (const [k, v] of next) {
+          if (v === 'PND') next.set(k, 'INQ')
+        }
+        return next
+      })
+    } catch (e) {
+      console.error('Failed to copy workspace file states to context:', e)
+    }
   }
 }, [workspaceId])
 

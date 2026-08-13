@@ -35,6 +35,7 @@ public static class NotificationEvents
     public const string ContextFileStatesBatchSet = "context_file_states_batch_set";
     public const string ContextFileStatesBatchRemoved = "context_file_states_batch_removed";
     public const string ContextFileStatesCopiedToWorkspace = "context_file_states_copied_to_workspace";
+    public const string WorkspaceFileStatesCopiedToContext = "workspace_file_states_copied_to_context";
 
     // Workspace
     public const string WorkspaceTouched = "workspace_touched";

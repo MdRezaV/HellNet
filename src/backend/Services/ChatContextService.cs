@@ -1324,10 +1324,11 @@ public class ChatContextService
                 WorkspaceId = workspaceId,
                 ChatContextId = contextId,
                 RelativePath = ws.RelativePath,
-                Tag = ws.Tag
+                Tag = FileStateTag.InQueue
             });
         }
         await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFileStatesCopiedToContext, new { contextId, workspaceId });
     }
 
     public async Task<List<ContextFileState>> GetContextFileStates(long contextId)

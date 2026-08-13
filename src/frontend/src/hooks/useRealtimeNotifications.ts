@@ -44,6 +44,7 @@ const CONTEXT_FILE_STATE_TOGGLED = 'context_file_state_toggled'
 const CONTEXT_FILE_STATES_BATCH_SET = 'context_file_states_batch_set'
 const CONTEXT_FILE_STATES_BATCH_REMOVED = 'context_file_states_batch_removed'
 const CONTEXT_FILE_STATES_COPIED_TO_WORKSPACE = 'context_file_states_copied_to_workspace'
+const WORKSPACE_FILE_STATES_COPIED_TO_CONTEXT = 'workspace_file_states_copied_to_context'
 
 // Expanded Dirs
 const DIR_EXPANDED_SET = 'dir_expanded_set'
@@ -119,6 +120,7 @@ const FILE_STATE_EVENTS: string[] = [
   CONTEXT_FILE_STATES_BATCH_SET,
   CONTEXT_FILE_STATES_BATCH_REMOVED,
   CONTEXT_FILE_STATES_COPIED_TO_WORKSPACE,
+  WORKSPACE_FILE_STATES_COPIED_TO_CONTEXT,
   WORKSPACE_STATE_PRUNED,
 ]
 
