@@ -21,8 +21,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     public async Task<(string? Prompt, long ContextId)> BuildPrompt(BuildPromptRequest request)
     {
-        if (!request.ContextId.HasValue || request.ContextId.Value <= 0)
-            return (null, 0);
+        if (!request.ContextId.HasValue || request.ContextId.Value <= 0) return (null, 0);
 
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
@@ -43,30 +42,23 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             return (null, contextId);
         }
 
-        List<Message> activePath = await chatService.GetActivePath(contextId);
-        Message? lastUserMessage = activePath.LastOrDefault(m => m.Role == ChatRole.User);
-        string userMessage = "";
-        if (lastUserMessage != null)
+        MessageVariant? lastUserVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+        var userMessage = "";
+        if (lastUserVariant != null)
         {
-            MessageVariant? activeVariant = lastUserMessage.Variants.FirstOrDefault(v => v.IsActive);
-            if (activeVariant != null)
-            {
-                ContentBlock? textBlock = activeVariant.ContentBlocks
-                    .FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
-                if (textBlock != null)
-                    userMessage = textBlock.SearchText ?? "";
-            }
+            ContentBlock? textBlock = lastUserVariant.ContentBlocks.FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
+            userMessage = textBlock?.SearchText ?? "";
         }
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, context.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, contextId);
 
-        int msgCount = await db.Messages.CountAsync(m => m.ContextId == contextId);
-        int index = msgCount <= 1 ? 0 : 1;
+        int userMessageCount = await db.Messages.CountAsync(m => m.ContextId == contextId && m.Role == ChatRole.User);
+        int index = Math.Max(0, userMessageCount - 1);
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
         if (template == null) return (null, contextId);
 
-        bool includeVariantContext = true;
+        var includeVariantContext = true;
 
         // Resolve features from context
         FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, includeVariantContext);
@@ -104,6 +96,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefaultAsync();
     }
 
+    private async Task<MessageVariant?> GetLastUserMessageActiveVariant(ChatContextService chatService, long contextId)
+    {
+        List<Message> activePath = await chatService.GetActivePath(contextId);
+        Message? lastUserMessage = activePath.LastOrDefault(m => m.Role == ChatRole.User);
+        return lastUserMessage?.Variants.FirstOrDefault(v => v.IsActive);
+    }
 
 
     /// <summary>
@@ -140,19 +138,11 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         // Include files attached to the last user message's active variant (Added files)
         if (includeVariantFiles)
         {
-            List<Message> activePath = await chatService.GetActivePath(contextId);
-            if (activePath.Count > 0)
-            {
-                Message? lastUserMsg = activePath.LastOrDefault(m => m.Role == ChatRole.User);
-                if (lastUserMsg != null)
-                {
-                    MessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
-                    if (activeVariant != null)
-                        foreach (MessageFile file in activeVariant.Files)
-                            if (!pathsToInclude.Contains(file.RelativePath))
-                                pathsToInclude.Add(file.RelativePath);
-                }
-            }
+            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+            if (activeVariant != null)
+                foreach (MessageFile file in activeVariant.Files)
+                    if (!pathsToInclude.Contains(file.RelativePath))
+                        pathsToInclude.Add(file.RelativePath);
         }
 
         //Read file contents
@@ -189,8 +179,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         foreach (FeatureFlags flag in Enum.GetValues<FeatureFlags>())
         {
             if (flag == FeatureFlags.None) continue;
-            if (contextBitfield.HasFlag(flag) && featureStates.All(f => f.Feature != flag))
-                missingStates.Add((flag, FileStateTag.Pending));
+            if (contextBitfield.HasFlag(flag) && featureStates.All(f => f.Feature != flag)) missingStates.Add((flag, FileStateTag.Pending));
         }
 
         if (missingStates.Count > 0)
@@ -200,7 +189,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         // Effective features: Pending or InQueue only (Added features are not re-included)
-        FeatureFlags features = FeatureFlags.None;
+        var features = FeatureFlags.None;
         var toTransition = new List<(FeatureFlags Feature, FileStateTag Tag)>();
 
         foreach (ContextFeatureState state in featureStates)
@@ -215,25 +204,16 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                     break;
             }
 
-        if (toTransition.Count > 0)
-            await chatService.BatchSetContextFeatureStates(contextId, toTransition);
+        if (toTransition.Count > 0) await chatService.BatchSetContextFeatureStates(contextId, toTransition);
 
         // Apply features attached to the last user message's active variant (Added features)
         if (includeVariantFeatures)
         {
-            List<Message> activePath = await chatService.GetActivePath(contextId);
-            if (activePath.Count > 0)
+            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+            if (activeVariant != null)
             {
-                Message? lastUserMsg = activePath.LastOrDefault(m => m.Role == ChatRole.User);
-                if (lastUserMsg != null)
-                {
-                    MessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
-                    if (activeVariant != null)
-                    {
-                        features |= activeVariant.AddedFeatures;
-                        features &= ~activeVariant.RemovedFeatures;
-                    }
-                }
+                features |= activeVariant.AddedFeatures;
+                features &= ~activeVariant.RemovedFeatures;
             }
         }
 
@@ -249,40 +229,33 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
-                List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
+        List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
         List<(string RelativePath, FileStateTag Tag)> toTransition = [.. contextStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Added))];
         if (toTransition.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toTransition);
         List<ContextFeatureState> contextFeatureStates = await chatService.GetContextFeatureStates(latestContext.Id);
         List<(FeatureFlags Feature, FileStateTag Tag)> featureToTransition = [.. contextFeatureStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.Feature, FileStateTag.Added))];
         if (featureToTransition.Count > 0) await chatService.BatchSetContextFeatureStates(latestContext.Id, featureToTransition);
 
-    if (toTransition.Count > 0 || featureToTransition.Count > 0)
-    {
-        List<Message> activePath = await chatService.GetActivePath(latestContext.Id);
-        Message? lastUserMsg = activePath.LastOrDefault(m => m.Role == ChatRole.User);
-        if (lastUserMsg != null)
+        if (toTransition.Count > 0 || featureToTransition.Count > 0)
         {
-            MessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
+            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, latestContext.Id);
             if (activeVariant != null)
             {
                 foreach ((string relPath, _) in toTransition)
                 {
-                    if (!activeVariant.Files.Any(f => f.RelativePath == relPath))
-                        db.MessageFiles.Add(new MessageFile { MessageVariantId = activeVariant.Id, RelativePath = relPath });
+                    if (activeVariant.Files.All(f => f.RelativePath != relPath)) db.MessageFiles.Add(new MessageFile { MessageVariantId = activeVariant.Id, RelativePath = relPath });
                 }
 
                 if (featureToTransition.Count > 0)
                 {
-                    FeatureFlags added = FeatureFlags.None;
-                    foreach ((FeatureFlags feature, _) in featureToTransition)
-                        added |= feature;
+                    var added = FeatureFlags.None;
+                    foreach ((FeatureFlags feature, _) in featureToTransition) added |= feature;
                     activeVariant.AddedFeatures |= added;
                 }
 
                 await db.SaveChangesAsync();
             }
         }
-    }
 
         _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
@@ -307,21 +280,15 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
-        public async Task SetMode(long workspaceId, ChatMode mode, long? contextId = null)
+    public async Task SetMode(long workspaceId, ChatMode mode, long? contextId = null)
     {
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
 
-                ChatContext? target = null;
-        if (contextId.HasValue && contextId.Value > 0)
-            target = await db.ChatContexts.FindAsync(contextId.Value);
-        if (target == null)
-        {
-            target = await db.ChatContexts
-                .Where(c => c.WorkspaceId == workspaceId)
-                .OrderByDescending(c => c.UpdatedAt)
-                .FirstOrDefaultAsync();
-        }
+        ChatContext? target = null;
+        if (contextId.HasValue && contextId.Value > 0) target = await db.ChatContexts.FindAsync(contextId.Value);
+        target ??= await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
+
         if (target == null) return;
 
         target.Mode = mode;

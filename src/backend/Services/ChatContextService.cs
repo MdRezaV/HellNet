@@ -633,39 +633,69 @@ public class ChatContextService
     // ── AI Response Processing ────────────────────────────────────────
 
     /// <summary>
-    ///     Parses raw AI output text, creates a new variant on the specified message,
-    ///     transitions InQueue context files to Added, and attaches them as diff files
-    ///     on the last user message's active variant.
+    ///     Parses raw AI output text and stores it as a new variant on the assistant message
+    ///     that follows the specified user message. When no assistant message exists yet,
+    ///     one is created. Transitions InQueue context files to Added and attaches them as
+    ///     diff files on the last user message's active variant.
     /// </summary>
     public async Task<long> ProcessAIResponse(long messageId, long workspaceId, string rawText)
     {
-        Message? message = await _db.Messages
+        Message? userMessage = await _db.Messages
             .Include(m => m.Variants)
-            .FirstOrDefaultAsync(m => m.Id == messageId);
-        if (message == null)
+            .FirstOrDefaultAsync(m => m.Id == messageId && m.Role == ChatRole.User);
+        if (userMessage == null)
         {
-            _logger.LogWarning("ProcessAIResponse: message {MessageId} not found", messageId);
-            throw new InvalidOperationException($"Message not found: {messageId}");
+            _logger.LogWarning("ProcessAIResponse: user message {MessageId} not found", messageId);
+            throw new InvalidOperationException($"User message not found: {messageId}");
         }
 
-        long contextId = message.ContextId;
+        MessageVariant? userActiveVariant = userMessage.Variants.FirstOrDefault(v => v.IsActive);
+        if (userActiveVariant == null)
+        {
+            _logger.LogWarning("ProcessAIResponse: user message {MessageId} has no active variant", messageId);
+            throw new InvalidOperationException($"User message has no active variant: {messageId}");
+        }
+
+        long contextId = userMessage.ContextId;
 
         // 1. Parse raw text into content blocks
         ParseResult parseResult = _parser.Parse(rawText);
 
-        // 2. Create a new variant with parsed blocks
-        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        // 2. Find or create the assistant message that follows the user's active variant
+        Message? assistantMessage = await _db.Messages
+            .FirstOrDefaultAsync(m => m.ParentVariantId == userActiveVariant.Id && m.Role == ChatRole.Assistant);
+
+        if (assistantMessage == null)
+        {
+            assistantMessage = new Message
+            {
+                ContextId = contextId,
+                ParentVariantId = userActiveVariant.Id,
+                Role = ChatRole.Assistant,
+                CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+            };
+
+            _db.Messages.Add(assistantMessage);
+            await _db.SaveChangesAsync();
+        }
+
+        // 3. Create a new variant with parsed blocks on the assistant message
+        List<MessageVariant> assistantVariants = await _db.MessageVariants
+            .Where(v => v.MessageId == assistantMessage.Id)
+            .ToListAsync();
+
+        MessageVariant? activeVariant = assistantVariants.FirstOrDefault(v => v.IsActive);
         if (activeVariant != null) activeVariant.IsActive = false;
 
-        int nextIndex = message.Variants.Count > 0
-            ? message.Variants.Max(v => v.VariantIndex) + 1
+        int nextIndex = assistantVariants.Count > 0
+            ? assistantVariants.Max(v => v.VariantIndex) + 1
             : 0;
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         var newVariant = new MessageVariant
         {
-            MessageId = messageId,
+            MessageId = assistantMessage.Id,
             VariantIndex = nextIndex,
             IsActive = true,
             CreatedAt = now
