@@ -728,20 +728,7 @@ const handleFileStateUpdate = useCallback(async () => {
           Id: parseInt(contextId, 10),
           Features: workspaceFeaturesRef.current
         })
-        setFileStates((prev) => {
-          const next = new Map(prev)
-          for (const [k, v] of next) {
-            if (v === 'PND') next.set(k, 'INQ')
-          }
-          return next
-        })
-        setFeatureTags((prev) => {
-          const next = new Map(prev)
-          for (const [k, v] of next) {
-            if (v === 'PND') next.set(k, 'INQ')
-          }
-          return next
-        })
+
       } catch (e) {
         console.error('Failed to copy workspace file states to context:', e)
       }

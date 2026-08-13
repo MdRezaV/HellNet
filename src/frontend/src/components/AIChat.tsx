@@ -9,6 +9,7 @@ import {useClickOutside} from '../hooks/useClickOutside'
 import {useAutoResizeTextarea} from '../hooks/useAutoResizeTextarea'
 import {buildPrompt, type ChatModeInfo, fetchChatModes, sendMessage, setPromptMode} from '../utils/PromptEngine'
 import {useWorkspace} from '../WorkspaceContext'
+import {useSettings} from '../SettingsContext'
 import {clipboardReadText, clipboardWriteText} from '../utils/clipboard'
 import {apiGet, apiPost} from '../utils/apiClient'
 
@@ -564,7 +565,7 @@ interface AIChatProps {
     onNewChat?: () => void
     onMessagesChange?: (messages: ChatMessage[], mode: string, taskId: string) => void
     onUserSend?: () => void
-    onContextResolved?: (contextId: string) => void
+    onContextResolved?: (contextId: string) => void | Promise<void>
 }
 
 const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
@@ -599,6 +600,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     const loadChatGenerationRef = useRef(0)
     const resizeTextarea = useAutoResizeTextarea()
     const {workspace, workspaceId} = useWorkspace()
+    const {settings} = useSettings()
     const workspaceRef = useRef({workspace, workspaceId})
     useEffect(() => {
         workspaceRef.current = {workspace, workspaceId}
@@ -1005,7 +1007,11 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const ctxIdStr = String(resolvedCtxId)
         setChatId(ctxIdStr)
         chatIdRef.current = ctxIdStr
-        onContextResolvedRef.current?.(ctxIdStr)
+        try {
+          await onContextResolvedRef.current?.(ctxIdStr)
+        } catch (e) {
+          console.error('Failed to resolve context:', e)
+        }
 
         const userMessage: ChatMessage = {
             id: generateId(),
@@ -1023,6 +1029,14 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const newMessages = [...messagesRef.current, userMessage]
         messagesRef.current = newMessages
         setMessages(newMessages)
+        if (settings.autoCopy) {
+          try {
+            const { prompt: promptText } = await buildPrompt(wsId, resolvedCtxId)
+            await clipboardWriteText(promptText)
+          } catch (e) {
+            console.error('Failed to build/copy prompt:', e)
+          }
+        }
         setTimeout(() => onUserSendRef.current?.(), 0)
     }
 

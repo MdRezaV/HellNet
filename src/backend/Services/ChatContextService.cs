@@ -1431,7 +1431,7 @@ public class ChatContextService
                 WorkspaceId = workspaceId,
                 ChatContextId = contextId,
                 RelativePath = ws.RelativePath,
-                Tag = FileStateTag.InQueue
+                Tag = FileStateTag.Pending
             });
         }
         await _db.SaveChangesAsync();
@@ -1720,7 +1720,7 @@ public class ChatContextService
                 WorkspaceId = workspaceId,
                 ChatContextId = contextId,
                 Feature = ws.Feature,
-                Tag = FileStateTag.InQueue
+                Tag = FileStateTag.Pending
             });
         }
 
