@@ -91,7 +91,7 @@ public class WorkspaceService
     {
         return await _db.Workspaces
             .OrderByDescending(w => w.LastOpened)
-            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features))
+            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features, (int)w.Mode))
             .ToListAsync();
     }
 
@@ -99,7 +99,7 @@ public class WorkspaceService
     {
         return await _db.Workspaces
             .OrderByDescending(w => w.LastOpened)
-            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features))
+            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features, (int)w.Mode))
             .FirstOrDefaultAsync();
     }
 
@@ -107,7 +107,7 @@ public class WorkspaceService
     {
         return await _db.Workspaces
             .Where(w => w.Id == id)
-            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features))
+            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features, (int)w.Mode))
             .FirstOrDefaultAsync();
     }
 
@@ -116,7 +116,7 @@ public class WorkspaceService
         path = NormalizeWorkspacePath(path);
         return await _db.Workspaces
             .Where(w => w.Path == path)
-            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features))
+            .Select(w => new WorkspaceController.WorkspaceDto(w.Id, w.Path, w.LastOpened, (int)w.Features, (int)w.Mode))
             .FirstOrDefaultAsync();
     }
 
@@ -145,6 +145,13 @@ public class WorkspaceService
             .ExecuteUpdateAsync(s => s.SetProperty(w => w.Features, features));
         _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFeaturesUpdated,
             new Dictionary<string, object> { ["workspaceId"] = workspaceId });
+    }
+
+    public async Task UpdateMode(long workspaceId, ChatMode mode)
+    {
+        await _db.Workspaces
+            .Where(w => w.Id == workspaceId)
+            .ExecuteUpdateAsync(s => s.SetProperty(w => w.Mode, mode));
     }
 
     // ── Workspace State ───────────────────────────────────────────────

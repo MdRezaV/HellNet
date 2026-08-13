@@ -616,6 +616,16 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
   const MODE_TO_INT: Record<string, number> = { Coding: 0, Planning: 1, Initialize: 2 }
 
+  const persistModeToWorkspace = useCallback((modeLabel: string): void => {
+    const wsId = workspaceRef.current.workspaceId
+    if (wsId) {
+      const modeInt = MODE_TO_INT[modeLabel] ?? 0
+      apiPost('/workspace/update-mode', { WorkspaceId: wsId, Mode: modeInt }).catch((e) =>
+        console.error('Failed to persist mode to workspace:', e)
+      )
+    }
+  }, [])
+
   const handleModeChange = useCallback((newMode: ChatMode): void => {
     setMode(newMode)
     const wsId = workspaceRef.current.workspaceId
@@ -623,7 +633,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
       const modeInt = MODE_TO_INT[newMode] ?? 0
       setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
     }
-  }, [])
+    persistModeToWorkspace(newMode)
+  }, [persistModeToWorkspace])
 
   useEffect(() => {
     fetchChatModes()
@@ -783,6 +794,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             const modeInt = MODE_TO_INT[newMode] ?? 0
             setPromptMode(wsId, modeInt).catch((e) => console.error('Failed to set mode:', e))
           }
+          persistModeToWorkspace(newMode)
         },
       loadChat(
         newMessages: ChatMessage[],

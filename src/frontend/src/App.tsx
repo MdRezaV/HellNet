@@ -89,8 +89,11 @@ function App(): React.JSX.Element {
         expandedDirs: string[];
         featureStates: Array<{ feature: number; tag: number }>;
       } = await apiGet(`/workspace/${wsId}/state`)
-      const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${wsId}`)
+      const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number; mode: number }>(`/workspace/${wsId}`)
 const newFeatures = wsInfo.features
+      const modeMap = ['Coding', 'Planning', 'Initialize']
+      const wsModeLabel = modeMap[wsInfo.mode] || 'Coding'
+      chatRef.current?.setMode(wsModeLabel)
       setWorkspaceFeatures(newFeatures)
       const fsMap = new Map<string, FileTag>()
       const batchStates: Array<{ relativePath: string; tag: number }> = []
@@ -462,7 +465,7 @@ setWorkspaceFeatures(5)
           const contextWsId = context.workspaceId
           if (contextWsId !== workspaceId) {
             setWorkspaceId(contextWsId)
-            const ws = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${contextWsId}`)
+            const ws = await apiGet<{ id: number; path: string; lastOpened: number; features: number; mode: number }>(`/workspace/${contextWsId}`)
             setWorkspace(ws.path)
             await loadWorkspaceState(ws.id)
           }

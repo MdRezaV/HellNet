@@ -120,6 +120,24 @@ public static class WorkspaceController
                 }
             });
 
+        group.MapPost("/update-mode",
+            async (HttpRequest request, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<UpdateWorkspaceModeRequest>(request);
+                    if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+                    await ws.UpdateMode(body.WorkspaceId, body.Mode);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("WorkspaceController")
+                        .LogError(ex, "Failed to update workspace mode");
+                    return Results.StatusCode(500);
+                }
+            });
+
         // ── Workspace State ───────────────────────────────────────────
 
         group.MapGet("/{id}/state", async (long id, WorkspaceService ws, ILoggerFactory loggerFactory) =>
@@ -400,11 +418,13 @@ public static class WorkspaceController
     }
 
     // ── DTOs ──────────────────────────────────────────────────────────
-    public record WorkspaceDto(long Id, string Path, long LastOpened, int Features);
+    public record WorkspaceDto(long Id, string Path, long LastOpened, int Features, int Mode);
 
     public record TouchWorkspaceRequest(string Path);
 
     public record UpdateWorkspaceFeaturesRequest(long WorkspaceId, FeatureFlags Features);
+
+    public record UpdateWorkspaceModeRequest(long WorkspaceId, ChatMode Mode);
 
     public record SetFileStateRequest(long WorkspaceId, string RelativePath, FileStateTag Tag);
 

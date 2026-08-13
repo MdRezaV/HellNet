@@ -25,6 +25,9 @@ public class Workspace
     /// </summary>
     public FeatureFlags Features { get; set; } = FeatureFlags.None;
 
+    /// <summary>Persisted chat mode for this workspace.</summary>
+    public ChatMode Mode { get; set; } = ChatMode.Coding;
+
     /// <summary>Per-file context states (Pending / InQueue / Added) scoped to this workspace.</summary>
     public ICollection<ContextFileState> FileStates { get; set; } = new List<ContextFileState>();
 

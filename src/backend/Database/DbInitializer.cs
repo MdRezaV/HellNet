@@ -6,7 +6,7 @@ namespace Hell.Backend.Database;
 
 public static class DbInitializer
 {
-    private const int SchemaVersion = 17;
+    private const int SchemaVersion = 18;
 
     public static void Initialize(IConfiguration configuration, IServiceCollection services)
     {
