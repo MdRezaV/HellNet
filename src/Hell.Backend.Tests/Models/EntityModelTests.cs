@@ -101,11 +101,19 @@ public class ChatContextTests
     }
 
     [Fact]
-    public void Navigation_Messages_Initialized()
+    public void Navigation_UserMessages_Initialized()
     {
         var ctx = new ChatContext();
-        Assert.NotNull(ctx.Messages);
-        Assert.Empty(ctx.Messages);
+        Assert.NotNull(ctx.UserMessages);
+        Assert.Empty(ctx.UserMessages);
+    }
+
+    [Fact]
+    public void Navigation_AssistantMessages_Initialized()
+    {
+        var ctx = new ChatContext();
+        Assert.NotNull(ctx.AssistantMessages);
+        Assert.Empty(ctx.AssistantMessages);
     }
 
     [Fact]
@@ -216,10 +224,17 @@ public class ContentBlockTests
     }
 
     [Fact]
-    public void Default_MessageVariantId_IsZero()
+    public void Default_UserMessageVariantId_IsNull()
     {
         var block = new ContentBlock();
-        Assert.Equal(0, block.MessageVariantId);
+        Assert.Null(block.UserMessageVariantId);
+    }
+
+    [Fact]
+    public void Default_AssistantMessageVariantId_IsNull()
+    {
+        var block = new ContentBlock();
+        Assert.Null(block.AssistantMessageVariantId);
     }
 
     [Theory]
@@ -267,142 +282,157 @@ public class ContentBlockTests
 
 #endregion
 
-#region Message Tests
+#region UserMessage Tests
 
-public class MessageTests
+public class UserMessageTests
 {
     [Fact]
     public void Default_Id_IsZero()
     {
-        var msg = new Message();
+        var msg = new UserMessage();
         Assert.Equal(0, msg.Id);
     }
 
     [Fact]
     public void Default_ContextId_IsZero()
     {
-        var msg = new Message();
+        var msg = new UserMessage();
         Assert.Equal(0, msg.ContextId);
     }
 
     [Fact]
-    public void Default_ParentVariantId_IsNull()
+    public void Default_OrderIndex_IsZero()
     {
-        var msg = new Message();
-        Assert.Null(msg.ParentVariantId);
-    }
-
-    [Fact]
-    public void Default_Role_IsUser()
-    {
-        var msg = new Message();
-        Assert.Equal(ChatRole.User, msg.Role);
+        var msg = new UserMessage();
+        Assert.Equal(0, msg.OrderIndex);
     }
 
     [Fact]
     public void Default_CreatedAt_IsZero()
     {
-        var msg = new Message();
+        var msg = new UserMessage();
         Assert.Equal(0, msg.CreatedAt);
-    }
-
-    [Fact]
-    public void Default_ParentVariant_IsNull()
-    {
-        var msg = new Message();
-        Assert.Null(msg.ParentVariant);
     }
 
     [Fact]
     public void Navigation_Variants_Initialized()
     {
-        var msg = new Message();
+        var msg = new UserMessage();
         Assert.NotNull(msg.Variants);
         Assert.Empty(msg.Variants);
     }
 
     [Fact]
-    public void Role_CanBeSetToAssistant()
+    public void OrderIndex_CanBeSet()
     {
-        var msg = new Message { Role = ChatRole.Assistant };
-        Assert.Equal(ChatRole.Assistant, msg.Role);
-    }
-
-    [Fact]
-    public void ParentVariantId_CanBeSet()
-    {
-        var msg = new Message { ParentVariantId = 99 };
-        Assert.Equal(99, msg.ParentVariantId);
+        var msg = new UserMessage { OrderIndex = 5 };
+        Assert.Equal(5, msg.OrderIndex);
     }
 
     [Fact]
     public void CreatedAt_CanBeSet()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var msg = new Message { CreatedAt = now };
+        var msg = new UserMessage { CreatedAt = now };
         Assert.Equal(now, msg.CreatedAt);
     }
 }
 
 #endregion
 
-#region MessageVariant Tests
+#region AssistantMessage Tests
 
-public class MessageVariantTests
+public class AssistantMessageTests
 {
     [Fact]
     public void Default_Id_IsZero()
     {
-        var v = new MessageVariant();
+        var msg = new AssistantMessage();
+        Assert.Equal(0, msg.Id);
+    }
+
+    [Fact]
+    public void Default_ContextId_IsZero()
+    {
+        var msg = new AssistantMessage();
+        Assert.Equal(0, msg.ContextId);
+    }
+
+    [Fact]
+    public void Default_OrderIndex_IsZero()
+    {
+        var msg = new AssistantMessage();
+        Assert.Equal(0, msg.OrderIndex);
+    }
+
+    [Fact]
+    public void Default_CreatedAt_IsZero()
+    {
+        var msg = new AssistantMessage();
+        Assert.Equal(0, msg.CreatedAt);
+    }
+
+    [Fact]
+    public void Navigation_Variants_Initialized()
+    {
+        var msg = new AssistantMessage();
+        Assert.NotNull(msg.Variants);
+        Assert.Empty(msg.Variants);
+    }
+
+    [Fact]
+    public void OrderIndex_CanBeSet()
+    {
+        var msg = new AssistantMessage { OrderIndex = 3 };
+        Assert.Equal(3, msg.OrderIndex);
+    }
+}
+
+#endregion
+
+#region UserMessageVariant Tests
+
+public class UserMessageVariantTests
+{
+    [Fact]
+    public void Default_Id_IsZero()
+    {
+        var v = new UserMessageVariant();
         Assert.Equal(0, v.Id);
     }
 
     [Fact]
-    public void Default_MessageId_IsZero()
+    public void Default_UserMessageId_IsZero()
     {
-        var v = new MessageVariant();
-        Assert.Equal(0, v.MessageId);
+        var v = new UserMessageVariant();
+        Assert.Equal(0, v.UserMessageId);
     }
 
     [Fact]
     public void Default_VariantIndex_IsZero()
     {
-        var v = new MessageVariant();
+        var v = new UserMessageVariant();
         Assert.Equal(0, v.VariantIndex);
     }
 
     [Fact]
     public void Default_IsActive_IsTrue()
     {
-        var v = new MessageVariant();
+        var v = new UserMessageVariant();
         Assert.True(v.IsActive);
     }
 
     [Fact]
     public void Default_CreatedAt_IsZero()
     {
-        var v = new MessageVariant();
+        var v = new UserMessageVariant();
         Assert.Equal(0, v.CreatedAt);
-    }
-
-    [Fact]
-    public void Default_AddedFeatures_IsNone()
-    {
-        var v = new MessageVariant();
-        Assert.Equal(FeatureFlags.None, v.AddedFeatures);
-    }
-
-    [Fact]
-    public void Default_RemovedFeatures_IsNone()
-    {
-        var v = new MessageVariant();
-        Assert.Equal(FeatureFlags.None, v.RemovedFeatures);
     }
 
     [Fact]
     public void Navigation_ContentBlocks_Initialized()
     {
-        var v = new MessageVariant();
+        var v = new UserMessageVariant();
         Assert.NotNull(v.ContentBlocks);
         Assert.Empty(v.ContentBlocks);
     }
@@ -410,37 +440,101 @@ public class MessageVariantTests
     [Fact]
     public void Navigation_Files_Initialized()
     {
-        var v = new MessageVariant();
+        var v = new UserMessageVariant();
         Assert.NotNull(v.Files);
         Assert.Empty(v.Files);
     }
 
     [Fact]
-    public void Navigation_Children_Initialized()
-    {
-        var v = new MessageVariant();
-        Assert.NotNull(v.Children);
-        Assert.Empty(v.Children);
-    }
-
-    [Fact]
     public void IsActive_CanBeSetToFalse()
     {
-        var v = new MessageVariant { IsActive = false };
+        var v = new UserMessageVariant { IsActive = false };
         Assert.False(v.IsActive);
     }
 
     [Fact]
     public void VariantIndex_CanBeSet()
     {
-        var v = new MessageVariant { VariantIndex = 3 };
+        var v = new UserMessageVariant { VariantIndex = 3 };
         Assert.Equal(3, v.VariantIndex);
+    }
+}
+
+#endregion
+
+#region AssistantMessageVariant Tests
+
+public class AssistantMessageVariantTests
+{
+    [Fact]
+    public void Default_Id_IsZero()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.Equal(0, v.Id);
+    }
+
+    [Fact]
+    public void Default_AssistantMessageId_IsZero()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.Equal(0, v.AssistantMessageId);
+    }
+
+    [Fact]
+    public void Default_VariantIndex_IsZero()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.Equal(0, v.VariantIndex);
+    }
+
+    [Fact]
+    public void Default_IsActive_IsTrue()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.True(v.IsActive);
+    }
+
+    [Fact]
+    public void Default_AddedFeatures_IsNone()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.Equal(FeatureFlags.None, v.AddedFeatures);
+    }
+
+    [Fact]
+    public void Default_RemovedFeatures_IsNone()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.Equal(FeatureFlags.None, v.RemovedFeatures);
+    }
+
+    [Fact]
+    public void Navigation_ContentBlocks_Initialized()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.NotNull(v.ContentBlocks);
+        Assert.Empty(v.ContentBlocks);
+    }
+
+    [Fact]
+    public void Navigation_Files_Initialized()
+    {
+        var v = new AssistantMessageVariant();
+        Assert.NotNull(v.Files);
+        Assert.Empty(v.Files);
+    }
+
+    [Fact]
+    public void IsActive_CanBeSetToFalse()
+    {
+        var v = new AssistantMessageVariant { IsActive = false };
+        Assert.False(v.IsActive);
     }
 
     [Fact]
     public void AddedFeatures_CanBeCombined()
     {
-        var v = new MessageVariant { AddedFeatures = FeatureFlags.DirectoryStructure | FeatureFlags.ChatHistory };
+        var v = new AssistantMessageVariant { AddedFeatures = FeatureFlags.DirectoryStructure | FeatureFlags.ChatHistory };
         Assert.True(v.AddedFeatures.HasFlag(FeatureFlags.DirectoryStructure));
         Assert.True(v.AddedFeatures.HasFlag(FeatureFlags.ChatHistory));
         Assert.False(v.AddedFeatures.HasFlag(FeatureFlags.ProjectMd));
@@ -449,7 +543,7 @@ public class MessageVariantTests
     [Fact]
     public void RemovedFeatures_CanBeCombined()
     {
-        var v = new MessageVariant { RemovedFeatures = FeatureFlags.CommitHistory | FeatureFlags.ProjectMd };
+        var v = new AssistantMessageVariant { RemovedFeatures = FeatureFlags.CommitHistory | FeatureFlags.ProjectMd };
         Assert.True(v.RemovedFeatures.HasFlag(FeatureFlags.CommitHistory));
         Assert.True(v.RemovedFeatures.HasFlag(FeatureFlags.ProjectMd));
     }
@@ -469,10 +563,17 @@ public class MessageFileTests
     }
 
     [Fact]
-    public void Default_MessageVariantId_IsZero()
+    public void Default_UserMessageVariantId_IsNull()
     {
         var mf = new MessageFile();
-        Assert.Equal(0, mf.MessageVariantId);
+        Assert.Null(mf.UserMessageVariantId);
+    }
+
+    [Fact]
+    public void Default_AssistantMessageVariantId_IsNull()
+    {
+        var mf = new MessageFile();
+        Assert.Null(mf.AssistantMessageVariantId);
     }
 
     [Fact]
@@ -490,10 +591,17 @@ public class MessageFileTests
     }
 
     [Fact]
-    public void MessageVariantId_CanBeSet()
+    public void UserMessageVariantId_CanBeSet()
     {
-        var mf = new MessageFile { MessageVariantId = 7 };
-        Assert.Equal(7, mf.MessageVariantId);
+        var mf = new MessageFile { UserMessageVariantId = 7 };
+        Assert.Equal(7, mf.UserMessageVariantId);
+    }
+
+    [Fact]
+    public void AssistantMessageVariantId_CanBeSet()
+    {
+        var mf = new MessageFile { AssistantMessageVariantId = 9 };
+        Assert.Equal(9, mf.AssistantMessageVariantId);
     }
 }
 
@@ -1417,7 +1525,6 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.Workspaces.Add(new Workspace { Path = "/path/a", LastOpened = now });
         _db.Workspaces.Add(new Workspace { Path = "/path/b", LastOpened = now });
         await _db.SaveChangesAsync();
-
         Assert.Equal(2, await _db.Workspaces.CountAsync());
     }
 
@@ -1435,7 +1542,6 @@ public class EfCoreModelConfigurationTests : IDisposable
 
         _db.Workspaces.Remove(ws);
         await _db.SaveChangesAsync();
-
         Assert.Equal(0, await _db.ChatContexts.CountAsync());
     }
 
@@ -1452,7 +1558,6 @@ public class EfCoreModelConfigurationTests : IDisposable
 
         _db.Workspaces.Remove(ws);
         await _db.SaveChangesAsync();
-
         Assert.Equal(0, await _db.ContextFileStates.CountAsync());
     }
 
@@ -1469,12 +1574,11 @@ public class EfCoreModelConfigurationTests : IDisposable
 
         _db.Workspaces.Remove(ws);
         await _db.SaveChangesAsync();
-
         Assert.Equal(0, await _db.ContextExpandedDirs.CountAsync());
     }
 
     [Fact]
-    public async Task CascadeDelete_ChatContext_DeletesMessages()
+    public async Task CascadeDelete_ChatContext_DeletesUserMessages()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/cascade-msg", LastOpened = now };
@@ -1485,17 +1589,16 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        _db.Messages.Add(new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now });
+        _db.UserMessages.Add(new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now });
         await _db.SaveChangesAsync();
 
         _db.ChatContexts.Remove(ctx);
         await _db.SaveChangesAsync();
-
-        Assert.Equal(0, await _db.Messages.CountAsync());
+        Assert.Equal(0, await _db.UserMessages.CountAsync());
     }
 
     [Fact]
-    public async Task CascadeDelete_Message_DeletesVariants()
+    public async Task CascadeDelete_UserMessage_DeletesVariants()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/cascade-var", LastOpened = now };
@@ -1506,21 +1609,20 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        _db.MessageVariants.Add(new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now });
+        _db.UserMessageVariants.Add(new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now });
         await _db.SaveChangesAsync();
 
-        _db.Messages.Remove(msg);
+        _db.UserMessages.Remove(msg);
         await _db.SaveChangesAsync();
-
-        Assert.Equal(0, await _db.MessageVariants.CountAsync());
+        Assert.Equal(0, await _db.UserMessageVariants.CountAsync());
     }
 
     [Fact]
-    public async Task CascadeDelete_MessageVariant_DeletesContentBlocks()
+    public async Task CascadeDelete_UserMessageVariant_DeletesContentBlocks()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/cascade-blk", LastOpened = now };
@@ -1531,25 +1633,24 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        _db.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        _db.UserMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        _db.ContentBlocks.Add(new ContentBlock { MessageVariantId = variant.Id, BlockType = ContentBlockType.Text, OrderIndex = 0, Data = "{\"text\":\"hi\"}" });
+        _db.ContentBlocks.Add(new ContentBlock { UserMessageVariantId = variant.Id, BlockType = ContentBlockType.Text, OrderIndex = 0, Data = "{\"text\":\"hi\"}" });
         await _db.SaveChangesAsync();
 
-        _db.MessageVariants.Remove(variant);
+        _db.UserMessageVariants.Remove(variant);
         await _db.SaveChangesAsync();
-
         Assert.Equal(0, await _db.ContentBlocks.CountAsync());
     }
 
     [Fact]
-    public async Task CascadeDelete_MessageVariant_DeletesMessageFiles()
+    public async Task CascadeDelete_UserMessageVariant_DeletesMessageFiles()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/cascade-mf", LastOpened = now };
@@ -1560,25 +1661,24 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        _db.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        _db.UserMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        _db.MessageFiles.Add(new MessageFile { MessageVariantId = variant.Id, RelativePath = "a.ts" });
+        _db.MessageFiles.Add(new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "a.ts" });
         await _db.SaveChangesAsync();
 
-        _db.MessageVariants.Remove(variant);
+        _db.UserMessageVariants.Remove(variant);
         await _db.SaveChangesAsync();
-
         Assert.Equal(0, await _db.MessageFiles.CountAsync());
     }
 
     [Fact]
-    public async Task MessageFile_UniqueConstraint_VariantAndPath()
+    public async Task MessageFile_UniqueConstraint_UserVariantAndPath()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/mf-unique", LastOpened = now };
@@ -1589,18 +1689,18 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        _db.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        _db.UserMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        _db.MessageFiles.Add(new MessageFile { MessageVariantId = variant.Id, RelativePath = "dup.ts" });
+        _db.MessageFiles.Add(new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "dup.ts" });
         await _db.SaveChangesAsync();
 
-        _db.MessageFiles.Add(new MessageFile { MessageVariantId = variant.Id, RelativePath = "dup.ts" });
+        _db.MessageFiles.Add(new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "dup.ts" });
         await Assert.ThrowsAnyAsync<Exception>(() => _db.SaveChangesAsync());
     }
 
@@ -1616,19 +1716,18 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var v1 = new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        var v2 = new MessageVariant { MessageId = msg.Id, VariantIndex = 1, IsActive = false, CreatedAt = now };
-        _db.MessageVariants.AddRange(v1, v2);
+        var v1 = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        var v2 = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 1, IsActive = false, CreatedAt = now };
+        _db.UserMessageVariants.AddRange(v1, v2);
         await _db.SaveChangesAsync();
 
-        _db.MessageFiles.Add(new MessageFile { MessageVariantId = v1.Id, RelativePath = "same.ts" });
-        _db.MessageFiles.Add(new MessageFile { MessageVariantId = v2.Id, RelativePath = "same.ts" });
+        _db.MessageFiles.Add(new MessageFile { UserMessageVariantId = v1.Id, RelativePath = "same.ts" });
+        _db.MessageFiles.Add(new MessageFile { UserMessageVariantId = v2.Id, RelativePath = "same.ts" });
         await _db.SaveChangesAsync();
-
         Assert.Equal(2, await _db.MessageFiles.CountAsync());
     }
 
@@ -1661,7 +1760,6 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ContextFileStates.Add(new ContextFileState { WorkspaceId = ws.Id, ChatContextId = 0, RelativePath = "file.ts", Tag = FileStateTag.Pending });
         _db.ContextFileStates.Add(new ContextFileState { WorkspaceId = ws.Id, ChatContextId = 1, RelativePath = "file.ts", Tag = FileStateTag.Added });
         await _db.SaveChangesAsync();
-
         Assert.Equal(2, await _db.ContextFileStates.CountAsync());
     }
 
@@ -1695,7 +1793,6 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ContextExpandedDirs.Add(new ContextExpandedDir { WorkspaceId = ws1.Id, RelativePath = "src" });
         _db.ContextExpandedDirs.Add(new ContextExpandedDir { WorkspaceId = ws2.Id, RelativePath = "src" });
         await _db.SaveChangesAsync();
-
         Assert.Equal(2, await _db.ContextExpandedDirs.CountAsync());
     }
 
@@ -1711,15 +1808,15 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new UserMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.UserMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        _db.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = msg.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        _db.UserMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        var block = new ContentBlock { MessageVariantId = variant.Id, BlockType = ContentBlockType.Text, OrderIndex = 0, Data = "{\"text\":\"test\"}" };
+        var block = new ContentBlock { UserMessageVariantId = variant.Id, BlockType = ContentBlockType.Text, OrderIndex = 0, Data = "{\"text\":\"test\"}" };
         _db.ContentBlocks.Add(block);
         await _db.SaveChangesAsync();
 
@@ -1758,39 +1855,6 @@ public class EfCoreModelConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task Message_ParentVariant_RestrictDelete_ThrowsWhenChildrenExist()
-    {
-        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
-        var ws = new Workspace { Path = "/restrict-del", LastOpened = now };
-        _db.Workspaces.Add(ws);
-        await _db.SaveChangesAsync();
-
-        var ctx = new ChatContext { WorkspaceId = ws.Id, Title = "T", CreatedAt = now, UpdatedAt = now };
-        _db.ChatContexts.Add(ctx);
-        await _db.SaveChangesAsync();
-
-        var msg1 = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg1);
-        await _db.SaveChangesAsync();
-
-        var variant1 = new MessageVariant { MessageId = msg1.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        _db.MessageVariants.Add(variant1);
-        await _db.SaveChangesAsync();
-
-        var msg2 = new Message { ContextId = ctx.Id, Role = ChatRole.Assistant, CreatedAt = now, ParentVariantId = variant1.Id };
-        _db.Messages.Add(msg2);
-        await _db.SaveChangesAsync();
-
-        // Clear the change tracker so EF Core cannot fix up the nullable FK
-        // before sending the DELETE; this forces the database constraint to be hit.
-        _db.ChangeTracker.Clear();
-
-        MessageVariant variantToDelete = await _db.MessageVariants.SingleAsync(v => v.Id == variant1.Id);
-        _db.MessageVariants.Remove(variantToDelete);
-        await Assert.ThrowsAnyAsync<Exception>(() => _db.SaveChangesAsync());
-    }
-
-    [Fact]
     public async Task FullEntityGraph_CanBeCreatedAndQueried()
     {
         (HellDbContext context, SqliteConnection connection, SeededData data) = await TestHelpers.CreateSeededDbContextAsync();
@@ -1799,15 +1863,15 @@ public class EfCoreModelConfigurationTests : IDisposable
             Workspace? workspace = await context.Workspaces.FindAsync(data.WorkspaceId);
             Assert.NotNull(workspace);
 
-            ChatContext? chatCtx = await context.ChatContexts.Include(c => c.Messages).FirstOrDefaultAsync(c => c.Id == data.ContextId);
+            ChatContext? chatCtx = await context.ChatContexts.Include(c => c.UserMessages).FirstOrDefaultAsync(c => c.Id == data.ContextId);
             Assert.NotNull(chatCtx);
-            Assert.Single(chatCtx!.Messages);
+            Assert.Single(chatCtx!.UserMessages);
 
-            MessageVariant? variant = await context.MessageVariants.Include(v => v.ContentBlocks).FirstOrDefaultAsync(v => v.Id == data.VariantId);
+            UserMessageVariant? variant = await context.UserMessageVariants.Include(v => v.ContentBlocks).FirstOrDefaultAsync(v => v.Id == data.VariantId);
             Assert.NotNull(variant);
             Assert.Equal(2, variant!.ContentBlocks.Count);
 
-            List<ContentBlock> blocks = await context.ContentBlocks.Where(b => b.MessageVariantId == data.VariantId).OrderBy(b => b.OrderIndex).ToListAsync();
+            List<ContentBlock> blocks = await context.ContentBlocks.Where(b => b.UserMessageVariantId == data.VariantId).OrderBy(b => b.OrderIndex).ToListAsync();
             Assert.Equal("hello", blocks[0].SearchText);
             Assert.Equal("world", blocks[1].SearchText);
         }
@@ -1834,7 +1898,7 @@ public class EfCoreModelConfigurationTests : IDisposable
     }
 
     [Fact]
-    public async Task MessageVariant_FeatureDiffs_PersistCorrectly()
+    public async Task AssistantMessageVariant_FeatureDiffs_PersistCorrectly()
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         var ws = new Workspace { Path = "/feat-diff", LastOpened = now };
@@ -1845,23 +1909,23 @@ public class EfCoreModelConfigurationTests : IDisposable
         _db.ChatContexts.Add(ctx);
         await _db.SaveChangesAsync();
 
-        var msg = new Message { ContextId = ctx.Id, Role = ChatRole.User, CreatedAt = now };
-        _db.Messages.Add(msg);
+        var msg = new AssistantMessage { ContextId = ctx.Id, OrderIndex = 0, CreatedAt = now };
+        _db.AssistantMessages.Add(msg);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant
+        var variant = new AssistantMessageVariant
         {
-            MessageId = msg.Id,
+            AssistantMessageId = msg.Id,
             VariantIndex = 0,
             IsActive = true,
             CreatedAt = now,
             AddedFeatures = FeatureFlags.DirectoryStructure,
             RemovedFeatures = FeatureFlags.CommitHistory
         };
-        _db.MessageVariants.Add(variant);
+        _db.AssistantMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        MessageVariant loaded = await _db.MessageVariants.FirstAsync();
+        AssistantMessageVariant loaded = await _db.AssistantMessageVariants.FirstAsync();
         Assert.Equal(FeatureFlags.DirectoryStructure, loaded.AddedFeatures);
         Assert.Equal(FeatureFlags.CommitHistory, loaded.RemovedFeatures);
     }

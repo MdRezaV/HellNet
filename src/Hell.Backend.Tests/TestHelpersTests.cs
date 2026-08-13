@@ -192,11 +192,10 @@ public class TestHelpersTests : IDisposable
         _disposables.Add(ctx);
         _disposables.Add(conn);
 
-        Message? msg = await ctx.Messages.FindAsync(data.MessageId);
+        UserMessage? msg = await ctx.UserMessages.FindAsync(data.MessageId);
         Assert.NotNull(msg);
         Assert.Equal(data.ContextId, msg.ContextId);
-        Assert.Equal(ChatRole.User, msg.Role);
-        Assert.Null(msg.ParentVariantId);
+        Assert.Equal(0, msg.OrderIndex);
     }
 
     [Fact]
@@ -206,9 +205,9 @@ public class TestHelpersTests : IDisposable
         _disposables.Add(ctx);
         _disposables.Add(conn);
 
-        MessageVariant? variant = await ctx.MessageVariants.FindAsync(data.VariantId);
+        UserMessageVariant? variant = await ctx.UserMessageVariants.FindAsync(data.VariantId);
         Assert.NotNull(variant);
-        Assert.Equal(data.MessageId, variant.MessageId);
+        Assert.Equal(data.MessageId, variant.UserMessageId);
         Assert.Equal(0, variant.VariantIndex);
         Assert.True(variant.IsActive);
     }
@@ -220,9 +219,8 @@ public class TestHelpersTests : IDisposable
         _disposables.Add(ctx);
         _disposables.Add(conn);
 
-        Assert.Equal(2, data.BlockIds.Count);
-
-        List<ContentBlock> blocks = await ctx.ContentBlocks.Where(b => b.MessageVariantId == data.VariantId).OrderBy(b => b.OrderIndex).ToListAsync();
+                Assert.Equal(2, data.BlockIds.Count);
+        List<ContentBlock> blocks = await ctx.ContentBlocks.Where(b => b.UserMessageVariantId == data.VariantId).OrderBy(b => b.OrderIndex).ToListAsync();
 
         Assert.Equal(2, blocks.Count);
         Assert.Equal(ContentBlockType.Text, blocks[0].BlockType);
@@ -239,12 +237,10 @@ public class TestHelpersTests : IDisposable
         _disposables.Add(ctx);
         _disposables.Add(conn);
 
-        ctx.ChangeTracker.Clear();
-
-        Message? msg = await ctx.Messages.Include(m => m.Variants).ThenInclude(v => v.ContentBlocks).FirstOrDefaultAsync(m => m.Id == data.MessageId);
-
+                ctx.ChangeTracker.Clear();
+        UserMessage? msg = await ctx.UserMessages.Include(m => m.Variants).ThenInclude(v => v.ContentBlocks).FirstOrDefaultAsync(m => m.Id == data.MessageId);
         Assert.NotNull(msg);
-        MessageVariant variant = Assert.Single(msg.Variants);
+        UserMessageVariant variant = Assert.Single(msg.Variants);
         Assert.Equal(data.VariantId, variant.Id);
         Assert.True(variant.IsActive);
         Assert.Equal(2, variant.ContentBlocks.Count);

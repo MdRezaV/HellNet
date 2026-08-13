@@ -37,10 +37,8 @@ public static class TestHelpers
         }
 
         DbContextOptions<HellDbContext> options = new DbContextOptionsBuilder<HellDbContext>().UseSqlite(connection).Options;
-
         var context = new HellDbContext(options);
         context.Database.EnsureCreated();
-
         return (context, connection);
     }
 
@@ -65,7 +63,6 @@ public static class TestHelpers
 
         var mockFactory = new Mock<IServiceScopeFactory>();
         mockFactory.Setup(f => f.CreateScope()).Returns(mockScope.Object);
-
         return mockFactory.Object;
     }
 
@@ -90,14 +87,10 @@ public static class TestHelpers
     public static async Task<(WebApplication App, string DbPath)> CreateTestWebApplicationAsync(Action<IServiceCollection>? configureServices = null)
     {
         string dbPath = Path.Combine(Path.GetTempPath(), $"hell_test_{Guid.NewGuid()}.db");
-
         WebApplicationBuilder builder = WebApplication.CreateBuilder(new WebApplicationOptions { EnvironmentName = "Testing" });
-
         builder.WebHost.UseUrls("http://127.0.0.1:0");
         builder.Logging.ClearProviders();
-
         builder.Services.AddDbContext<HellDbContext>(options => options.UseSqlite($"Data Source={dbPath}"));
-
         builder.Services.AddSingleton<NotificationHub>();
         builder.Services.AddScoped<WorkspaceService>();
         builder.Services.AddScoped<ChatContextService>();
@@ -106,11 +99,9 @@ public static class TestHelpers
         builder.Services.AddSingleton<SettingsService>();
         builder.Services.AddSingleton<PromptEngineService>();
         builder.Services.AddSingleton<OutputParserService>();
-
         configureServices?.Invoke(builder.Services);
 
         WebApplication app = builder.Build();
-
         using (IServiceScope scope = app.Services.CreateAsyncScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
@@ -128,7 +119,6 @@ public static class TestHelpers
     public static async Task<(HellDbContext Context, SqliteConnection Connection, SeededData Data)> CreateSeededDbContextAsync()
     {
         (HellDbContext context, SqliteConnection connection) = CreateInMemoryDbContext();
-
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
         var workspace = new Workspace { Path = "/tmp/test-workspace", LastOpened = now };
@@ -146,19 +136,19 @@ public static class TestHelpers
         context.ChatContexts.Add(chatContext);
         await context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, ParentVariantId = null, Role = ChatRole.User, CreatedAt = now };
-        context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = now };
+        context.UserMessages.Add(message);
         await context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
-        context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = now };
+        context.UserMessageVariants.Add(variant);
         await context.SaveChangesAsync();
 
         var blocks = new[]
         {
             new ContentBlock
             {
-                MessageVariantId = variant.Id,
+                UserMessageVariantId = variant.Id,
                 BlockType = ContentBlockType.Text,
                 OrderIndex = 0,
                 Data = "{\"text\":\"hello\"}",
@@ -166,19 +156,17 @@ public static class TestHelpers
             },
             new ContentBlock
             {
-                MessageVariantId = variant.Id,
+                UserMessageVariantId = variant.Id,
                 BlockType = ContentBlockType.Text,
                 OrderIndex = 1,
                 Data = "{\"text\":\"world\"}",
                 SearchText = "world"
             }
         };
-
         foreach (ContentBlock block in blocks) context.ContentBlocks.Add(block);
         await context.SaveChangesAsync();
 
         var data = new SeededData(workspace.Id, chatContext.Id, message.Id, variant.Id, [.. blocks.Select(b => b.Id)], chatContext.SubContextType);
-
         return (context, connection, data);
     }
 

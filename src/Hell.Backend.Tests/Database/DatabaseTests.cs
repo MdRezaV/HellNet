@@ -175,8 +175,10 @@ public class DbInitializerEnsureCreatedTests : IDisposable
 
         Assert.Contains("Workspaces", tables);
         Assert.Contains("ChatContexts", tables);
-        Assert.Contains("Messages", tables);
-        Assert.Contains("MessageVariants", tables);
+        Assert.Contains("UserMessages", tables);
+        Assert.Contains("AssistantMessages", tables);
+        Assert.Contains("UserMessageVariants", tables);
+        Assert.Contains("AssistantMessageVariants", tables);
         Assert.Contains("ContentBlocks", tables);
         Assert.Contains("MessageFiles", tables);
         Assert.Contains("ContextFileStates", tables);
@@ -365,48 +367,35 @@ public class HellDbContextModelConfigurationTests : IDisposable
 
     #endregion
 
-    #region Message Indexes and Relationships
+        #region UserMessage Indexes and Relationships
 
     [Fact]
-    public void Message_HasIndexOnContextIdAndParentVariantId()
+    public void UserMessage_HasUniqueIndexOnContextIdAndOrderIndex()
     {
-        IEntityType entityType = GetEntityType<Message>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["ContextId", "ParentVariantId"]));
-
+        IEntityType entityType = GetEntityType<UserMessage>();
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["ContextId", "OrderIndex"]));
         Assert.NotNull(index);
-        Assert.False(index!.IsUnique);
-    }
-
-    [Fact]
-    public void Message_ParentVariantRelationship_UsesRestrictDelete()
-    {
-        IEntityType entityType = GetEntityType<Message>();
-        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(MessageVariant));
-
-        Assert.NotNull(fk);
-        Assert.Equal(DeleteBehavior.Restrict, fk!.DeleteBehavior);
+        Assert.True(index!.IsUnique);
     }
 
     #endregion
 
-    #region MessageVariant Indexes and Relationships
+    #region UserMessageVariant Indexes and Relationships
 
     [Fact]
-    public void MessageVariant_HasIndexOnMessageIdAndVariantIndex()
+    public void UserMessageVariant_HasIndexOnUserMessageIdAndVariantIndex()
     {
-        IEntityType entityType = GetEntityType<MessageVariant>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["MessageId", "VariantIndex"]));
-
+        IEntityType entityType = GetEntityType<UserMessageVariant>();
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["UserMessageId", "VariantIndex"]));
         Assert.NotNull(index);
         Assert.False(index!.IsUnique);
     }
 
     [Fact]
-    public void MessageVariant_HasIndexOnMessageIdAndIsActive()
+    public void UserMessageVariant_HasIndexOnUserMessageIdAndIsActive()
     {
-        IEntityType entityType = GetEntityType<MessageVariant>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["MessageId", "IsActive"]));
-
+        IEntityType entityType = GetEntityType<UserMessageVariant>();
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["UserMessageId", "IsActive"]));
         Assert.NotNull(index);
         Assert.False(index!.IsUnique);
     }
@@ -415,12 +404,20 @@ public class HellDbContextModelConfigurationTests : IDisposable
 
     #region ContentBlock Indexes and Defaults
 
-    [Fact]
-    public void ContentBlock_HasIndexOnMessageVariantIdAndOrderIndex()
+        [Fact]
+    public void ContentBlock_HasIndexOnUserMessageVariantIdAndOrderIndex()
     {
         IEntityType entityType = GetEntityType<ContentBlock>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["MessageVariantId", "OrderIndex"]));
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["UserMessageVariantId", "OrderIndex"]));
+        Assert.NotNull(index);
+        Assert.False(index!.IsUnique);
+    }
 
+    [Fact]
+    public void ContentBlock_HasIndexOnAssistantMessageVariantIdAndOrderIndex()
+    {
+        IEntityType entityType = GetEntityType<ContentBlock>();
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["AssistantMessageVariantId", "OrderIndex"]));
         Assert.NotNull(index);
         Assert.False(index!.IsUnique);
     }
@@ -457,22 +454,29 @@ public class HellDbContextModelConfigurationTests : IDisposable
 
     #region MessageFile Indexes
 
-    [Fact]
-    public void MessageFile_HasIndexOnMessageVariantId()
+        [Fact]
+    public void MessageFile_HasIndexOnUserMessageVariantId()
     {
         IEntityType entityType = GetEntityType<MessageFile>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["MessageVariantId"]));
-
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["UserMessageVariantId"]));
         Assert.NotNull(index);
         Assert.False(index!.IsUnique);
     }
 
     [Fact]
-    public void MessageFile_HasUniqueIndexOnMessageVariantIdAndRelativePath()
+    public void MessageFile_HasUniqueIndexOnUserMessageVariantIdAndRelativePath()
     {
         IEntityType entityType = GetEntityType<MessageFile>();
-        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["MessageVariantId", "RelativePath"]));
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["UserMessageVariantId", "RelativePath"]));
+        Assert.NotNull(index);
+        Assert.True(index!.IsUnique);
+    }
 
+    [Fact]
+    public void MessageFile_HasUniqueIndexOnAssistantMessageVariantIdAndRelativePath()
+    {
+        IEntityType entityType = GetEntityType<MessageFile>();
+        IIndex? index = entityType.GetIndexes().FirstOrDefault(i => i.Properties.Select(p => p.Name).SequenceEqual(["AssistantMessageVariantId", "RelativePath"]));
         Assert.NotNull(index);
         Assert.True(index!.IsUnique);
     }
@@ -515,12 +519,20 @@ public class HellDbContextModelConfigurationTests : IDisposable
 
     #region ChatContext Relationships
 
-    [Fact]
-    public void ChatContext_Messages_UsesCascadeDelete()
+        [Fact]
+    public void ChatContext_UserMessages_UsesCascadeDelete()
     {
-        IEntityType entityType = GetEntityType<Message>();
+        IEntityType entityType = GetEntityType<UserMessage>();
         IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(ChatContext));
+        Assert.NotNull(fk);
+        Assert.Equal(DeleteBehavior.Cascade, fk!.DeleteBehavior);
+    }
 
+    [Fact]
+    public void ChatContext_AssistantMessages_UsesCascadeDelete()
+    {
+        IEntityType entityType = GetEntityType<AssistantMessage>();
+        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(ChatContext));
         Assert.NotNull(fk);
         Assert.Equal(DeleteBehavior.Cascade, fk!.DeleteBehavior);
     }
@@ -539,39 +551,22 @@ public class HellDbContextModelConfigurationTests : IDisposable
 
     #region MessageVariant Relationships
 
-    [Fact]
-    public void MessageVariant_ContentBlocks_UsesCascadeDelete()
+        [Fact]
+    public void UserMessageVariant_ContentBlocks_UsesCascadeDelete()
     {
         IEntityType entityType = GetEntityType<ContentBlock>();
-        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(MessageVariant));
-
+        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(UserMessageVariant));
         Assert.NotNull(fk);
         Assert.Equal(DeleteBehavior.Cascade, fk!.DeleteBehavior);
     }
 
     [Fact]
-    public void MessageVariant_Files_UsesCascadeDelete()
+    public void UserMessageVariant_Files_UsesCascadeDelete()
     {
         IEntityType entityType = GetEntityType<MessageFile>();
-        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(MessageVariant));
-
+        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(UserMessageVariant));
         Assert.NotNull(fk);
         Assert.Equal(DeleteBehavior.Cascade, fk!.DeleteBehavior);
-    }
-
-    [Fact]
-    public void MessageVariant_Children_UsesRestrictDelete()
-    {
-        IEntityType entityType = GetEntityType<MessageVariant>();
-        IForeignKey? fk = entityType.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(MessageVariant) && f.Properties.Select(p => p.Name).Contains("ParentVariantId"));
-
-        // MessageVariant.Children -> Message.ParentVariant uses Restrict
-        // This is actually on the Message entity side
-        IEntityType messageEntity = GetEntityType<Message>();
-        IForeignKey? messageFk = messageEntity.GetForeignKeys().FirstOrDefault(f => f.PrincipalEntityType.ClrType == typeof(MessageVariant));
-
-        Assert.NotNull(messageFk);
-        Assert.Equal(DeleteBehavior.Restrict, messageFk!.DeleteBehavior);
     }
 
     #endregion
@@ -659,7 +654,7 @@ public class HellDbContextCascadeDeleteTests : IDisposable
     }
 
     [Fact]
-    public async Task DeleteChatContext_CascadesToMessages()
+    public async Task DeleteChatContext_CascadesToUserMessages()
     {
         var workspace = new Workspace { Path = "/cascade-msg", LastOpened = 1 };
         _context.Workspaces.Add(workspace);
@@ -676,19 +671,19 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
         _context.ChatContexts.Remove(chatContext);
         await _context.SaveChangesAsync();
 
-        Message? remaining = await _context.Messages.FirstOrDefaultAsync(m => m.ContextId == chatContext.Id);
+        UserMessage? remaining = await _context.UserMessages.FirstOrDefaultAsync(m => m.ContextId == chatContext.Id);
         Assert.Null(remaining);
     }
 
     [Fact]
-    public async Task DeleteMessage_CascadesToVariants()
+    public async Task DeleteUserMessage_CascadesToVariants()
     {
         var workspace = new Workspace { Path = "/cascade-var", LastOpened = 1 };
         _context.Workspaces.Add(workspace);
@@ -705,23 +700,23 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant);
         await _context.SaveChangesAsync();
 
-        _context.Messages.Remove(message);
+        _context.UserMessages.Remove(message);
         await _context.SaveChangesAsync();
 
-        MessageVariant? remaining = await _context.MessageVariants.FirstOrDefaultAsync(v => v.MessageId == message.Id);
+        UserMessageVariant? remaining = await _context.UserMessageVariants.FirstOrDefaultAsync(v => v.UserMessageId == message.Id);
         Assert.Null(remaining);
     }
 
     [Fact]
-    public async Task DeleteMessageVariant_CascadesToContentBlocks()
+    public async Task DeleteUserMessageVariant_CascadesToContentBlocks()
     {
         var workspace = new Workspace { Path = "/cascade-blocks", LastOpened = 1 };
         _context.Workspaces.Add(workspace);
@@ -757,15 +752,15 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         _context.ContentBlocks.Add(block);
         await _context.SaveChangesAsync();
 
-        _context.MessageVariants.Remove(variant);
+        _context.UserMessageVariants.Remove(variant);
         await _context.SaveChangesAsync();
 
-        ContentBlock? remaining = await _context.ContentBlocks.FirstOrDefaultAsync(b => b.MessageVariantId == variant.Id);
+        ContentBlock? remaining = await _context.ContentBlocks.FirstOrDefaultAsync(b => b.UserMessageVariantId == variant.Id);
         Assert.Null(remaining);
     }
 
     [Fact]
-    public async Task DeleteMessageVariant_CascadesToMessageFiles()
+    public async Task DeleteUserMessageVariant_CascadesToMessageFiles()
     {
         var workspace = new Workspace { Path = "/cascade-files", LastOpened = 1 };
         _context.Workspaces.Add(workspace);
@@ -782,22 +777,22 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant);
         await _context.SaveChangesAsync();
 
-        var file = new MessageFile { MessageVariantId = variant.Id, RelativePath = "src/app.ts" };
+        var file = new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "src/app.ts" };
         _context.MessageFiles.Add(file);
         await _context.SaveChangesAsync();
 
-        _context.MessageVariants.Remove(variant);
+        _context.UserMessageVariants.Remove(variant);
         await _context.SaveChangesAsync();
 
-        MessageFile? remaining = await _context.MessageFiles.FirstOrDefaultAsync(f => f.MessageVariantId == variant.Id);
+        MessageFile? remaining = await _context.MessageFiles.FirstOrDefaultAsync(f => f.UserMessageVariantId == variant.Id);
         Assert.Null(remaining);
     }
 
@@ -838,7 +833,7 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         Assert.Null(remaining);
     }
 
-    [Fact]
+        [Fact]
     public async Task DeleteWorkspace_CascadesEntireTree()
     {
         var workspace = new Workspace { Path = "/cascade-full", LastOpened = 1 };
@@ -856,17 +851,17 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant);
         await _context.SaveChangesAsync();
 
         var block = new ContentBlock
         {
-            MessageVariantId = variant.Id,
+            UserMessageVariantId = variant.Id,
             BlockType = ContentBlockType.Text,
             OrderIndex = 0,
             Data = "{\"text\":\"full tree\"}",
@@ -874,7 +869,7 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         };
         _context.ContentBlocks.Add(block);
 
-        var file = new MessageFile { MessageVariantId = variant.Id, RelativePath = "full/tree.ts" };
+        var file = new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "full/tree.ts" };
         _context.MessageFiles.Add(file);
         await _context.SaveChangesAsync();
 
@@ -882,47 +877,10 @@ public class HellDbContextCascadeDeleteTests : IDisposable
         await _context.SaveChangesAsync();
 
         Assert.Empty(await _context.ChatContexts.Where(c => c.WorkspaceId == workspace.Id).ToListAsync());
-        Assert.Empty(await _context.Messages.Where(m => m.ContextId == chatContext.Id).ToListAsync());
-        Assert.Empty(await _context.MessageVariants.Where(v => v.MessageId == message.Id).ToListAsync());
-        Assert.Empty(await _context.ContentBlocks.Where(b => b.MessageVariantId == variant.Id).ToListAsync());
-        Assert.Empty(await _context.MessageFiles.Where(f => f.MessageVariantId == variant.Id).ToListAsync());
-    }
-
-    [Fact]
-    public async Task DeleteVariantWithChildren_ThrowsDueToRestrict()
-    {
-        var workspace = new Workspace { Path = "/restrict-test", LastOpened = 1 };
-        _context.Workspaces.Add(workspace);
-        await _context.SaveChangesAsync();
-
-        var chatContext = new ChatContext
-        {
-            WorkspaceId = workspace.Id,
-            Title = "Restrict",
-            CreatedAt = 1,
-            UpdatedAt = 1,
-            Mode = ChatMode.Coding
-        };
-        _context.ChatContexts.Add(chatContext);
-        await _context.SaveChangesAsync();
-
-        var firstMessage = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(firstMessage);
-        await _context.SaveChangesAsync();
-
-        var firstVariant = new MessageVariant { MessageId = firstMessage.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(firstVariant);
-        await _context.SaveChangesAsync();
-
-        // Second message references the first variant as parent
-        var secondMessage = new Message { ContextId = chatContext.Id, ParentVariantId = firstVariant.Id, Role = ChatRole.Assistant, CreatedAt = 2 };
-        _context.Messages.Add(secondMessage);
-        await _context.SaveChangesAsync();
-
-                // Detach the dependent so the FK constraint is enforced at the database level
-        _context.Entry(secondMessage).State = EntityState.Detached;
-        _context.MessageVariants.Remove(firstVariant);
-        await Assert.ThrowsAsync<DbUpdateException>(() => _context.SaveChangesAsync());
+        Assert.Empty(await _context.UserMessages.Where(m => m.ContextId == chatContext.Id).ToListAsync());
+        Assert.Empty(await _context.UserMessageVariants.Where(v => v.UserMessageId == message.Id).ToListAsync());
+        Assert.Empty(await _context.ContentBlocks.Where(b => b.UserMessageVariantId == variant.Id).ToListAsync());
+        Assert.Empty(await _context.MessageFiles.Where(f => f.UserMessageVariantId == variant.Id).ToListAsync());
     }
 }
 
@@ -964,17 +922,17 @@ public class HellDbContextDefaultValuesTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant);
         await _context.SaveChangesAsync();
 
         var block = new ContentBlock
         {
-            MessageVariantId = variant.Id,
+            UserMessageVariantId = variant.Id,
             BlockType = ContentBlockType.Text,
             OrderIndex = 0,
             Data = "{}",
@@ -1076,19 +1034,19 @@ public class HellDbContextUniqueConstraintTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant);
+        var variant = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant);
         await _context.SaveChangesAsync();
 
-        var file1 = new MessageFile { MessageVariantId = variant.Id, RelativePath = "same/file.ts" };
+        var file1 = new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "same/file.ts" };
         _context.MessageFiles.Add(file1);
         await _context.SaveChangesAsync();
 
-        var file2 = new MessageFile { MessageVariantId = variant.Id, RelativePath = "same/file.ts" };
+        var file2 = new MessageFile { UserMessageVariantId = variant.Id, RelativePath = "same/file.ts" };
         _context.MessageFiles.Add(file2);
         await Assert.ThrowsAsync<DbUpdateException>(() => _context.SaveChangesAsync());
     }
@@ -1111,19 +1069,19 @@ public class HellDbContextUniqueConstraintTests : IDisposable
         _context.ChatContexts.Add(chatContext);
         await _context.SaveChangesAsync();
 
-        var message = new Message { ContextId = chatContext.Id, Role = ChatRole.User, CreatedAt = 1 };
-        _context.Messages.Add(message);
+        var message = new UserMessage { ContextId = chatContext.Id, OrderIndex = 0, CreatedAt = 1 };
+        _context.UserMessages.Add(message);
         await _context.SaveChangesAsync();
 
-        var variant1 = new MessageVariant { MessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
-        _context.MessageVariants.Add(variant1);
+        var variant1 = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 0, IsActive = true, CreatedAt = 1 };
+        _context.UserMessageVariants.Add(variant1);
 
-        var variant2 = new MessageVariant { MessageId = message.Id, VariantIndex = 1, IsActive = false, CreatedAt = 2 };
-        _context.MessageVariants.Add(variant2);
+        var variant2 = new UserMessageVariant { UserMessageId = message.Id, VariantIndex = 1, IsActive = false, CreatedAt = 2 };
+        _context.UserMessageVariants.Add(variant2);
         await _context.SaveChangesAsync();
 
-        var file1 = new MessageFile { MessageVariantId = variant1.Id, RelativePath = "shared/file.ts" };
-        var file2 = new MessageFile { MessageVariantId = variant2.Id, RelativePath = "shared/file.ts" };
+        var file1 = new MessageFile { UserMessageVariantId = variant1.Id, RelativePath = "shared/file.ts" };
+        var file2 = new MessageFile { UserMessageVariantId = variant2.Id, RelativePath = "shared/file.ts" };
 
         _context.MessageFiles.Add(file1);
         _context.MessageFiles.Add(file2);
