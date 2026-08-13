@@ -889,9 +889,12 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         inputRef.current.style.height = 'auto'
                     }
                     setIsAwaitingResponse(true)
-                      } else {
-        userContent = ''
-      }
+                              } else {
+          const lastUserMsg = [...currentMessages].reverse().find(m => m.role === 'user')
+          userContent = lastUserMsg
+            ? lastUserMsg.variants[lastUserMsg.activeVariant]?.content ?? ''
+            : ''
+        }
                 const wsId = workspaceRef.current.workspaceId
                 if (!wsId) return false
                 try {
