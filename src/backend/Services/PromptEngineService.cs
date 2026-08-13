@@ -69,15 +69,15 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         // PROJECT.md based on feature flag
-        var projectMdBody = "PROJECT.md is empty.";
+        string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
         {
             FileReadResult projectMdResult = fileSystemService.ReadFileContent(workspace, "PROJECT.md");
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
-        string contextSection = FormatContext(files, dirStructure);
-        var data = new Dictionary<string, object> { ["projectMd"] = projectMdBody, ["context"] = contextSection, ["userMessage"] = userMessage };
+        string contextSection = FormatContext(projectMdBody, dirStructure, files, userMessage);
+        var data = new Dictionary<string, object> { ["Context"] = contextSection };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
 
@@ -310,18 +310,42 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return text.Replace("\r\n", "\n").Replace("\r", "\n");
     }
 
-    private static string FormatContext(List<FileContextDto> files, string? dirStructure)
+    private static string FormatContext(string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
     {
         var sb = new StringBuilder();
-        if (!string.IsNullOrEmpty(dirStructure))
+
+        if (!string.IsNullOrWhiteSpace(projectMd))
         {
-            sb.Append("<directory_structure>\n");
-            sb.Append(NormalizeLineEndings(dirStructure));
-            sb.Append("</directory_structure>\n");
+            sb.Append("<project_md>\n");
+            sb.Append(projectMd);
+            sb.Append("\n</project_md>");
         }
 
-        if (files.Count > 0) sb.Append(string.Join("\n", files.Select(f => $"<file path=\"{f.Path}\">\n{NormalizeLineEndings(f.Content)}\n</file>")));
-        return sb.ToString();
+        if (!string.IsNullOrWhiteSpace(dirStructure))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<directory_structure>\n");
+            sb.Append(NormalizeLineEndings(dirStructure).Trim());
+            sb.Append("\n</directory_structure>");
+        }
+
+        if (files.Count > 0)
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<context>\n");
+            sb.Append(string.Join("\n", files.Select(f => $"<file path=\"{f.Path}\">\n{NormalizeLineEndings(f.Content)}\n</file>")));
+            sb.Append("\n</context>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(userMessage))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<user_request>\n");
+            sb.Append(NormalizeLineEndings(userMessage));
+            sb.Append("\n</user_request>");
+        }
+
+        return sb.ToString().Trim();
     }
 
     private static PromptTemplate? FindPromptTemplate(List<PromptTemplate> templates, int index)
