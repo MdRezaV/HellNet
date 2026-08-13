@@ -14,7 +14,9 @@ Primary entity representing an opened project directory.
 | `Path` | `string` (max 2048, unique) | Absolute path to the project root. |
 | `LastOpened` | `long` | Unix timestamp (ms) of last open. |
 | `Features` | `FeatureFlags` | Baseline feature flags inherited by chat contexts. |
+| `Mode` | `ChatMode` | Persisted chat mode for this workspace (default `Coding`). |
 | `FileStates` | `ICollection<ContextFileState>` | Per-file context states scoped to this workspace. |
+| `FeatureStates` | `ICollection<ContextFeatureState>` | Per-feature context states scoped to this workspace. |
 | `ExpandedDirs` | `ICollection<ContextExpandedDir>` | Directories expanded in the file explorer. |
 | `Contexts` | `ICollection<ChatContext>` | Chat contexts belonging to this workspace. |
 
@@ -138,6 +140,19 @@ Per-file context inclusion state, scoped to a workspace and optionally a specifi
 
 Composite primary key: (`WorkspaceId`, `ChatContextId`, `RelativePath`).
 
+### ContextFeatureState
+
+Tracks per-feature inclusion state, scoped to a workspace and optionally a specific chat context.
+
+| Property | Type | Description |
+|---|---|---|
+| `WorkspaceId` | `long` | FK to `Workspace`. |
+| `ChatContextId` | `long` | `0` = workspace-level default; otherwise the owning `ChatContext`. |
+| `Feature` | `FeatureFlags` | The feature flag this state applies to. |
+| `Tag` | `FileStateTag` | Current state (Pending, InQueue, Added). |
+
+Composite primary key: (`WorkspaceId`, `ChatContextId`, `Feature`).
+
 ### ContextExpandedDir
 
 Tracks which directories are expanded in the file explorer UI.
@@ -214,7 +229,7 @@ Bitfield enum (`[Flags]`).
 | `0` | `None` | No features enabled. |
 | `1` | `DirectoryStructure` | Directory tree included in prompt context. |
 | `2` | `CommitHistory` | Commit history tracked for context. |
-| `4` | `HellMd` | `HELL.md` content injected into prompts. |
+| `4` | `ProjectMd` | `PROJECT.md` content injected into prompts. |
 | `8` | `ChatHistory` | Previous conversation messages included. |
 | `15` | `All` | All features enabled. |
 
@@ -445,6 +460,7 @@ Aggregated workspace state for the frontend.
 | Property | Type | Description |
 |---|---|---|
 | `FileStates` | `List<(string RelativePath, FileStateTag Tag)>` | All file states. |
+| `FeatureStates` | `List<(FeatureFlags Feature, FileStateTag Tag)>` | All feature states. |
 | `ExpandedDirs` | `List<string>` | Currently expanded directories. |
 
 ---
@@ -465,7 +481,7 @@ Located in `src/backend/Models/PromptModels.cs`.
 | Property | Type | Description |
 |---|---|---|
 | `WorkspaceId` | `long` | Target workspace. |
-| `UserMessage` | `string` | The user's message to build a prompt for. |
+| `ContextId` | `long?` | Target chat context (nullable). |
 
 ### AcknowledgePasteRequest
 
@@ -514,5 +530,6 @@ MessageVariant (1) ──< ContentBlock (N)
 MessageVariant (1) ──< MessageFile (N)
 MessageVariant (1) ──< Message (N)  [Children]
 Workspace (1) ──< ContextFileState (N)
+Workspace (1) ──< ContextFeatureState (N)
 Workspace (1) ──< ContextExpandedDir (N)
 ```

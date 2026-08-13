@@ -39,13 +39,16 @@ Base path: `/api/workspace`
 | GET | `/api/workspace/by-path?path=...` | Get workspace by filesystem path |
 | DELETE | `/api/workspace/{id}` | Delete a workspace record |
 | POST | `/api/workspace/update-features` | Update feature flags on a workspace |
-| GET | `/api/workspace/{id}/state` | Get workspace state (file states + expanded dirs) |
+| POST | `/api/workspace/update-mode` | Update the workspace prompt mode |
+| GET | `/api/workspace/{id}/state` | Get workspace state (file states, feature states, expanded dirs) |
 | POST | `/api/workspace/file-state/set` | Set file state tag for a relative path |
 | POST | `/api/workspace/file-state/remove` | Remove file state for a relative path |
 | POST | `/api/workspace/file-state/batch-set` | Batch-set file states |
 | POST | `/api/workspace/file-state/batch-remove` | Batch-remove file states |
 | POST | `/api/workspace/file-state/toggle` | Toggle a file/directory checked state |
 | POST | `/api/workspace/file-state/clear` | Clear all file states for a workspace |
+| POST | `/api/workspace/feature-state/batch-set` | Batch-set workspace feature states |
+| POST | `/api/workspace/feature-state/batch-remove` | Batch-remove workspace feature states |
 | POST | `/api/workspace/dir-expanded/set` | Set directory expanded state |
 | POST | `/api/workspace/dir-expanded/batch-set` | Batch-set directory expanded states |
 | POST | `/api/workspace/dir-expanded/clear` | Clear all expanded-dir entries |
@@ -75,12 +78,14 @@ Response: WorkspaceDto[]
 | Path | string |
 | LastOpened | long (timestamp) |
 | Features | int (FeatureFlags bitfield) |
+| Mode | int (ChatMode) |
 
 #### `GET /api/workspace/{id}/state`
 
 ```
 Response: {
   fileStates: [{ relativePath: string, tag: int }],
+  featureStates: [{ feature: int, tag: int }],
   expandedDirs: string[]
 }
 ```
@@ -98,9 +103,31 @@ Body: { workspaceId: long, features: int }
 | None | 0 |
 | DirectoryStructure | 1 |
 | CommitHistory | 2 |
-| HellMd | 4 |
+| ProjectMd | 4 |
 | ChatHistory | 8 |
 | All | 15 |
+
+#### `POST /api/workspace/update-mode`
+
+```
+Body: { workspaceId: long, mode: int }
+```
+
+`mode` values (`ChatMode`): `0` = Coding, `1` = Planning, `2` = Initialize.
+
+#### `POST /api/workspace/feature-state/batch-set`
+
+```
+Body: { workspaceId: long, states: [{ feature: int, tag: int }] }
+```
+
+`feature` is a `FeatureFlags` value; `tag` is a `FileStateTag`.
+
+#### `POST /api/workspace/feature-state/batch-remove`
+
+```
+Body: { workspaceId: long, features: int[] }
+```
 
 #### `POST /api/workspace/file-state/set`
 
@@ -171,6 +198,7 @@ Base path: `/api/chat`
 | GET | `/api/chat/context/{id}` | Get full context (includes messages) |
 | DELETE | `/api/chat/context/{id}` | Delete a context and its messages |
 | GET | `/api/chat/context/{id}/sub-tasks` | Get sub-task contexts for a context |
+| POST | `/api/chat/send-message` | Send a user message (creates context if needed) |
 | POST | `/api/chat/message/add` | Add a message to a context |
 | POST | `/api/chat/message/add-ai-variant` | Process raw AI text into a new variant |
 | POST | `/api/chat/message/edit` | Edit a message (creates new variant) |
@@ -186,6 +214,14 @@ Base path: `/api/chat`
 | GET | `/api/chat/context/{id}/file-states` | Get file states tracked by a context |
 | POST | `/api/chat/context/{id}/file-state/toggle` | Toggle a file's checked state in context |
 | POST | `/api/chat/context/{id}/file-state/batch-set` | Batch-set context file states |
+| POST | `/api/chat/context/{id}/file-state/batch-remove` | Batch-remove context file states |
+| POST | `/api/chat/context/{id}/file-states/copy-to-workspace` | Copy context file states to workspace |
+| POST | `/api/chat/context/{id}/file-states/copy-from-workspace` | Copy workspace file states to context |
+| GET | `/api/chat/context/{id}/feature-states` | Get feature states tracked by a context |
+| POST | `/api/chat/context/{id}/feature-state/batch-set` | Batch-set context feature states |
+| POST | `/api/chat/context/{id}/feature-state/batch-remove` | Batch-remove context feature states |
+| POST | `/api/chat/context/{id}/feature-states/copy-to-workspace` | Copy context feature states to workspace |
+| POST | `/api/chat/context/{id}/feature-states/copy-from-workspace` | Copy workspace feature states to context |
 
 ### Request/Response Shapes
 
@@ -242,6 +278,19 @@ Returns full context with embedded messages.
 ```
 Response: ContextSummary + { messages: Message[] }
 ```
+
+#### `POST /api/chat/send-message`
+
+```
+Body: {
+  workspaceId: long,
+  userMessage: string,
+  contextId?: long
+}
+Response: { contextId: long, messageId: long }
+```
+
+Creates a context when `contextId` is omitted or `null`; otherwise appends to the existing context. Returns `404` if the workspace or context is not found.
 
 #### `POST /api/chat/message/add`
 
@@ -354,6 +403,48 @@ Response: 200 empty | 409 { error: string }
 ```
 Body: { states: [{ relativePath: string, tag: int }] }
 ```
+
+#### `POST /api/chat/context/{id}/file-state/batch-remove`
+
+```
+Body: { relativePaths: string[] }
+```
+
+#### `POST /api/chat/context/{id}/file-states/copy-to-workspace`
+
+No body. Copies the context's file states into the workspace state.
+
+#### `POST /api/chat/context/{id}/file-states/copy-from-workspace`
+
+No body. Copies the workspace's file states into the context. Returns `404` if the context does not exist.
+
+#### `GET /api/chat/context/{id}/feature-states`
+
+```
+Response: [{ feature: int, tag: int }]
+```
+
+`feature` is a `FeatureFlags` value; `tag` is a `FileStateTag`.
+
+#### `POST /api/chat/context/{id}/feature-state/batch-set`
+
+```
+Body: { states: [{ feature: int, tag: int }] }
+```
+
+#### `POST /api/chat/context/{id}/feature-state/batch-remove`
+
+```
+Body: { features: int[] }
+```
+
+#### `POST /api/chat/context/{id}/feature-states/copy-to-workspace`
+
+No body. Copies the context's feature states into the workspace state.
+
+#### `POST /api/chat/context/{id}/feature-states/copy-from-workspace`
+
+No body. Copies the workspace's feature states into the context. Returns `404` if the context does not exist.
 
 ---
 
@@ -586,7 +677,7 @@ Base path: `/api/prompt`
 | Method | Path | Description |
 |--------|------|-------------|
 | GET | `/api/prompt/modes` | List available prompt modes |
-| POST | `/api/prompt/build` | Build the full prompt for a workspace + user message |
+| POST | `/api/prompt/build` | Build the full prompt for a workspace + context |
 | POST | `/api/prompt/acknowledge-paste` | Acknowledge clipboard paste for a workspace session |
 | POST | `/api/prompt/reset-session` | Reset the prompt session state for a workspace |
 | POST | `/api/prompt/set-mode` | Set the active prompt mode for a workspace |
@@ -603,8 +694,8 @@ Response: ChatModeInfo[]
 #### `POST /api/prompt/build`
 
 ```
-Body: { workspaceId: long, userMessage: string }
-Response: { prompt: string } | 404 if workspace not found
+Body: { workspaceId: long, contextId: long }
+Response: { prompt: string, contextId: long } | 404 if workspace or context not found
 ```
 
 #### `POST /api/prompt/acknowledge-paste`
@@ -624,7 +715,7 @@ Response: { success: true }
 #### `POST /api/prompt/set-mode`
 
 ```
-Body: { workspaceId: long, mode: int }
+Body: { workspaceId: long, mode: int, contextId?: long }
 Response: { success: true }
 ```
 
@@ -753,7 +844,7 @@ Response: string
 | None | 0 |
 | DirectoryStructure | 1 |
 | CommitHistory | 2 |
-| HellMd | 4 |
+| ProjectMd | 4 |
 | ChatHistory | 8 |
 | All | 15 |
 
