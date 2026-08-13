@@ -42,7 +42,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             return (null, contextId);
         }
 
-        MessageVariant? lastUserVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+        UserMessageVariant? lastUserVariant = await GetLastUserMessageActiveVariant(db, contextId);
         var userMessage = "";
         if (lastUserVariant != null)
         {
@@ -53,7 +53,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, context.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, contextId);
 
-        int userMessageCount = await db.Messages.CountAsync(m => m.ContextId == contextId && m.Role == ChatRole.User);
+        int userMessageCount = await db.UserMessages.CountAsync(m => m.ContextId == contextId);
         int index = Math.Max(0, userMessageCount - 1);
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
         if (template == null) return (null, contextId);
@@ -64,7 +64,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, includeVariantContext);
 
         // Resolve files from context-level file states
-        List<FileContextDto> files = await ResolveFilesForPrompt(chatService, contextId, request.WorkspaceId, workspace, includeVariantContext);
+        List<FileContextDto> files = await ResolveFilesForPrompt(db, chatService, contextId, request.WorkspaceId, workspace, includeVariantContext);
         // Directory structure based on feature flag
         string? dirStructure = null;
         if (features.HasFlag(FeatureFlags.DirectoryStructure))
@@ -96,11 +96,34 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefaultAsync();
     }
 
-    private async Task<MessageVariant?> GetLastUserMessageActiveVariant(ChatContextService chatService, long contextId)
+    private async Task<UserMessageVariant?> GetLastUserMessageActiveVariant(HellDbContext db, long contextId)
     {
-        List<Message> activePath = await chatService.GetActivePath(contextId);
-        Message? lastUserMessage = activePath.LastOrDefault(m => m.Role == ChatRole.User);
-        return lastUserMessage?.Variants.FirstOrDefault(v => v.IsActive);
+        UserMessage? lastUserMessage = await db.UserMessages
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+
+        if (lastUserMessage == null) return null;
+
+        return await db.UserMessageVariants
+            .Where(v => v.UserMessageId == lastUserMessage.Id && v.IsActive)
+            .Include(v => v.ContentBlocks)
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync();
+    }
+
+    private async Task<AssistantMessageVariant?> GetLastAssistantMessageActiveVariant(HellDbContext db, long contextId)
+    {
+        AssistantMessage? lastAssistantMessage = await db.AssistantMessages
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+
+        if (lastAssistantMessage == null) return null;
+
+        return await db.AssistantMessageVariants
+            .Where(v => v.AssistantMessageId == lastAssistantMessage.Id && v.IsActive)
+            .FirstOrDefaultAsync();
     }
 
 
@@ -110,7 +133,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     ///     2. Includes all InQueue files.
     ///     3. When the last message is assistant, also includes files attached to the last user message's active variant.
     /// </summary>
-    public async Task<List<FileContextDto>> ResolveFilesForPrompt(ChatContextService chatService, long contextId, long workspaceId, string workspace, bool includeVariantFiles)
+    public async Task<List<FileContextDto>> ResolveFilesForPrompt(HellDbContext db, ChatContextService chatService, long contextId, long workspaceId, string workspace, bool includeVariantFiles)
     {
         List<ContextFileState> contextStates = await chatService.GetContextFileStates(contextId);
 
@@ -138,7 +161,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         // Include files attached to the last user message's active variant (Added files)
         if (includeVariantFiles)
         {
-            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, contextId);
             if (activeVariant != null)
                 foreach (MessageFile file in activeVariant.Files)
                     if (!pathsToInclude.Contains(file.RelativePath))
@@ -206,10 +229,10 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         if (toTransition.Count > 0) await chatService.BatchSetContextFeatureStates(contextId, toTransition);
 
-        // Apply features attached to the last user message's active variant (Added features)
+        // Apply features attached to the last assistant message's active variant
         if (includeVariantFeatures)
         {
-            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+            AssistantMessageVariant? activeVariant = await GetLastAssistantMessageActiveVariant(db, contextId);
             if (activeVariant != null)
             {
                 features |= activeVariant.AddedFeatures;
@@ -238,19 +261,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         if (toTransition.Count > 0 || featureToTransition.Count > 0)
         {
-            MessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, latestContext.Id);
+            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
             if (activeVariant != null)
             {
                 foreach ((string relPath, _) in toTransition)
                 {
-                    if (activeVariant.Files.All(f => f.RelativePath != relPath)) db.MessageFiles.Add(new MessageFile { MessageVariantId = activeVariant.Id, RelativePath = relPath });
-                }
-
-                if (featureToTransition.Count > 0)
-                {
-                    var added = FeatureFlags.None;
-                    foreach ((FeatureFlags feature, _) in featureToTransition) added |= feature;
-                    activeVariant.AddedFeatures |= added;
+                    if (activeVariant.Files.All(f => f.RelativePath != relPath)) db.MessageFiles.Add(new MessageFile { UserMessageVariantId = activeVariant.Id, RelativePath = relPath });
                 }
 
                 await db.SaveChangesAsync();
