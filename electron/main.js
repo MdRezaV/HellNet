@@ -96,6 +96,7 @@ function createWindow() {
     width: 1152,
     height: 864,
     show: false,
+    autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
