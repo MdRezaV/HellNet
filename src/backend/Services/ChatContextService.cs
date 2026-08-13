@@ -641,8 +641,8 @@ public class ChatContextService
         if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
             await _db.SaveChangesAsync();
 
-        // 5. Find the last user message in the active path and attach files to its active variant
-        if (inQueueFiles.Count > 0)
+        // 5. Find the last user message in the active path and attach files/features to its active variant
+        if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
         {
             List<Message> path = await GetActivePath(contextId);
             Message? lastUserMessage = path.LastOrDefault(m => m.Role == ChatRole.User);
@@ -660,6 +660,14 @@ public class ChatContextService
                             MessageVariantId = lastUserActiveVariant.Id,
                             RelativePath = fileState.RelativePath
                         });
+
+                    if (inQueueFeatureStates.Count > 0)
+                    {
+                        FeatureFlags added = FeatureFlags.None;
+                        foreach (ContextFeatureState featureState in inQueueFeatureStates)
+                            added |= featureState.Feature;
+                        lastUserActiveVariant.AddedFeatures |= added;
+                    }
 
                     await _db.SaveChangesAsync();
                 }

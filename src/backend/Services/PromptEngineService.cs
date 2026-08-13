@@ -300,6 +300,32 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         List<ContextFeatureState> contextFeatureStates = await chatService.GetContextFeatureStates(latestContext.Id);
         List<(FeatureFlags Feature, FileStateTag Tag)> featureToTransition = [.. contextFeatureStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.Feature, FileStateTag.Added))];
         if (featureToTransition.Count > 0) await chatService.BatchSetContextFeatureStates(latestContext.Id, featureToTransition);
+
+        if (toTransition.Count > 0 || featureToTransition.Count > 0)
+        {
+            List<Message> activePath = await chatService.GetActivePath(latestContext.Id);
+            Message? lastUserMsg = activePath.LastOrDefault(m => m.Role == ChatRole.User);
+            if (lastUserMsg != null)
+            {
+                MessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
+                if (activeVariant != null)
+                {
+                    foreach ((string relPath, _) in toTransition)
+                        db.MessageFiles.Add(new MessageFile { MessageVariantId = activeVariant.Id, RelativePath = relPath });
+
+                    if (featureToTransition.Count > 0)
+                    {
+                        FeatureFlags added = FeatureFlags.None;
+                        foreach ((FeatureFlags feature, _) in featureToTransition)
+                            added |= feature;
+                        activeVariant.AddedFeatures |= added;
+                    }
+
+                    await db.SaveChangesAsync();
+                }
+            }
+        }
+
         _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
 
