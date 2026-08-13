@@ -721,4 +721,107 @@ public class ChatContextServiceTests : IDisposable
         Assert.Contains(variant.Files, f => f.RelativePath == "src/two.ts");
         Assert.Contains(variant.Files, f => f.RelativePath == "src/three.ts");
     }
+
+    // ── EditMessage Copies Files To New Variant ──────────────────────
+
+    [Fact]
+    public async Task EditMessage_WithoutNewFiles_CopiesFilesFromActiveVariant()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"original\"}", "original") };
+        var files = new List<MessageFileInput> { new("src/a.ts"), new("src/b.ts") };
+
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks, files);
+
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited") };
+        long newVariantId = await _service.EditMessage(messageId, editedBlocks);
+
+        _db.ChangeTracker.Clear();
+
+        MessageVariant? newVariant = await _db.MessageVariants
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync(v => v.Id == newVariantId);
+
+        Assert.NotNull(newVariant);
+        Assert.Equal(2, newVariant.Files.Count);
+        Assert.Contains(newVariant.Files, f => f.RelativePath == "src/a.ts");
+        Assert.Contains(newVariant.Files, f => f.RelativePath == "src/b.ts");
+    }
+
+    [Fact]
+    public async Task EditMessage_WithNewFiles_UsesOnlyNewFiles()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"original\"}", "original") };
+        var files = new List<MessageFileInput> { new("src/old.ts") };
+
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks, files);
+
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited") };
+        var newFiles = new List<MessageFileInput> { new("src/new1.ts"), new("src/new2.ts") };
+        long newVariantId = await _service.EditMessage(messageId, editedBlocks, newFiles);
+
+        _db.ChangeTracker.Clear();
+
+        MessageVariant? newVariant = await _db.MessageVariants
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync(v => v.Id == newVariantId);
+
+        Assert.NotNull(newVariant);
+        Assert.Equal(2, newVariant.Files.Count);
+        Assert.Contains(newVariant.Files, f => f.RelativePath == "src/new1.ts");
+        Assert.Contains(newVariant.Files, f => f.RelativePath == "src/new2.ts");
+        Assert.DoesNotContain(newVariant.Files, f => f.RelativePath == "src/old.ts");
+    }
+
+    [Fact]
+    public async Task EditMessage_NoFilesOnOriginal_NewVariantHasNoFiles()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"original\"}", "original") };
+
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks);
+
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited") };
+        long newVariantId = await _service.EditMessage(messageId, editedBlocks);
+
+        _db.ChangeTracker.Clear();
+
+        MessageVariant? newVariant = await _db.MessageVariants
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync(v => v.Id == newVariantId);
+
+        Assert.NotNull(newVariant);
+        Assert.Empty(newVariant.Files);
+    }
+
+    [Fact]
+    public async Task EditMessage_EmptyNewFilesList_NewVariantHasNoFiles()
+    {
+        Workspace ws = await SeedWorkspace();
+        ChatContext ctx = await SeedContext(ws.Id);
+
+        var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"original\"}", "original") };
+        var files = new List<MessageFileInput> { new("src/existing.ts") };
+
+        long messageId = await _service.AddMessage(ctx.Id, null, ChatRole.User, blocks, files);
+
+        var editedBlocks = new List<ContentBlockInput> { new(ContentBlockType.Text, "{\"text\":\"edited\"}", "edited") };
+        long newVariantId = await _service.EditMessage(messageId, editedBlocks, new List<MessageFileInput>());
+
+        _db.ChangeTracker.Clear();
+
+        MessageVariant? newVariant = await _db.MessageVariants
+            .Include(v => v.Files)
+            .FirstOrDefaultAsync(v => v.Id == newVariantId);
+
+        Assert.NotNull(newVariant);
+        Assert.Empty(newVariant.Files);
+    }
 }
