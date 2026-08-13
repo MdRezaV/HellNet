@@ -157,10 +157,20 @@ app.whenReady().then(async () => {
   const isDev = !app.isPackaged;
 
   if (isDev) {
-    [backendPort, vitePort] = await Promise.all([getFreePort(), getFreePort()]);
-    process.env.BACKEND_PORT = String(backendPort);
-    startBackend(backendPort);
-    await waitForServer(`http://localhost:${backendPort}`);
+    const externalBackendPort = process.env.BACKEND_PORT ? parseInt(process.env.BACKEND_PORT, 10) : null;
+
+    if (externalBackendPort) {
+      backendPort = externalBackendPort;
+      console.log(`Using external backend on port ${backendPort}`);
+      await waitForServer(`http://localhost:${backendPort}`);
+    } else {
+      [backendPort, vitePort] = await Promise.all([getFreePort(), getFreePort()]);
+      process.env.BACKEND_PORT = String(backendPort);
+      startBackend(backendPort);
+      await waitForServer(`http://localhost:${backendPort}`);
+    }
+
+    vitePort = vitePort || await getFreePort();
     startViteDevServer(vitePort);
   } else {
     backendPort = await getFreePort();
