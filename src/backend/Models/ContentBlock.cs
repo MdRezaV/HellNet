@@ -4,7 +4,8 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Models;
 
-[Index(nameof(MessageVariantId), nameof(OrderIndex))]
+[Index(nameof(UserMessageVariantId), nameof(OrderIndex))]
+[Index(nameof(AssistantMessageVariantId), nameof(OrderIndex))]
 [Index(nameof(BlockType))]
 public class ContentBlock
 {
@@ -12,7 +13,9 @@ public class ContentBlock
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public long Id { get; set; }
 
-    [Required] public long MessageVariantId { get; set; }
+    public long? UserMessageVariantId { get; set; }
+
+    public long? AssistantMessageVariantId { get; set; }
 
     public ContentBlockType BlockType { get; set; }
 
@@ -46,5 +49,7 @@ public class ContentBlock
     /// </summary>
     public bool IsExecuted { get; set; }
 
-    [ForeignKey(nameof(MessageVariantId))] public MessageVariant MessageVariant { get; set; } = null!;
+    [ForeignKey(nameof(UserMessageVariantId))] public UserMessageVariant? UserMessageVariant { get; set; }
+
+    [ForeignKey(nameof(AssistantMessageVariantId))] public AssistantMessageVariant? AssistantMessageVariant { get; set; }
 }

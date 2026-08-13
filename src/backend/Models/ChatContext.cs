@@ -61,5 +61,6 @@ public class ChatContext
 
     public ICollection<ChatContext> SubTasks { get; set; } = new List<ChatContext>();
 
-    public ICollection<Message> Messages { get; set; } = new List<Message>();
+    public ICollection<UserMessage> UserMessages { get; set; } = new List<UserMessage>();
+    public ICollection<AssistantMessage> AssistantMessages { get; set; } = new List<AssistantMessage>();
 }

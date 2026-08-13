@@ -4,17 +4,17 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Models;
 
-[Index(nameof(MessageId), nameof(VariantIndex))]
-[Index(nameof(MessageId), nameof(IsActive))]
-public class MessageVariant
+[Index(nameof(UserMessageId), nameof(VariantIndex))]
+[Index(nameof(UserMessageId), nameof(IsActive))]
+public class UserMessageVariant
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public long Id { get; set; }
 
-    /// <summary>FK to the parent message.</summary>
+    /// <summary>FK to the parent user message.</summary>
     [Required]
-    public long MessageId { get; set; }
+    public long UserMessageId { get; set; }
 
     /// <summary>
     ///     Distinguishes variants at the same message position (0 = original, 1 = first edit, etc.).
@@ -29,23 +29,8 @@ public class MessageVariant
     /// <summary>Unix timestamp (ms) of variant creation.</summary>
     public long CreatedAt { get; set; }
 
-    /// <summary>
-    ///     Features newly enabled at this variant (positive diff relative to previous state).
-    /// </summary>
-    public FeatureFlags AddedFeatures { get; set; } = FeatureFlags.None;
-
-    /// <summary>
-    ///     Features disabled at this variant (negative diff relative to previous state).
-    /// </summary>
-    public FeatureFlags RemovedFeatures { get; set; } = FeatureFlags.None;
-
-    [ForeignKey(nameof(MessageId))] public Message Message { get; set; } = null!;
+    [ForeignKey(nameof(UserMessageId))] public UserMessage UserMessage { get; set; } = null!;
 
     public ICollection<ContentBlock> ContentBlocks { get; set; } = new List<ContentBlock>();
     public ICollection<MessageFile> Files { get; set; } = new List<MessageFile>();
-
-    /// <summary>
-    ///     Child messages that follow this variant in the conversation tree.
-    /// </summary>
-    public ICollection<Message> Children { get; set; } = new List<Message>();
 }
