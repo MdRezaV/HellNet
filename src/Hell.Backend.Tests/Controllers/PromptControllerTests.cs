@@ -193,25 +193,25 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsRoleSection()
+    public async Task Build_ValidWorkspace_PromptContainsModeIdentifier()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<role>", prompt);
+        Assert.Contains("CODING_PROMPT", prompt);
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsOutputFormat()
+    public async Task Build_ValidWorkspace_PromptContainsClosingUserRequest()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<output_format>", prompt);
+        Assert.Contains("</user_request>", prompt);
     }
 
     [Fact]
@@ -248,47 +248,47 @@ public class PromptControllerTests : IAsyncLifetime
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsClarificationProtocol()
+    public async Task Build_ValidWorkspace_PromptContainsClosingProjectMd()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<clarification_protocol>", prompt);
+        Assert.Contains("</project_md>", prompt);
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsSystemReminder()
+    public async Task Build_ValidWorkspace_PromptContainsClosingContext()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<system_reminder>", prompt);
+        Assert.Contains("</context>", prompt);
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsCodingStandards()
+    public async Task Build_ValidWorkspace_PromptContainsProjectMdDescription()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<coding_standards>", prompt);
+        Assert.Contains("project-specific rules", prompt);
     }
 
     [Fact]
-    public async Task Build_ValidWorkspace_PromptContainsCorePrinciples()
+    public async Task Build_ValidWorkspace_PromptContainsProjectMdEmpty()
     {
         Workspace ws = await SeedWorkspace();
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "test" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<core_principles>", prompt);
+        Assert.Contains("PROJECT.md is empty.", prompt);
     }
 
     [Fact]
@@ -374,19 +374,18 @@ public class PromptControllerTests : IAsyncLifetime
         Assert.Equal(1, contextCount);
     }
 
-    [Fact]
+        [Fact]
     public async Task Build_SecondMessage_UsesDefaultTemplate()
     {
         Workspace ws = await SeedWorkspace();
         var request1 = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "first" };
         await PostMsgPack("/api/prompt/build", request1);
-
         var request2 = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "second" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request2);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
         Assert.Contains("second", prompt);
-        Assert.DoesNotContain("<core_principles>", prompt);
+        Assert.DoesNotContain("CODING_PROMPT", prompt);
     }
 
     [Fact]
@@ -447,43 +446,40 @@ public class PromptControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Build_PlanningMode_PromptContainsPlanningRole()
+        [Fact]
+    public async Task Build_PlanningMode_PromptContainsPlanningIdentifier()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Planning Ctx", ChatMode.Planning);
-
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "plan this" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("planning", prompt.ToLower());
+        Assert.Contains("PLANNING_PROMPT", prompt);
     }
 
-    [Fact]
-    public async Task Build_PlanningMode_PromptContainsTaskFormat()
+        [Fact]
+    public async Task Build_PlanningMode_PromptContainsUserRequest()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Planning Ctx", ChatMode.Planning);
-
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "implement feature X" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("@@TASK", prompt);
+        Assert.Contains("implement feature X", prompt);
     }
 
-    [Fact]
-    public async Task Build_PlanningMode_PromptContainsPlanningStandards()
+        [Fact]
+    public async Task Build_PlanningMode_PromptContainsProjectMdSection()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Planning Ctx", ChatMode.Planning);
-
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "plan something" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<planning_standards>", prompt);
+        Assert.Contains("<project_md>", prompt);
     }
 
     [Fact]
@@ -497,17 +493,16 @@ public class PromptControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
     }
 
-    [Fact]
-    public async Task Build_InitializeMode_PromptContainsProjectMdGenerationRules()
+        [Fact]
+    public async Task Build_InitializeMode_PromptContainsInitIdentifier()
     {
         Workspace ws = await SeedWorkspace();
         await SeedContext(ws.Id, "Init Ctx", ChatMode.Initialize);
-
         var request = new BuildPromptRequest { WorkspaceId = ws.Id, UserMessage = "initialize project" };
         HttpResponseMessage response = await PostMsgPack("/api/prompt/build", request);
         var result = await DeserializeResponse<Dictionary<string, object>>(response);
         var prompt = result["prompt"].ToString()!;
-        Assert.Contains("<hell_md_generation_rules>", prompt);
+        Assert.Contains("INIT_PROMPT", prompt);
     }
 
     [Fact]

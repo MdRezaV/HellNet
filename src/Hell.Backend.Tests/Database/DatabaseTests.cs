@@ -154,7 +154,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
         DbInitializer.EnsureCreated(context);
 
         string userVersion = GetPragma(context, "user_version");
-        Assert.Equal("17", userVersion);
+        Assert.Equal("18", userVersion);
     }
 
     [Fact]
@@ -203,7 +203,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
         DbInitializer.EnsureCreated(context);
 
         string userVersion = GetPragma(context, "user_version");
-        Assert.Equal("17", userVersion);
+        Assert.Equal("18", userVersion);
     }
 
     [Fact]
@@ -215,11 +215,11 @@ public class DbInitializerEnsureCreatedTests : IDisposable
             setupContext.Database.EnsureCreated();
             setupContext.Database.OpenConnection();
             using DbCommand cmd = setupContext.Database.GetDbConnection().CreateCommand();
-            cmd.CommandText = "PRAGMA user_version = 17;";
+            cmd.CommandText = "PRAGMA user_version = 18;";
             cmd.ExecuteNonQuery();
 
             // Insert a marker row
-            cmd.CommandText = "INSERT INTO Workspaces (Path, LastOpened, Features) VALUES ('/marker', 0, 0);";
+            cmd.CommandText = "INSERT INTO Workspaces (Path, LastOpened, Features, Mode) VALUES ('/marker', 0, 0, 0);";
             cmd.ExecuteNonQuery();
             setupContext.Database.CloseConnection();
         }
@@ -245,7 +245,7 @@ public class DbInitializerEnsureCreatedTests : IDisposable
             cmd.CommandText = "PRAGMA user_version = 1;";
             cmd.ExecuteNonQuery();
 
-            cmd.CommandText = "INSERT INTO Workspaces (Path, LastOpened, Features) VALUES ('/old-data', 0, 0);";
+            cmd.CommandText = "INSERT INTO Workspaces (Path, LastOpened, Features, Mode) VALUES ('/old-data', 0, 0, 0);";
             cmd.ExecuteNonQuery();
             setupContext.Database.CloseConnection();
         }
