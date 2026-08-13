@@ -8,9 +8,13 @@ public enum ChatRole
 
 public enum ChatMode
 {
-    Coding = 0,
+    Automatic = 0,
     Planning = 1,
-    Initialize = 2
+    Coding = 2,
+    Review = 3,
+    Testing = 4,
+    Initialize = 5,
+    Docs = 6
 }
 
 public enum ContentBlockType

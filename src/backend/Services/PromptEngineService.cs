@@ -338,134 +338,41 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     private static List<ChatModeConfig> BuildModes()
     {
-        return
-        [
-            new ChatModeConfig
+        string promptsDir = Path.Combine(AppContext.BaseDirectory, "Prompts");
+
+        string ReadPrompt(string name)
+        {
+            string path = Path.Combine(promptsDir, $"{name}.txt");
+            return File.Exists(path) ? File.ReadAllText(path) : "";
+        }
+
+        string shared = ReadPrompt("Shared");
+        string defaultTemplate = ReadPrompt("Default");
+        if (string.IsNullOrEmpty(defaultTemplate)) defaultTemplate = "{{{Context}}}";
+
+        string[] modeOrder = ["Automatic", "Planning", "Coding", "Review", "Testing", "Initialize", "Docs"];
+
+        var modes = new List<ChatModeConfig>();
+
+        foreach (string modeName in modeOrder)
+        {
+            string raw = ReadPrompt(modeName);
+            string template = string.IsNullOrEmpty(raw)
+                ? defaultTemplate
+                : raw.Replace("{{{Shared}}}", shared);
+
+            modes.Add(new ChatModeConfig
             {
-                Id = "coding",
-                Label = "Coding",
+                Id = modeName.ToLower(),
+                Label = modeName,
                 Prompts =
                 [
-                    new PromptTemplate
-                    {
-                        Indices = 0,
-                        Template = string.Join("\n", new[]
-                        {
-                            @"
-CODING_PROMPT
-
-<project_md>
-The `PROJECT.md` file contains critical project-specific rules, conventions, and architecture details. These instructions take absolute precedence over any conflicting general guidelines in this prompt. If the user asks you to remember rules or update preferences, you must update `PROJECT.md` with the standard file modification format.
-
-{{{projectMd}}}
-</project_md>
-
-<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                        })
-                    },
-                    new PromptTemplate
-                    {
-                        Indices = "default",
-                        Template = @"<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                    }
+                    new PromptTemplate { Indices = 0, Template = template },
+                    new PromptTemplate { Indices = "default", Template = defaultTemplate }
                 ]
-            },
-            new ChatModeConfig
-            {
-                Id = "planning",
-                Label = "Planning",
-                Prompts =
-                [
-                    new PromptTemplate
-                    {
-                        Indices = 0,
-                        Template = string.Join("\n", new[]
-                        {
-                            @"
-PLANNING_PROMPT
+            });
+        }
 
-<project_md>
-The `PROJECT.md` file contains critical project-specific rules, conventions, and architecture details. These instructions take absolute precedence over any conflicting general guidelines in this prompt. If the user asks you to remember rules or update preferences, you must update `PROJECT.md` with the standard file modification format.
-
-{{{projectMd}}}
-</project_md>
-
-<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                        })
-                    },
-                    new PromptTemplate
-                    {
-                        Indices = "default",
-                        Template = @"<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                    }
-                ]
-            },
-            new ChatModeConfig
-            {
-                Id = "initialize",
-                Label = "Initialize",
-                Prompts =
-                [
-                    new PromptTemplate
-                    {
-                        Indices = 0,
-                        Template = string.Join("\n", new[]
-                        {
-                            @"
-INIT_PROMPT
-
-<project_md>
-The `PROJECT.md` file contains critical project-specific rules, conventions, and architecture details. These instructions take absolute precedence over any conflicting general guidelines in this prompt. If the user asks you to remember rules or update preferences, you must update `PROJECT.md` with the standard file modification format.
-
-{{{projectMd}}}
-</project_md>
-
-<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                        })
-                    },
-                    new PromptTemplate
-                    {
-                        Indices = "default",
-                        Template = @"<context>
-{{{context}}}
-</context>
-
-<user_request>
-{{{userMessage}}}
-</user_request>"
-                    }
-                ]
-            }
-        ];
+        return modes;
     }
 }

@@ -130,6 +130,22 @@
   @apply bg-[color-mix(in_srgb,var(--ctp-green)_15%,transparent)] text-ctp-green;
 }
 
+.chat-history-item-mode--automatic {
+  @apply bg-[color-mix(in_srgb,var(--ctp-teal)_15%,transparent)] text-ctp-teal;
+}
+
+.chat-history-item-mode--review {
+  @apply bg-[color-mix(in_srgb,var(--ctp-red)_15%,transparent)] text-ctp-red;
+}
+
+.chat-history-item-mode--testing {
+  @apply bg-[color-mix(in_srgb,var(--ctp-yellow)_15%,transparent)] text-ctp-yellow;
+}
+
+.chat-history-item-mode--docs {
+  @apply bg-[color-mix(in_srgb,var(--ctp-sky)_15%,transparent)] text-ctp-sky;
+}
+
 .chat-history-item-mode--task {
   @apply bg-[color-mix(in_srgb,var(--ctp-peach)_15%,transparent)] text-ctp-peach;
 }
