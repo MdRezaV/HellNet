@@ -43,12 +43,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         UserMessageVariant? lastUserVariant = await GetLastUserMessageActiveVariant(db, contextId);
-        var userMessage = "";
-        if (lastUserVariant != null)
-        {
-            ContentBlock? textBlock = lastUserVariant.ContentBlocks.FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
-            userMessage = textBlock?.SearchText ?? "";
-        }
+        var userMessage = lastUserVariant?.Text ?? "";
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, context.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, contextId);
@@ -107,7 +102,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         return await db.UserMessageVariants
             .Where(v => v.UserMessageId == lastUserMessage.Id && v.IsActive)
-            .Include(v => v.ContentBlocks)
             .Include(v => v.Files)
             .FirstOrDefaultAsync();
     }
@@ -229,14 +223,13 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         if (toTransition.Count > 0) await chatService.BatchSetContextFeatureStates(contextId, toTransition);
 
-        // Apply features attached to the last assistant message's active variant
+        // Apply features attached to the last user message's active variant
         if (includeVariantFeatures)
         {
-            AssistantMessageVariant? activeVariant = await GetLastAssistantMessageActiveVariant(db, contextId);
+            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, contextId);
             if (activeVariant != null)
             {
                 features |= activeVariant.AddedFeatures;
-                features &= ~activeVariant.RemovedFeatures;
             }
         }
 
