@@ -1350,7 +1350,9 @@ public class ChatContextService
             long workspaceId = await _db.ChatContexts
                 .Where(c => c.Id == contextId)
                 .Select(c => c.WorkspaceId)
-                .FirstAsync();
+                .FirstOrDefaultAsync();
+
+            if (workspaceId == 0) return;
             _db.ContextFileStates.Add(new ContextFileState
                 { WorkspaceId = workspaceId, ChatContextId = contextId, RelativePath = relativePath, Tag = tag });
         }
@@ -1363,7 +1365,9 @@ public class ChatContextService
         long workspaceId = await _db.ChatContexts
             .Where(c => c.Id == contextId)
             .Select(c => c.WorkspaceId)
-            .FirstAsync();
+            .FirstOrDefaultAsync();
+
+        if (workspaceId == 0) return;
         foreach ((string relPath, FileStateTag tag) in states)
         {
             ContextFileState? existing = await _db.ContextFileStates
@@ -1392,7 +1396,9 @@ public class ChatContextService
         long workspaceId = await _db.ChatContexts
             .Where(c => c.Id == contextId)
             .Select(c => c.WorkspaceId)
-            .FirstAsync();
+            .FirstOrDefaultAsync();
+
+        if (workspaceId == 0) return;
 
         List<ContextFileState> contextStates = await _db.ContextFileStates
             .Where(f => f.ChatContextId == contextId)
