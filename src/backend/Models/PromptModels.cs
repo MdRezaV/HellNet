@@ -9,7 +9,6 @@ public class FileContextDto
 public class BuildPromptRequest
 {
     public long WorkspaceId { get; set; }
-    public string UserMessage { get; set; } = "";
     public long? ContextId { get; set; }
 }
 

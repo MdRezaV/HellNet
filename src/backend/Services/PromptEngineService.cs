@@ -21,33 +21,52 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     public async Task<(string? Prompt, long ContextId)> BuildPrompt(BuildPromptRequest request)
     {
-        string? workspace = await ResolveWorkspacePath(request.WorkspaceId);
-        if (workspace == null)
+        if (!request.ContextId.HasValue || request.ContextId.Value <= 0)
+            return (null, 0);
+
+        using IServiceScope scope = scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
+        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+
+        ChatContext? context = await db.ChatContexts.FindAsync(request.ContextId.Value);
+        if (context == null)
         {
-            logger.LogWarning("BuildPrompt: workspace {WorkspaceId} not found", request.WorkspaceId);
+            logger.LogWarning("BuildPrompt: context {ContextId} not found", request.ContextId.Value);
             return (null, 0);
         }
 
-        using IServiceScope scope = scopeFactory.CreateScope();
-        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-        // Resolve or create chat context
-        (ChatMode chatMode, int index, long contextId) = await ResolveOrCreateContext(chatService, request.WorkspaceId, workspace, request.ContextId, request.UserMessage);
-        ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, chatMode.ToString(), StringComparison.OrdinalIgnoreCase));
+        long contextId = context.Id;
+        string? workspace = await ResolveWorkspacePath(context.WorkspaceId);
+        if (workspace == null)
+        {
+            logger.LogWarning("BuildPrompt: workspace {WorkspaceId} not found", context.WorkspaceId);
+            return (null, contextId);
+        }
+
+        List<Message> activePath = await chatService.GetActivePath(contextId);
+        Message? lastUserMessage = activePath.LastOrDefault(m => m.Role == ChatRole.User);
+        string userMessage = "";
+        if (lastUserMessage != null)
+        {
+            MessageVariant? activeVariant = lastUserMessage.Variants.FirstOrDefault(v => v.IsActive);
+            if (activeVariant != null)
+            {
+                ContentBlock? textBlock = activeVariant.ContentBlocks
+                    .FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
+                if (textBlock != null)
+                    userMessage = textBlock.SearchText ?? "";
+            }
+        }
+
+        ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, context.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, contextId);
+
+        int msgCount = await db.Messages.CountAsync(m => m.ContextId == contextId);
+        int index = msgCount <= 1 ? 0 : 1;
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
         if (template == null) return (null, contextId);
-        bool isEmptyMessage = string.IsNullOrWhiteSpace(request.UserMessage);
 
-        // Replaying the persisted last user message must include its attached files/features.
-        // A new, unsaved message is not in the active path yet, so it should not inherit
-        // the previous turn's attachments.
-        List<Message> replayPath = await chatService.GetActivePath(contextId);
-        Message? lastUserMessage = replayPath.LastOrDefault(m => m.Role == ChatRole.User);
-        bool isReplayingLastUserMessage = !isEmptyMessage
-            && lastUserMessage != null
-            && lastUserMessage.Variants.FirstOrDefault(v => v.IsActive)?.ContentBlocks
-                .Any(b => b.BlockType == ContentBlockType.Text && b.SearchText == request.UserMessage) == true;
-        bool includeVariantContext = isEmptyMessage || isReplayingLastUserMessage;
+        bool includeVariantContext = true;
 
         // Resolve features from context
         FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, includeVariantContext);
@@ -71,39 +90,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         string contextSection = FormatContext(files, dirStructure);
-        var data = new Dictionary<string, object> { ["projectMd"] = projectMdBody, ["context"] = contextSection, ["userMessage"] = request.UserMessage };
+        var data = new Dictionary<string, object> { ["projectMd"] = projectMdBody, ["context"] = contextSection, ["userMessage"] = userMessage };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
-        //Save user message to context only when message is not empty
-        if (!isEmptyMessage)
-        {
-            List<Message> activePath = await chatService.GetActivePath(contextId);
-            long? lastVariantId = null;
-            bool isDuplicate = false;
-
-            if (activePath.Count > 0)
-            {
-                Message lastMsg = activePath[^1];
-                MessageVariant? activeVariant = lastMsg.Variants.FirstOrDefault(v => v.IsActive);
-                if (activeVariant != null)
-                {
-                    lastVariantId = activeVariant.Id;
-                    if (lastMsg.Role == ChatRole.User)
-                    {
-                        ContentBlock? textBlock = activeVariant.ContentBlocks
-                            .FirstOrDefault(b => b.BlockType == ContentBlockType.Text);
-                        if (textBlock != null && textBlock.SearchText == request.UserMessage)
-                            isDuplicate = true;
-                    }
-                }
-            }
-
-            if (!isDuplicate)
-            {
-                var blocks = new List<ContentBlockInput> { new(ContentBlockType.Text, $"{{\"text\":\"{EscapeJson(request.UserMessage)}\"}}", request.UserMessage) };
-                await chatService.AddMessage(contextId, lastVariantId, ChatRole.User, blocks);
-            }
-        }
 
         return (prompt, contextId);
     }
@@ -115,72 +104,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefaultAsync();
     }
 
-    /// <summary>
-    ///     Resolves the current chat context or creates a new one.
-    ///     When contextId is provided, uses that context directly.
-    ///     When null, creates a new context (new chat).
-    ///     On creation, copies workspace-level file states to the new context.
-    /// </summary>
-    private async Task<(ChatMode Mode, int Index, long ContextId)> ResolveOrCreateContext(ChatContextService chatService, long workspaceId, string workspace, long? contextId, string userMessage)
-    {
-        using IServiceScope scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
 
-        if (contextId.HasValue && contextId.Value > 0)
-        {
-            ChatContext? existing = await db.ChatContexts.FindAsync(contextId.Value);
-            if (existing != null)
-            {
-                int msgCount = await db.Messages.CountAsync(m => m.ContextId == existing.Id);
-                int idx = await ComputeEffectiveIndex(db, existing.Id, msgCount, userMessage);
-                return (existing.Mode, idx, existing.Id);
-            }
-        }
-
-
-        string title = string.IsNullOrWhiteSpace(userMessage) ? "New Chat" : userMessage.Length > 100 ? userMessage[..100] : userMessage;
-        ChatMode wsMode = await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Mode).FirstOrDefaultAsync();
-        long newContextId = await chatService.CreateChatContext(workspaceId, title, wsMode);
-        await chatService.CopyWorkspaceFileStatesToContext(workspaceId, newContextId);
-        await chatService.CopyWorkspaceFeatureStatesToContext(workspaceId, newContextId);
-
-        FeatureFlags wsFeatures = await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Features).FirstOrDefaultAsync();
-        if (wsFeatures != FeatureFlags.None)
-        {
-            ChatContext? newCtx = await db.ChatContexts.FindAsync(newContextId);
-            if (newCtx != null)
-            {
-                newCtx.Features = wsFeatures;
-                await db.SaveChangesAsync();
-            }
-        }
-
-        return (wsMode, 0, newContextId);
-    }
-
-    /// <summary>
-    ///     Computes the effective prompt template index. If the current user message is a duplicate
-    ///     of the last user message (and thus won't be re-added), the index is computed as if
-    ///     that message doesn't exist yet.
-    /// </summary>
-    private static async Task<int> ComputeEffectiveIndex(HellDbContext db, long contextId, int msgCount, string userMessage)
-    {
-        if (msgCount == 0) return 0;
-        if (string.IsNullOrWhiteSpace(userMessage)) return 1;
-
-        bool isResend = await db.Messages
-            .Include(m => m.Variants).ThenInclude(v => v.ContentBlocks)
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.Id)
-            .Take(1)
-            .AnyAsync(m => m.Role == ChatRole.User
-                && m.Variants.Any(v => v.IsActive
-                    && v.ContentBlocks.Any(b => b.BlockType == ContentBlockType.Text
-                        && b.SearchText == userMessage)));
-
-        int effectiveCount = isResend ? msgCount - 1 : msgCount;
-        return effectiveCount == 0 ? 0 : 1;
-    }
 
     /// <summary>
     ///     Decides which files should be included in the prompt based on context-level file states.
@@ -314,11 +238,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         return features;
-    }
-
-    private static string EscapeJson(string text)
-    {
-        return text.Replace("\\", "\\\\").Replace("\"", "\\\"").Replace("\n", "\\n").Replace("\r", "\\r").Replace("\t", "\\t");
     }
 
     public async Task AcknowledgePaste(long workspaceId)
