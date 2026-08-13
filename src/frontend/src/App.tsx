@@ -90,7 +90,7 @@ function App(): React.JSX.Element {
         featureStates: Array<{ feature: number; tag: number }>;
       } = await apiGet(`/workspace/${wsId}/state`)
       const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number }>(`/workspace/${wsId}`)
-      const newFeatures = wsInfo.features | 1
+const newFeatures = wsInfo.features
       setWorkspaceFeatures(newFeatures)
       const fsMap = new Map<string, FileTag>()
       const batchStates: Array<{ relativePath: string; tag: number }> = []
@@ -151,16 +151,16 @@ function App(): React.JSX.Element {
             } else {
               setFileStates(new Map())
               setExpandedDirs(new Set())
-              setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
-              setWorkspaceFeatures(1)
-              apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 1 }).catch(() => {})
+              setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [4, 'PND']]))
+setWorkspaceFeatures(5)
+apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 5 }).catch(() => {})
             }
           } else {
             setWorkspaceId(null)
             setFileStates(new Map())
             setExpandedDirs(new Set())
-            setFeatureTags(new Map())
-            setWorkspaceFeatures(0)
+            setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [4, 'PND']]))
+setWorkspaceFeatures(5)
           }
         } catch (e) {
           console.error('Failed to change workspace:', e)
