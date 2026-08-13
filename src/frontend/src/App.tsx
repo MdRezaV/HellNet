@@ -53,6 +53,7 @@ function App(): React.JSX.Element {
   const dirStructureTagRef = useRef<FileTag | null>('PND')
   const isNewChatRef = useRef(false)
   const persistedMsgCountRef = useRef(0)
+  const isSwitchingChatRef = useRef(false)
 
   useEffect(() => {
     fetchChatModes()
@@ -415,10 +416,12 @@ function App(): React.JSX.Element {
   const handleSelectChat = useCallback(
     async (id: string): Promise<void> => {
       await withLoading(async () => {
+        isSwitchingChatRef.current = true
         try {
           resetPreprocessCache()
           chatRef.current?.loadChat([])
           setActiveChatId(null)
+          activeChatIdRef.current = null
           await new Promise<void>((resolve) => setTimeout(resolve, 0))
           const contextId = parseInt(id, 10)
           const context = await apiGet<{
@@ -439,8 +442,13 @@ function App(): React.JSX.Element {
             await loadWorkspaceState(ws.id)
           }
 
-          ++fileStateFetchGeneration.current
-          const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${contextId}/file-states`)
+            setActiveChatId(id)
+            activeChatIdRef.current = id
+
+            const generation = ++fileStateFetchGeneration.current
+            const fileStatesResult = await apiGet<Array<{ relativePath: string; tag: number }>>(`/chat/context/${contextId}/file-states`)
+            if (generation !== fileStateFetchGeneration.current) return
+
             const fsMap = new Map<string, FileTag>()
             for (const { relativePath, tag } of fileStatesResult) {
               const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
@@ -501,7 +509,6 @@ function App(): React.JSX.Element {
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
             const modeMap = ['Coding', 'Planning', 'Initialize']
             const modeLabel = modeMap[context.mode] || 'Coding'
-            setActiveChatId(id)
             persistedMsgCountRef.current = messages.length
             chatRef.current?.loadChat(
               messages,
@@ -512,6 +519,8 @@ function App(): React.JSX.Element {
           }
         } catch (e) {
           console.error('Failed to select chat:', e)
+        } finally {
+          isSwitchingChatRef.current = false
         }
       })
     },
@@ -561,6 +570,7 @@ function App(): React.JSX.Element {
   const fileStateFetchGeneration = useRef(0)
 const handleFileStateUpdate = useCallback(async () => {
   if (!workspaceId) return
+  if (isSwitchingChatRef.current) return
   const generation = ++fileStateFetchGeneration.current
   try {
     const ctxId = activeChatIdRef.current
