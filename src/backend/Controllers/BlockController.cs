@@ -27,13 +27,22 @@ public static class BlockController
         });
 
         group.MapGet("/variant/{variantId}",
-            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole? role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = role == ChatRole.User
-                        ? await chatService.GetBlocksForUserVariant(variantId)
-                        : await chatService.GetBlocksForAssistantVariant(variantId);
+                    List<ContentBlock> blocks;
+                    if (role == ChatRole.User)
+                        blocks = await chatService.GetBlocksForUserVariant(variantId);
+                    else if (role == ChatRole.Assistant)
+                        blocks = await chatService.GetBlocksForAssistantVariant(variantId);
+                    else
+                    {
+                        var user = await chatService.GetBlocksForUserVariant(variantId);
+                        var assistant = await chatService.GetBlocksForAssistantVariant(variantId);
+                        blocks = [.. user, .. assistant];
+                    }
+
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
@@ -222,13 +231,22 @@ public static class BlockController
         // ── Applied State Query ───────────────────────────────────────
 
         group.MapGet("/variant/{variantId}/applied",
-            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole? role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = role == ChatRole.User
-                        ? await chatService.GetAppliedBlocksForUserVariant(variantId)
-                        : await chatService.GetAppliedBlocksForAssistantVariant(variantId);
+                    List<ContentBlock> blocks;
+                    if (role == ChatRole.User)
+                        blocks = await chatService.GetAppliedBlocksForUserVariant(variantId);
+                    else if (role == ChatRole.Assistant)
+                        blocks = await chatService.GetAppliedBlocksForAssistantVariant(variantId);
+                    else
+                    {
+                        var user = await chatService.GetAppliedBlocksForUserVariant(variantId);
+                        var assistant = await chatService.GetAppliedBlocksForAssistantVariant(variantId);
+                        blocks = [.. user, .. assistant];
+                    }
+
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
@@ -240,13 +258,22 @@ public static class BlockController
             });
 
         group.MapGet("/variant/{variantId}/pending",
-            async (long variantId, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long variantId, ChatRole? role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<ContentBlock> blocks = role == ChatRole.User
-                        ? await chatService.GetPendingBlocksForUserVariant(variantId)
-                        : await chatService.GetPendingBlocksForAssistantVariant(variantId);
+                    List<ContentBlock> blocks;
+                    if (role == ChatRole.User)
+                        blocks = await chatService.GetPendingBlocksForUserVariant(variantId);
+                    else if (role == ChatRole.Assistant)
+                        blocks = await chatService.GetPendingBlocksForAssistantVariant(variantId);
+                    else
+                    {
+                        var user = await chatService.GetPendingBlocksForUserVariant(variantId);
+                        var assistant = await chatService.GetPendingBlocksForAssistantVariant(variantId);
+                        blocks = [.. user, .. assistant];
+                    }
+
                     return MessagePackHelper.Result(blocks.Select(MapBlock).ToList());
                 }
                 catch (Exception ex)
