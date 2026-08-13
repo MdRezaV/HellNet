@@ -7,7 +7,7 @@ import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import {useClickOutside} from '../hooks/useClickOutside'
 import {useAutoResizeTextarea} from '../hooks/useAutoResizeTextarea'
-import {buildPrompt, type ChatModeInfo, fetchChatModes, setPromptMode} from '../utils/PromptEngine'
+import {buildPrompt, type ChatModeInfo, fetchChatModes, sendMessage, setPromptMode} from '../utils/PromptEngine'
 import {useWorkspace} from '../WorkspaceContext'
 import {clipboardReadText, clipboardWriteText} from '../utils/clipboard'
 import {apiGet, apiPost} from '../utils/apiClient'
@@ -541,7 +541,7 @@ const MessageBubble = memo(function MessageBubble({
 })
 
 export interface AIChatHandle {
-    copyByIndex(index?: number, modeLabel?: string): Promise<boolean>
+    copyByIndex(): Promise<boolean>
 
     pasteAsAssistant(): Promise<boolean>
 
@@ -866,44 +866,15 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     requestAnimationFrame(checkAndScroll)
                 })
             },
-            async copyByIndex(index?: number): Promise<boolean> {
-                let currentMessages = messagesRef.current
-                const trimmedInput = inputValueRef.current.trim()
-
-                let userContent: string
-
-                if (trimmedInput) {
-                    userContent = trimmedInput
-                    const userMessage: ChatMessage = {
-                        id: generateId(),
-                        role: 'user',
-                        variants: [{content: trimmedInput, timestamp: new Date()}],
-                        activeVariant: 0
-                    }
-                    currentMessages = [...currentMessages, userMessage]
-                    messagesRef.current = currentMessages
-                    setMessages(currentMessages)
-                    setInput('')
-                    inputValueRef.current = ''
-                    if (inputRef.current) {
-                        inputRef.current.style.height = 'auto'
-                    }
-                    setIsAwaitingResponse(true)
-                              } else {
-          userContent = ''
-        }
+            async copyByIndex(): Promise<boolean> {
                 const wsId = workspaceRef.current.workspaceId
                 if (!wsId) return false
+
                 try {
                     const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
-                    const {
-                        prompt: promptText,
-                        contextId: resolvedCtxId
-                    } = await buildPrompt(wsId, userContent, currentCtxId)
-                    const ctxIdStr = String(resolvedCtxId)
-                    setChatId(ctxIdStr)
-                    chatIdRef.current = ctxIdStr
-                    onContextResolvedRef.current?.(ctxIdStr)
+                    if (currentCtxId === null) return false
+
+                    const {prompt: promptText} = await buildPrompt(wsId, currentCtxId)
                     await clipboardWriteText(promptText)
                     return true
                 } catch {
@@ -915,29 +886,30 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                 modeRef.current = 'Coding'
                 setTaskId(newTaskId || '')
                 taskIdRef.current = newTaskId || ''
-                const userMessage: ChatMessage = {
-                    id: generateId(),
-                    role: 'user',
-                    variants: [{content: description, timestamp: new Date()}],
-                    activeVariant: 0
-                }
-                const newMessages = [...messagesRef.current, userMessage]
-                setMessages(newMessages)
-                messagesRef.current = newMessages
-                setIsAwaitingResponse(true)
 
                 const wsId = workspaceRef.current.workspaceId
                 if (!wsId) return false
+
                 try {
                     const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
-                    const {
-                        prompt: promptText,
-                        contextId: resolvedCtxId
-                    } = await buildPrompt(wsId, description, currentCtxId)
-                    const ctxIdStr = String(resolvedCtxId)
+                    const sent = await sendMessage(wsId, description, currentCtxId)
+                    const ctxIdStr = String(sent.contextId)
                     setChatId(ctxIdStr)
                     chatIdRef.current = ctxIdStr
                     onContextResolvedRef.current?.(ctxIdStr)
+
+                    const userMessage: ChatMessage = {
+                        id: generateId(),
+                        role: 'user',
+                        variants: [{content: description, timestamp: new Date()}],
+                        activeVariant: 0
+                    }
+                    const newMessages = [...messagesRef.current, userMessage]
+                    messagesRef.current = newMessages
+                    setMessages(newMessages)
+                    setIsAwaitingResponse(true)
+
+                    const {prompt: promptText} = await buildPrompt(wsId, sent.contextId)
                     await clipboardWriteText(promptText)
                     return true
                 } catch {
@@ -1012,9 +984,28 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
     }, [mode])
 
-    const handleSend = (): void => {
+    const handleSend = async (): Promise<void> => {
         const trimmed = input.trim()
         if (!trimmed) return
+
+        const wsId = workspaceRef.current.workspaceId
+        if (!wsId) return
+
+        const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+
+        let resolvedCtxId: number
+        try {
+            const result = await sendMessage(wsId, trimmed, currentCtxId)
+            resolvedCtxId = result.contextId
+        } catch (e) {
+            console.error('Failed to send message:', e)
+            return
+        }
+
+        const ctxIdStr = String(resolvedCtxId)
+        setChatId(ctxIdStr)
+        chatIdRef.current = ctxIdStr
+        onContextResolvedRef.current?.(ctxIdStr)
 
         const userMessage: ChatMessage = {
             id: generateId(),
@@ -1027,8 +1018,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         if (inputRef.current) {
             inputRef.current.style.height = 'auto'
         }
-        setIsAwaitingResponse(true)
         inputValueRef.current = ''
+        setIsAwaitingResponse(true)
         const newMessages = [...messagesRef.current, userMessage]
         messagesRef.current = newMessages
         setMessages(newMessages)
@@ -1117,24 +1108,43 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         return HAS_INCLUDE_RE.test(content)
     }, [messages, input])
 
-    const handleContinue = useCallback((): void => {
-        const last = messagesRef.current[messagesRef.current.length - 1]
-        if (!last || last.role !== 'assistant') return
+      const handleContinue = useCallback(async (): Promise<void> => {
+    const last = messagesRef.current[messagesRef.current.length - 1]
+    if (!last || last.role !== 'assistant') return
 
-        window.dispatchEvent(new CustomEvent('trigger-include-add-all'))
+    window.dispatchEvent(new CustomEvent('trigger-include-add-all'))
 
-        const userMessage: ChatMessage = {
-            id: generateId(),
-            role: 'user',
-            variants: [{content: 'Continue', timestamp: new Date()}],
-            activeVariant: 0
-        }
-        setIsAwaitingResponse(true)
-        const newMessages = [...messagesRef.current, userMessage]
-        messagesRef.current = newMessages
-        setMessages(newMessages)
-        setTimeout(() => onUserSendRef.current?.(), 0)
-    }, [])
+    const wsId = workspaceRef.current.workspaceId
+    if (!wsId) return
+
+    const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+    let resolvedCtxId: number
+    try {
+      const result = await sendMessage(wsId, 'Continue', currentCtxId)
+      resolvedCtxId = result.contextId
+    } catch (e) {
+      console.error('Failed to send continue message:', e)
+      return
+    }
+
+    const ctxIdStr = String(resolvedCtxId)
+    setChatId(ctxIdStr)
+    chatIdRef.current = ctxIdStr
+    onContextResolvedRef.current?.(ctxIdStr)
+
+    const userMessage: ChatMessage = {
+      id: generateId(),
+      role: 'user',
+      variants: [{ content: 'Continue', timestamp: new Date() }],
+      activeVariant: 0
+    }
+
+    setIsAwaitingResponse(true)
+    const newMessages = [...messagesRef.current, userMessage]
+    messagesRef.current = newMessages
+    setMessages(newMessages)
+    setTimeout(() => onUserSendRef.current?.(), 0)
+  }, [])
 
     const isChatMode = messages.length > 0
     const typedWelcome = useTypingAnimation(WELCOME_LINES, !isChatMode)
