@@ -11,6 +11,15 @@ public record ContentBlockInput(ContentBlockType BlockType, string Data, string 
 
 public record MessageFileInput(string RelativePath);
 
+/// <summary>
+///     Discriminated wrapper for returning user and assistant messages in a single ordered list.
+/// </summary>
+public record OrderedMessage(int OrderIndex, UserMessage? UserMessage, AssistantMessage? AssistantMessage)
+{
+    public bool IsUser => UserMessage != null;
+    public bool IsAssistant => AssistantMessage != null;
+}
+
 public class ChatContextService
 {
     private readonly HellDbContext _db;
@@ -140,7 +149,8 @@ public class ChatContextService
         query = query.Where(c =>
             c.Title.Contains(textQuery)
             || c.MessagesPreview.Contains(textQuery)
-            || c.Messages.Any(m => m.Variants.Any(v => v.ContentBlocks.Any(b => b.SearchText.Contains(textQuery)))));
+            || c.UserMessages.Any(m => m.Variants.Any(v => v.ContentBlocks.Any(b => b.SearchText.Contains(textQuery))))
+            || c.AssistantMessages.Any(m => m.Variants.Any(v => v.ContentBlocks.Any(b => b.SearchText.Contains(textQuery)))));
 
         return await query
             .OrderByDescending(c => c.UpdatedAt)
@@ -150,10 +160,16 @@ public class ChatContextService
     public async Task<ChatContext?> GetChatContext(long id)
     {
         return await _db.ChatContexts
-            .Include(c => c.Messages)
+            .Include(c => c.UserMessages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.ContentBlocks)
-            .Include(c => c.Messages)
+            .Include(c => c.UserMessages)
+            .ThenInclude(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .Include(c => c.AssistantMessages)
+            .ThenInclude(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks)
+            .Include(c => c.AssistantMessages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.Files)
             .AsSplitQuery()
@@ -174,44 +190,69 @@ public class ChatContextService
 
     private async Task DeleteContextChildren(long contextId)
     {
-        List<long> messageIds = await _db.Messages
+        // Collect variant IDs for both message types
+        List<long> userMessageIds = await _db.UserMessages
             .Where(m => m.ContextId == contextId)
             .Select(m => m.Id)
             .ToListAsync();
 
-        if (messageIds.Count > 0)
-        {
-            List<long> variantIds = await _db.MessageVariants
-                .Where(v => messageIds.Contains(v.MessageId))
+        List<long> assistantMessageIds = await _db.AssistantMessages
+            .Where(m => m.ContextId == contextId)
+            .Select(m => m.Id)
+            .ToListAsync();
+
+        List<long> userVariantIds = userMessageIds.Count > 0
+            ? await _db.UserMessageVariants
+                .Where(v => userMessageIds.Contains(v.UserMessageId))
                 .Select(v => v.Id)
-                .ToListAsync();
+                .ToListAsync()
+            : [];
 
-            if (variantIds.Count > 0)
-            {
-                await _db.Messages
-                    .Where(m => m.ParentVariantId != null && variantIds.Contains(m.ParentVariantId.Value))
-                    .ExecuteUpdateAsync(s => s.SetProperty(m => m.ParentVariantId, (long?)null));
+        List<long> assistantVariantIds = assistantMessageIds.Count > 0
+            ? await _db.AssistantMessageVariants
+                .Where(v => assistantMessageIds.Contains(v.AssistantMessageId))
+                .Select(v => v.Id)
+                .ToListAsync()
+            : [];
 
-                await _db.ContentBlocks
-                    .Where(b => variantIds.Contains(b.MessageVariantId))
-                    .ExecuteDeleteAsync();
-                await _db.MessageFiles
-                    .Where(f => variantIds.Contains(f.MessageVariantId))
-                    .ExecuteDeleteAsync();
-                await _db.MessageVariants
-                    .Where(v => variantIds.Contains(v.Id))
-                    .ExecuteDeleteAsync();
-            }
-
-            await _db.Messages
-                .Where(m => messageIds.Contains(m.Id))
+        // Delete blocks and files for user variants
+        if (userVariantIds.Count > 0)
+        {
+            await _db.ContentBlocks
+                .Where(b => b.UserMessageVariantId != null && userVariantIds.Contains(b.UserMessageVariantId.Value))
+                .ExecuteDeleteAsync();
+            await _db.MessageFiles
+                .Where(f => f.UserMessageVariantId != null && userVariantIds.Contains(f.UserMessageVariantId.Value))
+                .ExecuteDeleteAsync();
+            await _db.UserMessageVariants
+                .Where(v => userVariantIds.Contains(v.Id))
                 .ExecuteDeleteAsync();
         }
 
+        // Delete blocks and files for assistant variants
+        if (assistantVariantIds.Count > 0)
+        {
+            await _db.ContentBlocks
+                .Where(b => b.AssistantMessageVariantId != null && assistantVariantIds.Contains(b.AssistantMessageVariantId.Value))
+                .ExecuteDeleteAsync();
+            await _db.MessageFiles
+                .Where(f => f.AssistantMessageVariantId != null && assistantVariantIds.Contains(f.AssistantMessageVariantId.Value))
+                .ExecuteDeleteAsync();
+            await _db.AssistantMessageVariants
+                .Where(v => assistantVariantIds.Contains(v.Id))
+                .ExecuteDeleteAsync();
+        }
+
+        // Delete messages
+        if (userMessageIds.Count > 0)
+            await _db.UserMessages.Where(m => userMessageIds.Contains(m.Id)).ExecuteDeleteAsync();
+        if (assistantMessageIds.Count > 0)
+            await _db.AssistantMessages.Where(m => assistantMessageIds.Contains(m.Id)).ExecuteDeleteAsync();
+
+        // Delete context-level states
         await _db.ContextFileStates
             .Where(f => f.ChatContextId == contextId)
             .ExecuteDeleteAsync();
-
         await _db.ContextFeatureStates
             .Where(f => f.ChatContextId == contextId)
             .ExecuteDeleteAsync();
@@ -230,8 +271,10 @@ public class ChatContextService
     {
         _db.ContentBlocks.RemoveRange(_db.ContentBlocks);
         _db.MessageFiles.RemoveRange(_db.MessageFiles);
-        _db.MessageVariants.RemoveRange(_db.MessageVariants);
-        _db.Messages.RemoveRange(_db.Messages);
+        _db.UserMessageVariants.RemoveRange(_db.UserMessageVariants);
+        _db.AssistantMessageVariants.RemoveRange(_db.AssistantMessageVariants);
+        _db.UserMessages.RemoveRange(_db.UserMessages);
+        _db.AssistantMessages.RemoveRange(_db.AssistantMessages);
         _db.ChatContexts.RemoveRange(_db.ChatContexts);
         _db.ContextFileStates.RemoveRange(_db.ContextFileStates);
         _db.ContextFeatureStates.RemoveRange(_db.ContextFeatureStates);
@@ -244,42 +287,79 @@ public class ChatContextService
     // ── Message operations ────────────────────────────────────────────
 
     /// <summary>
-    ///     Adds a new message (tree position) with its first variant.
-    ///     parentVariantId is the variant this message follows. Null for root.
+    ///     Adds a new user message at the next OrderIndex within the context.
     /// </summary>
-    public async Task<long> AddMessage(
+    public async Task<long> AddUserMessage(
         long contextId,
-        long? parentVariantId,
-        ChatRole role,
         List<ContentBlockInput> blocks,
         List<MessageFileInput>? files = null)
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        int nextOrder = await GetNextOrderIndex(contextId);
 
-        var message = new Message
+        var message = new UserMessage
         {
             ContextId = contextId,
-            ParentVariantId = parentVariantId,
-            Role = role,
+            OrderIndex = nextOrder,
             CreatedAt = now
         };
 
-        _db.Messages.Add(message);
+        _db.UserMessages.Add(message);
         await _db.SaveChangesAsync();
 
-        var variant = new MessageVariant
+        var variant = new UserMessageVariant
         {
-            MessageId = message.Id,
+            UserMessageId = message.Id,
             VariantIndex = 0,
             IsActive = true,
             CreatedAt = now
         };
 
-        _db.MessageVariants.Add(variant);
+        _db.UserMessageVariants.Add(variant);
         await _db.SaveChangesAsync();
 
-        await AddBlocks(variant.Id, blocks);
-        await AddMessageFiles(variant.Id, files);
+        await AddBlocksToUserVariant(variant.Id, blocks);
+        await AddFilesToUserVariant(variant.Id, files);
+        await TouchContext(contextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageAdded, new { messageId = message.Id, contextId });
+
+        return message.Id;
+    }
+
+    /// <summary>
+    ///     Adds a new assistant message at the next OrderIndex within the context.
+    /// </summary>
+    public async Task<long> AddAssistantMessage(
+        long contextId,
+        List<ContentBlockInput> blocks,
+        List<MessageFileInput>? files = null)
+    {
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+        int nextOrder = await GetNextOrderIndex(contextId);
+
+        var message = new AssistantMessage
+        {
+            ContextId = contextId,
+            OrderIndex = nextOrder,
+            CreatedAt = now
+        };
+
+        _db.AssistantMessages.Add(message);
+        await _db.SaveChangesAsync();
+
+        var variant = new AssistantMessageVariant
+        {
+            AssistantMessageId = message.Id,
+            VariantIndex = 0,
+            IsActive = true,
+            CreatedAt = now
+        };
+
+        _db.AssistantMessageVariants.Add(variant);
+        await _db.SaveChangesAsync();
+
+        await AddBlocksToAssistantVariant(variant.Id, blocks);
+        await AddFilesToAssistantVariant(variant.Id, files);
         await TouchContext(contextId);
         _ = _hub.BroadcastAsync(NotificationEvents.MessageAdded, new { messageId = message.Id, contextId });
 
@@ -319,15 +399,8 @@ public class ChatContextService
             await CopyWorkspaceFeatureStatesToContext(workspaceId, targetContextId);
         }
 
-        List<Message> path = await GetActivePath(targetContextId);
-        long? parentVariantId = path.Count > 0
-            ? path[^1].Variants.FirstOrDefault(v => v.IsActive)?.Id
-            : null;
-
-        long messageId = await AddMessage(
+        long messageId = await AddUserMessage(
             targetContextId,
-            parentVariantId,
-            ChatRole.User,
             [new ContentBlockInput(ContentBlockType.Text, userMessage, userMessage)]);
 
         return (targetContextId, messageId);
@@ -340,12 +413,27 @@ public class ChatContextService
         return text.Length > 100 ? text[..100] : text;
     }
 
-    private async Task AddBlocks(long variantId, List<ContentBlockInput> blocks)
+    private async Task<int> GetNextOrderIndex(long contextId)
+    {
+        int maxUserOrder = await _db.UserMessages
+            .Where(m => m.ContextId == contextId)
+            .Select(m => (int?)m.OrderIndex)
+            .MaxAsync() ?? -1;
+
+        int maxAssistantOrder = await _db.AssistantMessages
+            .Where(m => m.ContextId == contextId)
+            .Select(m => (int?)m.OrderIndex)
+            .MaxAsync() ?? -1;
+
+        return Math.Max(maxUserOrder, maxAssistantOrder) + 1;
+    }
+
+    private async Task AddBlocksToUserVariant(long variantId, List<ContentBlockInput> blocks)
     {
         for (var i = 0; i < blocks.Count; i++)
             _db.ContentBlocks.Add(new ContentBlock
             {
-                MessageVariantId = variantId,
+                UserMessageVariantId = variantId,
                 BlockType = blocks[i].BlockType,
                 OrderIndex = i,
                 Data = blocks[i].Data,
@@ -355,30 +443,75 @@ public class ChatContextService
         await _db.SaveChangesAsync();
     }
 
-    private async Task AddMessageFiles(long variantId, List<MessageFileInput>? files)
+    private async Task AddBlocksToAssistantVariant(long variantId, List<ContentBlockInput> blocks)
+    {
+        for (var i = 0; i < blocks.Count; i++)
+            _db.ContentBlocks.Add(new ContentBlock
+            {
+                AssistantMessageVariantId = variantId,
+                BlockType = blocks[i].BlockType,
+                OrderIndex = i,
+                Data = blocks[i].Data,
+                SearchText = blocks[i].SearchText
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task AddFilesToUserVariant(long variantId, List<MessageFileInput>? files)
     {
         if (files == null || files.Count == 0) return;
 
         foreach (MessageFileInput file in files)
             _db.MessageFiles.Add(new MessageFile
             {
-                MessageVariantId = variantId,
+                UserMessageVariantId = variantId,
                 RelativePath = file.RelativePath
             });
 
         await _db.SaveChangesAsync();
     }
 
-    private async Task CopyMessageFiles(long sourceVariantId, long targetVariantId)
+    private async Task AddFilesToAssistantVariant(long variantId, List<MessageFileInput>? files)
+    {
+        if (files == null || files.Count == 0) return;
+
+        foreach (MessageFileInput file in files)
+            _db.MessageFiles.Add(new MessageFile
+            {
+                AssistantMessageVariantId = variantId,
+                RelativePath = file.RelativePath
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task CopyMessageFilesToUserVariant(long sourceVariantId, long targetVariantId)
     {
         List<MessageFile> sourceFiles = await _db.MessageFiles
-            .Where(f => f.MessageVariantId == sourceVariantId)
+            .Where(f => f.UserMessageVariantId == sourceVariantId)
             .ToListAsync();
 
         foreach (MessageFile file in sourceFiles)
             _db.MessageFiles.Add(new MessageFile
             {
-                MessageVariantId = targetVariantId,
+                UserMessageVariantId = targetVariantId,
+                RelativePath = file.RelativePath
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
+    private async Task CopyMessageFilesToAssistantVariant(long sourceVariantId, long targetVariantId)
+    {
+        List<MessageFile> sourceFiles = await _db.MessageFiles
+            .Where(f => f.AssistantMessageVariantId == sourceVariantId)
+            .ToListAsync();
+
+        foreach (MessageFile file in sourceFiles)
+            _db.MessageFiles.Add(new MessageFile
+            {
+                AssistantMessageVariantId = targetVariantId,
                 RelativePath = file.RelativePath
             });
 
@@ -386,23 +519,21 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Edits a message by creating a new variant on the same Message.
-    ///     The new variant has no downstream children (empty branch).
-    ///     Returns the new variant ID.
+    ///     Edits a user message by creating a new variant on the same UserMessage.
     /// </summary>
-    public async Task<long> EditMessage(long messageId, List<ContentBlockInput> newBlocks,
+    public async Task<long> EditUserMessage(long userMessageId, List<ContentBlockInput> newBlocks,
         List<MessageFileInput>? newFiles = null)
     {
-        Message? message = await _db.Messages
+        UserMessage? message = await _db.UserMessages
             .Include(m => m.Variants)
-            .FirstOrDefaultAsync(m => m.Id == messageId);
+            .FirstOrDefaultAsync(m => m.Id == userMessageId);
         if (message == null)
         {
-            _logger.LogWarning("Attempted to edit non-existent message {MessageId}", messageId);
-            throw new InvalidOperationException($"Message not found: {messageId}");
+            _logger.LogWarning("Attempted to edit non-existent user message {MessageId}", userMessageId);
+            throw new InvalidOperationException($"User message not found: {userMessageId}");
         }
 
-        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        UserMessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
 
         int nextIndex = message.Variants.Count > 0
             ? message.Variants.Max(v => v.VariantIndex) + 1
@@ -410,156 +541,212 @@ public class ChatContextService
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        // Deactivate current active variant
         if (activeVariant != null) activeVariant.IsActive = false;
 
-        var newVariant = new MessageVariant
+        var newVariant = new UserMessageVariant
         {
-            MessageId = messageId,
+            UserMessageId = userMessageId,
             VariantIndex = nextIndex,
             IsActive = true,
             CreatedAt = now
         };
 
-        _db.MessageVariants.Add(newVariant);
+        _db.UserMessageVariants.Add(newVariant);
         await _db.SaveChangesAsync();
 
-        await AddBlocks(newVariant.Id, newBlocks);
+        await AddBlocksToUserVariant(newVariant.Id, newBlocks);
 
         if (newFiles != null)
-            await AddMessageFiles(newVariant.Id, newFiles);
+            await AddFilesToUserVariant(newVariant.Id, newFiles);
         else if (activeVariant != null)
-            await CopyMessageFiles(activeVariant.Id, newVariant.Id);
+            await CopyMessageFilesToUserVariant(activeVariant.Id, newVariant.Id);
 
         await TouchContext(message.ContextId);
-        _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId, variantId = newVariant.Id });
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId = userMessageId, variantId = newVariant.Id });
         return newVariant.Id;
     }
 
     /// <summary>
-    ///     Deletes a message and all its variants (cascading to blocks, files, and downstream).
+    ///     Edits an assistant message by creating a new variant on the same AssistantMessage.
     /// </summary>
-    public async Task DeleteMessage(long messageId)
+    public async Task<long> EditAssistantMessage(long assistantMessageId, List<ContentBlockInput> newBlocks,
+        List<MessageFileInput>? newFiles = null)
     {
-        Message? message = await _db.Messages
+        AssistantMessage? message = await _db.AssistantMessages
             .Include(m => m.Variants)
-            .FirstOrDefaultAsync(m => m.Id == messageId);
+            .FirstOrDefaultAsync(m => m.Id == assistantMessageId);
+        if (message == null)
+        {
+            _logger.LogWarning("Attempted to edit non-existent assistant message {MessageId}", assistantMessageId);
+            throw new InvalidOperationException($"Assistant message not found: {assistantMessageId}");
+        }
 
+        AssistantMessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+
+        int nextIndex = message.Variants.Count > 0
+            ? message.Variants.Max(v => v.VariantIndex) + 1
+            : 0;
+
+        long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
+
+        if (activeVariant != null) activeVariant.IsActive = false;
+
+        var newVariant = new AssistantMessageVariant
+        {
+            AssistantMessageId = assistantMessageId,
+            VariantIndex = nextIndex,
+            IsActive = true,
+            CreatedAt = now
+        };
+
+        _db.AssistantMessageVariants.Add(newVariant);
+        await _db.SaveChangesAsync();
+
+        await AddBlocksToAssistantVariant(newVariant.Id, newBlocks);
+
+        if (newFiles != null)
+            await AddFilesToAssistantVariant(newVariant.Id, newFiles);
+        else if (activeVariant != null)
+            await CopyMessageFilesToAssistantVariant(activeVariant.Id, newVariant.Id);
+
+        await TouchContext(message.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId = assistantMessageId, variantId = newVariant.Id });
+        return newVariant.Id;
+    }
+
+    /// <summary>
+    ///     Deletes a user message and all its variants (cascading to blocks and files).
+    /// </summary>
+    public async Task DeleteUserMessage(long userMessageId)
+    {
+        UserMessage? message = await _db.UserMessages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == userMessageId);
         if (message == null) return;
 
-        // Collect all descendant message IDs recursively
-        var toDelete = new List<long> { messageId };
-        await CollectDescendantMessageIds(messageId, toDelete);
-
-        List<Message> messages = await _db.Messages
-            .Where(m => toDelete.Contains(m.Id))
-            .ToListAsync();
-
-        _db.Messages.RemoveRange(messages);
+        _db.UserMessages.Remove(message);
         await _db.SaveChangesAsync();
         await TouchContext(message.ContextId);
-        _ = _hub.BroadcastAsync(NotificationEvents.MessageDeleted, new { messageId, contextId = message.ContextId });
-    }
-
-    private async Task CollectDescendantMessageIds(long messageId, List<long> accumulator)
-    {
-        // Get all variants of this message
-        List<long> variantIds = await _db.MessageVariants
-            .Where(v => v.MessageId == messageId)
-            .Select(v => v.Id)
-            .ToListAsync();
-
-        // Get all children messages that follow any of these variants
-        List<long> childIds = await _db.Messages
-            .Where(m => m.ParentVariantId != null && variantIds.Contains(m.ParentVariantId.Value))
-            .Select(m => m.Id)
-            .ToListAsync();
-
-        foreach (long childId in childIds)
-        {
-            accumulator.Add(childId);
-            await CollectDescendantMessageIds(childId, accumulator);
-        }
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageDeleted, new { messageId = userMessageId, contextId = message.ContextId });
     }
 
     /// <summary>
-    ///     Returns the active conversation path (ordered messages with active variants, blocks, and files).
+    ///     Deletes an assistant message and all its variants (cascading to blocks and files).
     /// </summary>
-    public async Task<List<Message>> GetActivePath(long contextId)
+    public async Task DeleteAssistantMessage(long assistantMessageId)
     {
-        // Find root message
-        Message? root = await _db.Messages
+        AssistantMessage? message = await _db.AssistantMessages
             .Include(m => m.Variants)
-            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.Files)
-            .AsSplitQuery()
-            .FirstOrDefaultAsync(m => m.ContextId == contextId && m.ParentVariantId == null);
+            .FirstOrDefaultAsync(m => m.Id == assistantMessageId);
+        if (message == null) return;
 
-        if (root == null) return [];
-
-        var path = new List<Message> { root };
-        MessageVariant? activeVariant = root.Variants.FirstOrDefault(v => v.IsActive);
-        if (activeVariant == null) return path;
-
-        long? currentVariantId = activeVariant.Id;
-
-        while (currentVariantId.HasValue)
-        {
-            Message? next = await _db.Messages
-                .Include(m => m.Variants)
-                .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
-                .Include(m => m.Variants)
-                .ThenInclude(v => v.Files)
-                .AsSplitQuery()
-                .FirstOrDefaultAsync(m => m.ParentVariantId == currentVariantId.Value);
-
-            if (next == null) break;
-
-            path.Add(next);
-            MessageVariant? nextActive = next.Variants.FirstOrDefault(v => v.IsActive);
-            currentVariantId = nextActive?.Id;
-        }
-
-        return path;
+        _db.AssistantMessages.Remove(message);
+        await _db.SaveChangesAsync();
+        await TouchContext(message.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.MessageDeleted, new { messageId = assistantMessageId, contextId = message.ContextId });
     }
 
     /// <summary>
-    ///     Returns all messages in a context (for tree visualization).
+    ///     Returns all messages in a context as a flat ordered list (interleaved by OrderIndex).
     /// </summary>
-    public async Task<List<Message>> GetAllMessages(long contextId)
+    public async Task<List<OrderedMessage>> GetOrderedMessages(long contextId)
     {
-        return await _db.Messages
+        List<UserMessage> userMessages = await _db.UserMessages
             .Include(m => m.Variants)
             .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(m => m.Variants)
             .ThenInclude(v => v.Files)
             .AsSplitQuery()
             .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.CreatedAt)
+            .OrderBy(m => m.OrderIndex)
             .ToListAsync();
-    }
 
-    /// <summary>
-    ///     Gets a single message by ID with variants, blocks, and files.
-    /// </summary>
-    public async Task<Message?> GetMessage(long messageId)
-    {
-        return await _db.Messages
+        List<AssistantMessage> assistantMessages = await _db.AssistantMessages
             .Include(m => m.Variants)
             .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(m => m.Variants)
             .ThenInclude(v => v.Files)
             .AsSplitQuery()
-            .FirstOrDefaultAsync(m => m.Id == messageId);
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
+
+        var result = new List<OrderedMessage>(userMessages.Count + assistantMessages.Count);
+
+        foreach (UserMessage um in userMessages)
+            result.Add(new OrderedMessage(um.OrderIndex, um, null));
+        foreach (AssistantMessage am in assistantMessages)
+            result.Add(new OrderedMessage(am.OrderIndex, null, am));
+
+        return result.OrderBy(m => m.OrderIndex).ToList();
     }
 
     /// <summary>
-    ///     Gets a single variant by ID with blocks and files.
+    ///     Returns user messages in a context ordered by OrderIndex.
     /// </summary>
-    public async Task<MessageVariant?> GetVariant(long variantId)
+    public async Task<List<UserMessage>> GetUserMessagesForContext(long contextId)
     {
-        return await _db.MessageVariants
+        return await _db.UserMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Returns assistant messages in a context ordered by OrderIndex.
+    /// </summary>
+    public async Task<List<AssistantMessage>> GetAssistantMessagesForContext(long contextId)
+    {
+        return await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Gets a single user message by ID with variants, blocks, and files.
+    /// </summary>
+    public async Task<UserMessage?> GetUserMessage(long userMessageId)
+    {
+        return await _db.UserMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(m => m.Id == userMessageId);
+    }
+
+    /// <summary>
+    ///     Gets a single assistant message by ID with variants, blocks, and files.
+    /// </summary>
+    public async Task<AssistantMessage?> GetAssistantMessage(long assistantMessageId)
+    {
+        return await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .AsSplitQuery()
+            .FirstOrDefaultAsync(m => m.Id == assistantMessageId);
+    }
+
+    /// <summary>
+    ///     Gets a single user variant by ID with blocks and files.
+    /// </summary>
+    public async Task<UserMessageVariant?> GetUserVariant(long variantId)
+    {
+        return await _db.UserMessageVariants
             .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(v => v.Files)
             .AsSplitQuery()
@@ -567,34 +754,77 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Gets all variants for a message.
+    ///     Gets a single assistant variant by ID with blocks and files.
     /// </summary>
-    public async Task<List<MessageVariant>> GetVariantsForMessage(long messageId)
+    public async Task<AssistantMessageVariant?> GetAssistantVariant(long variantId)
     {
-        return await _db.MessageVariants
+        return await _db.AssistantMessageVariants
             .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
             .Include(v => v.Files)
             .AsSplitQuery()
-            .Where(v => v.MessageId == messageId)
+            .FirstOrDefaultAsync(v => v.Id == variantId);
+    }
+
+    /// <summary>
+    ///     Gets all variants for a user message.
+    /// </summary>
+    public async Task<List<UserMessageVariant>> GetUserVariantsForMessage(long userMessageId)
+    {
+        return await _db.UserMessageVariants
+            .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(v => v.Files)
+            .AsSplitQuery()
+            .Where(v => v.UserMessageId == userMessageId)
             .OrderBy(v => v.VariantIndex)
             .ToListAsync();
     }
 
     /// <summary>
-    ///     Adds files to the active variant of a message.
+    ///     Gets all variants for an assistant message.
     /// </summary>
-    public async Task AddFilesToMessage(long messageId, List<MessageFileInput> files)
+    public async Task<List<AssistantMessageVariant>> GetAssistantVariantsForMessage(long assistantMessageId)
     {
-        Message? message = await _db.Messages
+        return await _db.AssistantMessageVariants
+            .Include(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .Include(v => v.Files)
+            .AsSplitQuery()
+            .Where(v => v.AssistantMessageId == assistantMessageId)
+            .OrderBy(v => v.VariantIndex)
+            .ToListAsync();
+    }
+
+    /// <summary>
+    ///     Adds files to the active variant of a user message.
+    /// </summary>
+    public async Task AddFilesToUserMessage(long userMessageId, List<MessageFileInput> files)
+    {
+        UserMessage? message = await _db.UserMessages
             .Include(m => m.Variants)
-            .FirstOrDefaultAsync(m => m.Id == messageId);
+            .FirstOrDefaultAsync(m => m.Id == userMessageId);
         if (message == null) return;
 
-        MessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        UserMessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
         if (activeVariant == null) return;
 
-        await AddMessageFiles(activeVariant.Id, files);
-        _ = _hub.BroadcastAsync(NotificationEvents.FilesAddedToMessage, new { messageId });
+        await AddFilesToUserVariant(activeVariant.Id, files);
+        _ = _hub.BroadcastAsync(NotificationEvents.FilesAddedToMessage, new { messageId = userMessageId });
+    }
+
+    /// <summary>
+    ///     Adds files to the active variant of an assistant message.
+    /// </summary>
+    public async Task AddFilesToAssistantMessage(long assistantMessageId, List<MessageFileInput> files)
+    {
+        AssistantMessage? message = await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .FirstOrDefaultAsync(m => m.Id == assistantMessageId);
+        if (message == null) return;
+
+        AssistantMessageVariant? activeVariant = message.Variants.FirstOrDefault(v => v.IsActive);
+        if (activeVariant == null) return;
+
+        await AddFilesToAssistantVariant(activeVariant.Id, files);
+        _ = _hub.BroadcastAsync(NotificationEvents.FilesAddedToMessage, new { messageId = assistantMessageId });
     }
 
     /// <summary>
@@ -610,50 +840,69 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Switches the active variant for a message.
+    ///     Switches the active variant for a user message.
     /// </summary>
-    public async Task SetActiveVariant(long variantId)
+    public async Task SetActiveUserVariant(long variantId)
     {
-        MessageVariant? variant = await _db.MessageVariants
-            .Include(v => v.Message)
+        UserMessageVariant? variant = await _db.UserMessageVariants
+            .Include(v => v.UserMessage)
             .FirstOrDefaultAsync(v => v.Id == variantId);
         if (variant == null) return;
 
-        // Deactivate all other variants on the same message
-        await _db.MessageVariants
-            .Where(v => v.MessageId == variant.MessageId && v.Id != variantId && v.IsActive)
+        await _db.UserMessageVariants
+            .Where(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive)
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsActive, false));
 
         variant.IsActive = true;
         await _db.SaveChangesAsync();
-        await TouchContext(variant.Message.ContextId);
-        _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.MessageId });
+        await TouchContext(variant.UserMessage.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.UserMessageId });
+    }
+
+    /// <summary>
+    ///     Switches the active variant for an assistant message.
+    /// </summary>
+    public async Task SetActiveAssistantVariant(long variantId)
+    {
+        AssistantMessageVariant? variant = await _db.AssistantMessageVariants
+            .Include(v => v.AssistantMessage)
+            .FirstOrDefaultAsync(v => v.Id == variantId);
+        if (variant == null) return;
+
+        await _db.AssistantMessageVariants
+            .Where(v => v.AssistantMessageId == variant.AssistantMessageId && v.Id != variantId && v.IsActive)
+            .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsActive, false));
+
+        variant.IsActive = true;
+        await _db.SaveChangesAsync();
+        await TouchContext(variant.AssistantMessage.ContextId);
+        _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.AssistantMessageId });
     }
 
     // ── AI Response Processing ────────────────────────────────────────
 
     /// <summary>
     ///     Parses raw AI output text and stores it as a new variant on the assistant message
-    ///     that follows the specified user message. When no assistant message exists yet,
-    ///     one is created. Transitions InQueue context files to Added and attaches them as
-    ///     diff files on the last user message's active variant.
+    ///     that follows the specified user message. When no assistant message exists yet at
+    ///     the next OrderIndex, one is created. Transitions InQueue context files to Added
+    ///     and attaches them as diff files on the user message's active variant.
     /// </summary>
-    public async Task<long> ProcessAIResponse(long messageId, long workspaceId, string rawText)
+    public async Task<long> ProcessAIResponse(long userMessageId, long workspaceId, string rawText)
     {
-        Message? userMessage = await _db.Messages
+        UserMessage? userMessage = await _db.UserMessages
             .Include(m => m.Variants)
-            .FirstOrDefaultAsync(m => m.Id == messageId && m.Role == ChatRole.User);
+            .FirstOrDefaultAsync(m => m.Id == userMessageId);
         if (userMessage == null)
         {
-            _logger.LogWarning("ProcessAIResponse: user message {MessageId} not found", messageId);
-            throw new InvalidOperationException($"User message not found: {messageId}");
+            _logger.LogWarning("ProcessAIResponse: user message {MessageId} not found", userMessageId);
+            throw new InvalidOperationException($"User message not found: {userMessageId}");
         }
 
-        MessageVariant? userActiveVariant = userMessage.Variants.FirstOrDefault(v => v.IsActive);
+        UserMessageVariant? userActiveVariant = userMessage.Variants.FirstOrDefault(v => v.IsActive);
         if (userActiveVariant == null)
         {
-            _logger.LogWarning("ProcessAIResponse: user message {MessageId} has no active variant", messageId);
-            throw new InvalidOperationException($"User message has no active variant: {messageId}");
+            _logger.LogWarning("ProcessAIResponse: user message {MessageId} has no active variant", userMessageId);
+            throw new InvalidOperationException($"User message has no active variant: {userMessageId}");
         }
 
         long contextId = userMessage.ContextId;
@@ -661,30 +910,31 @@ public class ChatContextService
         // 1. Parse raw text into content blocks
         ParseResult parseResult = _parser.Parse(rawText);
 
-        // 2. Find or create the assistant message that follows the user's active variant
-        Message? assistantMessage = await _db.Messages
-            .FirstOrDefaultAsync(m => m.ParentVariantId == userActiveVariant.Id && m.Role == ChatRole.Assistant);
+        // 2. Find or create the assistant message at the next OrderIndex
+        int assistantOrderIndex = userMessage.OrderIndex + 1;
+
+        AssistantMessage? assistantMessage = await _db.AssistantMessages
+            .FirstOrDefaultAsync(m => m.ContextId == contextId && m.OrderIndex == assistantOrderIndex);
 
         if (assistantMessage == null)
         {
-            assistantMessage = new Message
+            assistantMessage = new AssistantMessage
             {
                 ContextId = contextId,
-                ParentVariantId = userActiveVariant.Id,
-                Role = ChatRole.Assistant,
+                OrderIndex = assistantOrderIndex,
                 CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
             };
 
-            _db.Messages.Add(assistantMessage);
+            _db.AssistantMessages.Add(assistantMessage);
             await _db.SaveChangesAsync();
         }
 
         // 3. Create a new variant with parsed blocks on the assistant message
-        List<MessageVariant> assistantVariants = await _db.MessageVariants
-            .Where(v => v.MessageId == assistantMessage.Id)
+        List<AssistantMessageVariant> assistantVariants = await _db.AssistantMessageVariants
+            .Where(v => v.AssistantMessageId == assistantMessage.Id)
             .ToListAsync();
 
-        MessageVariant? activeVariant = assistantVariants.FirstOrDefault(v => v.IsActive);
+        AssistantMessageVariant? activeVariant = assistantVariants.FirstOrDefault(v => v.IsActive);
         if (activeVariant != null) activeVariant.IsActive = false;
 
         int nextIndex = assistantVariants.Count > 0
@@ -693,25 +943,25 @@ public class ChatContextService
 
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        var newVariant = new MessageVariant
+        var newVariant = new AssistantMessageVariant
         {
-            MessageId = assistantMessage.Id,
+            AssistantMessageId = assistantMessage.Id,
             VariantIndex = nextIndex,
             IsActive = true,
             CreatedAt = now
         };
 
-        _db.MessageVariants.Add(newVariant);
+        _db.AssistantMessageVariants.Add(newVariant);
         await _db.SaveChangesAsync();
 
-        await AddBlocks(newVariant.Id, parseResult.Blocks);
+        await AddBlocksToAssistantVariant(newVariant.Id, parseResult.Blocks);
 
-        // 3. Query InQueue context file states for this context
+        // 4. Query InQueue context file states for this context
         List<ContextFileState> inQueueFiles = await _db.ContextFileStates
             .Where(f => f.ChatContextId == contextId && f.Tag == FileStateTag.InQueue)
             .ToListAsync();
 
-        // 4. Transition InQueue → Added
+        // 5. Transition InQueue → Added
         foreach (ContextFileState fileState in inQueueFiles)
             fileState.Tag = FileStateTag.Added;
 
@@ -725,44 +975,33 @@ public class ChatContextService
         if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
             await _db.SaveChangesAsync();
 
-        // 5. Find the last user message in the active path and attach files/features to its active variant
+        // 6. Attach files/features to the user message's active variant
         if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
         {
-            List<Message> path = await GetActivePath(contextId);
-            Message? lastUserMessage = path.LastOrDefault(m => m.Role == ChatRole.User);
-
-            if (lastUserMessage != null)
+            foreach (ContextFileState fileState in inQueueFiles)
             {
-                MessageVariant? lastUserActiveVariant =
-                    lastUserMessage.Variants.FirstOrDefault(v => v.IsActive);
-
-                if (lastUserActiveVariant != null)
-                {
-                    foreach (ContextFileState fileState in inQueueFiles)
+                if (!userActiveVariant.Files.Any(f => f.RelativePath == fileState.RelativePath))
+                    _db.MessageFiles.Add(new MessageFile
                     {
-                        if (!lastUserActiveVariant.Files.Any(f => f.RelativePath == fileState.RelativePath))
-                            _db.MessageFiles.Add(new MessageFile
-                            {
-                                MessageVariantId = lastUserActiveVariant.Id,
-                                RelativePath = fileState.RelativePath
-                            });
-                    }
-
-                    if (inQueueFeatureStates.Count > 0)
-                    {
-                        FeatureFlags added = FeatureFlags.None;
-                        foreach (ContextFeatureState featureState in inQueueFeatureStates)
-                            added |= featureState.Feature;
-                        lastUserActiveVariant.AddedFeatures |= added;
-                    }
-
-                    await _db.SaveChangesAsync();
-                }
+                        UserMessageVariantId = userActiveVariant.Id,
+                        RelativePath = fileState.RelativePath
+                    });
             }
+
+            if (inQueueFeatureStates.Count > 0)
+            {
+                FeatureFlags added = FeatureFlags.None;
+                foreach (ContextFeatureState featureState in inQueueFeatureStates)
+                    added |= featureState.Feature;
+                // Features are tracked on assistant variants; store on the new variant
+                newVariant.AddedFeatures |= added;
+            }
+
+            await _db.SaveChangesAsync();
         }
 
         await TouchContext(contextId);
-        _ = _hub.BroadcastAsync(NotificationEvents.AIVariantCreated, new { variantId = newVariant.Id, messageId, contextId });
+        _ = _hub.BroadcastAsync(NotificationEvents.AIVariantCreated, new { variantId = newVariant.Id, messageId = userMessageId, contextId });
         return newVariant.Id;
     }
 
@@ -773,36 +1012,77 @@ public class ChatContextService
         return await _db.ContentBlocks.FindAsync(blockId);
     }
 
-    public async Task<List<ContentBlock>> GetBlocksForVariant(long variantId)
+    public async Task<List<ContentBlock>> GetBlocksForUserVariant(long variantId)
     {
         return await _db.ContentBlocks
-            .Where(b => b.MessageVariantId == variantId)
+            .Where(b => b.UserMessageVariantId == variantId)
             .OrderBy(b => b.OrderIndex)
             .ToListAsync();
     }
 
-    public async Task<List<ContentBlock>> GetAppliedBlocksForVariant(long variantId)
+    public async Task<List<ContentBlock>> GetBlocksForAssistantVariant(long variantId)
     {
         return await _db.ContentBlocks
-            .Where(b => b.MessageVariantId == variantId && b.IsApplied)
+            .Where(b => b.AssistantMessageVariantId == variantId)
             .OrderBy(b => b.OrderIndex)
             .ToListAsync();
     }
 
-    public async Task<List<ContentBlock>> GetPendingBlocksForVariant(long variantId)
+    public async Task<List<ContentBlock>> GetAppliedBlocksForUserVariant(long variantId)
     {
         return await _db.ContentBlocks
-            .Where(b => b.MessageVariantId == variantId && !b.IsApplied)
+            .Where(b => b.UserMessageVariantId == variantId && b.IsApplied)
             .OrderBy(b => b.OrderIndex)
             .ToListAsync();
     }
 
-    public async Task<long> AddBlock(long variantId, ContentBlockType blockType, string data, string searchText,
+    public async Task<List<ContentBlock>> GetAppliedBlocksForAssistantVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.AssistantMessageVariantId == variantId && b.IsApplied)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<List<ContentBlock>> GetPendingBlocksForUserVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.UserMessageVariantId == variantId && !b.IsApplied)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<List<ContentBlock>> GetPendingBlocksForAssistantVariant(long variantId)
+    {
+        return await _db.ContentBlocks
+            .Where(b => b.AssistantMessageVariantId == variantId && !b.IsApplied)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+    }
+
+    public async Task<long> AddBlockToUserVariant(long variantId, ContentBlockType blockType, string data, string searchText,
         int orderIndex)
     {
         var block = new ContentBlock
         {
-            MessageVariantId = variantId,
+            UserMessageVariantId = variantId,
+            BlockType = blockType,
+            Data = data,
+            SearchText = searchText,
+            OrderIndex = orderIndex
+        };
+        _db.ContentBlocks.Add(block);
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.BlockAdded, new { blockId = block.Id, variantId });
+        return block.Id;
+    }
+
+    public async Task<long> AddBlockToAssistantVariant(long variantId, ContentBlockType blockType, string data, string searchText,
+        int orderIndex)
+    {
+        var block = new ContentBlock
+        {
+            AssistantMessageVariantId = variantId,
             BlockType = blockType,
             Data = data,
             SearchText = searchText,
@@ -1020,11 +1300,7 @@ public class ChatContextService
         if (data == null || string.IsNullOrWhiteSpace(data.Path)) return false;
         if (!fs.FileExists(workspace, data.Path)) return false;
 
-        long contextId = await _db.MessageVariants
-            .Where(v => v.Id == block.MessageVariantId)
-            .Select(v => v.Message.ContextId)
-            .FirstOrDefaultAsync();
-
+        long contextId = await GetContextIdForBlock(block);
         if (contextId == 0) return false;
 
         await SetContextFileState(contextId, data.Path, FileStateTag.Pending);
@@ -1045,11 +1321,7 @@ public class ChatContextService
 
         if (data == null) return false;
 
-        long contextId = await _db.MessageVariants
-            .Where(v => v.Id == block.MessageVariantId)
-            .Select(v => v.Message.ContextId)
-            .FirstOrDefaultAsync();
-
+        long contextId = await GetContextIdForBlock(block);
         if (contextId == 0) return false;
 
         string title = string.IsNullOrWhiteSpace(data.Description) ? "New Task" : data.Description;
@@ -1079,11 +1351,7 @@ public class ChatContextService
 
         if (data == null) return false;
 
-        long contextId = await _db.MessageVariants
-            .Where(v => v.Id == block.MessageVariantId)
-            .Select(v => v.Message.ContextId)
-            .FirstOrDefaultAsync();
-
+        long contextId = await GetContextIdForBlock(block);
         if (contextId == 0) return false;
 
         string title = string.IsNullOrWhiteSpace(data.Criteria) ? "New Review" : data.Criteria;
@@ -1097,6 +1365,30 @@ public class ChatContextService
             "",
             contextId);
         return true;
+    }
+
+    /// <summary>
+    ///     Resolves the context ID for a block by checking whichever variant FK is set.
+    /// </summary>
+    private async Task<long> GetContextIdForBlock(ContentBlock block)
+    {
+        if (block.UserMessageVariantId.HasValue)
+        {
+            return await _db.UserMessageVariants
+                .Where(v => v.Id == block.UserMessageVariantId.Value)
+                .Select(v => v.UserMessage.ContextId)
+                .FirstOrDefaultAsync();
+        }
+
+        if (block.AssistantMessageVariantId.HasValue)
+        {
+            return await _db.AssistantMessageVariants
+                .Where(v => v.Id == block.AssistantMessageVariantId.Value)
+                .Select(v => v.AssistantMessage.ContextId)
+                .FirstOrDefaultAsync();
+        }
+
+        return 0;
     }
 
     private static async Task<bool> ExecuteShellCommand(string workspace, string command)
@@ -1163,9 +1455,12 @@ public class ChatContextService
             return false;
         }
 
-        MessageVariant? variant = await _db.MessageVariants
-            .Include(v => v.Message)
-            .FirstOrDefaultAsync(v => v.Id == block.MessageVariantId);
+        // FeatureRequest blocks live on assistant variants
+        if (!block.AssistantMessageVariantId.HasValue) return false;
+
+        AssistantMessageVariant? variant = await _db.AssistantMessageVariants
+            .Include(v => v.AssistantMessage)
+            .FirstOrDefaultAsync(v => v.Id == block.AssistantMessageVariantId.Value);
         if (variant == null) return false;
 
         if (data.IsAdd)
@@ -1175,14 +1470,18 @@ public class ChatContextService
 
         await _db.SaveChangesAsync();
 
-        // Recalculate context features by walking the active path
-        long contextId = variant.Message.ContextId;
-        List<Message> path = await GetActivePath(contextId);
-        var accumulated = FeatureFlags.None;
+        // Recalculate context features by walking all assistant messages in order
+        long contextId = variant.AssistantMessage.ContextId;
+        List<AssistantMessage> assistantMessages = await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
 
-        foreach (Message msg in path)
+        var accumulated = FeatureFlags.None;
+        foreach (AssistantMessage msg in assistantMessages)
         {
-            MessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            AssistantMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
             if (active == null) continue;
             accumulated |= active.AddedFeatures;
             accumulated &= ~active.RemovedFeatures;
@@ -1410,6 +1709,7 @@ public class ChatContextService
     }
 
     // ── Context File States ──────────────────────────────────────────
+
     /// <summary>
     ///     Copies all workspace-level file states (ChatContextId == 0) into context-level states.
     /// </summary>
@@ -1518,14 +1818,12 @@ public class ChatContextService
             .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
             .ToListAsync();
 
-        // Remove workspace-level states not present in context
         List<ContextFileState> toRemove = workspaceStates
             .Where(ws => !contextPaths.Contains(ws.RelativePath))
             .ToList();
         if (toRemove.Count > 0)
             _db.ContextFileStates.RemoveRange(toRemove);
 
-        // Upsert workspace-level states from context, always as Pending
         Dictionary<string, ContextFileState> wsMap = workspaceStates
             .Where(ws => contextPaths.Contains(ws.RelativePath))
             .ToDictionary(ws => ws.RelativePath);
@@ -1781,7 +2079,8 @@ public class ChatContextService
             new { contextId, workspaceId });
     }
 
-// ── Helpers ───────────────────────────────────────────────────────
+    // ── Helpers ───────────────────────────────────────────────────────
+
     private async Task TouchContext(long contextId)
     {
         await _db.ChatContexts
