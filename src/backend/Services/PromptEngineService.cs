@@ -58,7 +58,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         var includeVariantContext = true;
 
         // Resolve features from context
-        FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId);
+        FeatureFlags features = await ResolveFeaturesForPrompt(db, chatService, contextId, context.WorkspaceId);
 
         // Resolve files from context-level file states
         List<FileContextDto> files = await ResolveFilesForPrompt(db, chatService, contextId, request.WorkspaceId, workspace, includeVariantContext);
@@ -103,9 +103,22 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             .ToListAsync();
 
         FeatureFlags features = (FeatureFlags)0;
+        var featuresToMarkInQueue = new List<FeatureFlags>();
         foreach (ContextFeatureState fs in featureStates)
+        {
+            if (fs.Tag == FileStateTag.Pending)
+                featuresToMarkInQueue.Add(fs.Feature);
             if (fs.Tag is FileStateTag.Pending or FileStateTag.InQueue or FileStateTag.Added)
                 features |= fs.Feature;
+        }
+
+        if (featuresToMarkInQueue.Count > 0)
+        {
+            await db.ContextFeatureStates
+                .Where(f => f.WorkspaceId == request.WorkspaceId && featuresToMarkInQueue.Contains(f.Feature) && f.Tag == FileStateTag.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
+            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId = request.WorkspaceId });
+        }
 
         List<ContextFileState> fileStates = await db.ContextFileStates
             .Where(f => f.WorkspaceId == request.WorkspaceId)
@@ -282,14 +295,41 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     ///     by accumulating AddedFeatures from all active message variants.
     ///     Only features tagged InQueue or Added are included.
     /// </summary>
-    public async Task<FeatureFlags> ResolveFeaturesForPrompt(ChatContextService chatService, long contextId)
+    public async Task<FeatureFlags> ResolveFeaturesForPrompt(HellDbContext db, ChatContextService chatService, long contextId, long workspaceId)
     {
         List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(contextId);
 
         var result = (FeatureFlags)0;
+        var featuresToMarkInQueue = new List<FeatureFlags>();
+
         foreach ((FeatureFlags feature, FileStateTag tag) in states)
-            if (tag is FileStateTag.InQueue or FileStateTag.Added)
-                result |= feature;
+        {
+            switch (tag)
+            {
+                case FileStateTag.Pending:
+                    featuresToMarkInQueue.Add(feature);
+                    result |= feature;
+                    break;
+                case FileStateTag.InQueue:
+                case FileStateTag.Added:
+                    result |= feature;
+                    break;
+            }
+        }
+
+        if (featuresToMarkInQueue.Count > 0)
+        {
+            List<long> activeVariantIds = await db.UserMessageVariants
+                .Where(v => v.UserMessage.ContextId == contextId && v.IsActive)
+                .Select(v => v.Id)
+                .ToListAsync();
+
+            await db.MessageFeatures
+                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && featuresToMarkInQueue.Contains(f.Feature) && f.Tag == FileStateTag.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
+
+            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId });
+        }
 
         return result;
     }
@@ -306,14 +346,19 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
         if (activeVariant == null) return;
 
-            await db.MessageFiles
-        .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
-        .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
+                    await db.MessageFiles
+            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
 
-    var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-    await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+        await db.MessageFeatures
+            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
 
-    _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
+        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+        await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+        await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id);
+
+        _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
 
 
@@ -332,17 +377,22 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             .Select(v => v.Id)
             .ToListAsync();
 
-            if (activeVariantIds.Count > 0)
-    {
-        await db.MessageFiles
-            .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
-    }
+                    if (activeVariantIds.Count > 0)
+        {
+            await db.MessageFiles
+                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
 
-    var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-    await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+            await db.MessageFeatures
+                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
+        }
 
-    _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
+        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+        await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+        await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id);
+
+        _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
     public async Task SetMode(long workspaceId, ChatMode mode, long? contextId = null)
