@@ -57,7 +57,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         var includeVariantContext = true;
 
         // Resolve features from context
-        FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId, includeVariantContext);
+        FeatureFlags features = await ResolveFeaturesForPrompt(chatService, contextId);
 
         // Resolve files from context-level file states
         List<FileContextDto> files = await ResolveFilesForPrompt(db, chatService, contextId, request.WorkspaceId, workspace, includeVariantContext);
@@ -188,10 +188,18 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     /// <summary>
     ///     Resolves the feature flags that should be active for the prompt
     ///     by accumulating AddedFeatures from all active message variants.
+    ///     Only features tagged InQueue or Added are included.
     /// </summary>
-    public async Task<FeatureFlags> ResolveFeaturesForPrompt(ChatContextService chatService, long contextId, bool includeVariantFeatures)
+    public async Task<FeatureFlags> ResolveFeaturesForPrompt(ChatContextService chatService, long contextId)
     {
-        return await chatService.GetAggregateFeatureStates(contextId);
+        List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(contextId);
+
+        var result = (FeatureFlags)0;
+        foreach ((FeatureFlags feature, FileStateTag tag) in states)
+            if (tag is FileStateTag.InQueue or FileStateTag.Added)
+                result |= feature;
+
+        return result;
     }
 
     public async Task AcknowledgePaste(long workspaceId)
