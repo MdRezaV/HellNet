@@ -1903,15 +1903,16 @@ public class ChatContextService
             await RefreshWorkspaceFeatureStateCache(workspaceId, contextId);
     }
 
-    private async Task<UserMessageVariant?> GetLastActiveUserVariant(long contextId)
-    {
-        UserMessage? lastUserMsg = await _db.UserMessages
-            .Include(m => m.Variants)
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.OrderIndex)
-            .FirstOrDefaultAsync();
-        return lastUserMsg?.Variants.FirstOrDefault(v => v.IsActive);
-    }
+            private async Task<UserMessageVariant?> GetLastActiveUserVariant(long contextId)
+        {
+            List<OrderedMessage> visible = await GetVisibleOrderedMessages(contextId);
+            UserMessage? lastUserMsg = visible
+                .Where(m => m.IsUser)
+                .Select(m => m.UserMessage!)
+                .LastOrDefault();
+
+            return lastUserMsg?.Variants.FirstOrDefault(v => v.IsActive);
+        }
 
     private async Task<long> GetWorkspaceIdForContext(long contextId)
     {
@@ -1982,45 +1983,33 @@ public class ChatContextService
 
     // ── Fork-aware helpers ──────────────────────────────────────────
 
-    /// <summary>
-    ///     Determines the ForkVariantId for a new message being appended to the context.
-    ///     Inspects the last message (highest OrderIndex); if it has ForkVariantId != null
-    ///     or has more than one variant, returns the active variant's ID; otherwise null.
-    /// </summary>
-    private async Task<long?> DetermineForkVariantId(long contextId)
-    {
-        UserMessage? lastUserMsg = await _db.UserMessages
-            .Include(m => m.Variants)
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.OrderIndex)
-            .FirstOrDefaultAsync();
-
-        AssistantMessage? lastAssistantMsg = await _db.AssistantMessages
-            .Include(m => m.Variants)
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.OrderIndex)
-            .FirstOrDefaultAsync();
-
-        int lastUserOrder = lastUserMsg?.OrderIndex ?? -1;
-        int lastAssistantOrder = lastAssistantMsg?.OrderIndex ?? -1;
-
-        if (lastUserOrder >= lastAssistantOrder && lastUserMsg != null)
+            /// <summary>
+        ///     Determines the ForkVariantId for a new message being appended to the context.
+        ///     Inspects the last *visible* message (fork-filtered); if it has ForkVariantId != null
+        ///     or has more than one variant, returns the active variant's ID; otherwise null.
+        /// </summary>
+        private async Task<long?> DetermineForkVariantId(long contextId)
         {
-            UserMessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
-            if (activeVariant != null && (lastUserMsg.ForkVariantId != null || lastUserMsg.Variants.Count > 1))
-                return activeVariant.Id;
+            List<OrderedMessage> visible = await GetVisibleOrderedMessages(contextId);
+            if (visible.Count == 0) return null;
+
+            OrderedMessage last = visible[^1];
+
+            if (last.IsUser)
+            {
+                UserMessage msg = last.UserMessage!;
+                UserMessageVariant? activeVariant = msg.Variants.FirstOrDefault(v => v.IsActive);
+                if (activeVariant != null && (msg.ForkVariantId != null || msg.Variants.Count > 1))
+                    return activeVariant.Id;
+                return null;
+            }
+
+            AssistantMessage assistantMsg = last.AssistantMessage!;
+            AssistantMessageVariant? activeAssistantVariant = assistantMsg.Variants.FirstOrDefault(v => v.IsActive);
+            if (activeAssistantVariant != null && (assistantMsg.ForkVariantId != null || assistantMsg.Variants.Count > 1))
+                return activeAssistantVariant.Id;
             return null;
         }
-
-        if (lastAssistantMsg != null)
-        {
-            AssistantMessageVariant? activeVariant = lastAssistantMsg.Variants.FirstOrDefault(v => v.IsActive);
-            if (activeVariant != null && (lastAssistantMsg.ForkVariantId != null || lastAssistantMsg.Variants.Count > 1))
-                return activeVariant.Id;
-        }
-
-        return null;
-    }
 
     /// <summary>
     ///     After an edit creates a fork, claims subsequent messages in the same branch
