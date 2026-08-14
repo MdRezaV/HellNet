@@ -995,9 +995,11 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
 
         let resolvedCtxId: number
+        let resolvedMsgId: number
         try {
             const result = await sendMessage(wsId, trimmed, currentCtxId)
             resolvedCtxId = result.contextId
+            resolvedMsgId = result.messageId
         } catch (e) {
             console.error('Failed to send message:', e)
             return
@@ -1013,7 +1015,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
 
         const userMessage: ChatMessage = {
-            id: String(result.messageId),
+            id: String(resolvedMsgId),
             role: 'user',
             variants: [{content: trimmed, timestamp: new Date()}],
             activeVariant: 0
