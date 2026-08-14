@@ -1828,6 +1828,108 @@ public class ChatContextService
             .ExecuteDeleteAsync();
     }
 
+    // ── Variant File/Feature State Operations ────────────────────
+
+    public async Task BatchSetVariantFileStates(long contextId, List<(string RelativePath, FileStateTag Tag)> states)
+    {
+        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
+        if (activeVariant == null) return;
+
+        foreach ((string relPath, FileStateTag tag) in states)
+        {
+            MessageFile? existing = await _db.MessageFiles
+                .FirstOrDefaultAsync(f => f.UserMessageVariantId == activeVariant.Id && f.RelativePath == relPath);
+            if (existing != null)
+                existing.Tag = tag;
+            else
+                _db.MessageFiles.Add(new MessageFile
+                {
+                    UserMessageVariantId = activeVariant.Id,
+                    RelativePath = relPath,
+                    Tag = tag
+                });
+        }
+
+        await _db.SaveChangesAsync();
+
+        long workspaceId = await GetWorkspaceIdForContext(contextId);
+        if (workspaceId > 0)
+            await RefreshWorkspaceFileStateCache(workspaceId, contextId);
+    }
+
+    public async Task BatchRemoveVariantFileStates(long contextId, List<string> relativePaths)
+    {
+        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
+        if (activeVariant == null) return;
+
+        await _db.MessageFiles
+            .Where(f => f.UserMessageVariantId == activeVariant.Id && relativePaths.Contains(f.RelativePath))
+            .ExecuteDeleteAsync();
+
+        long workspaceId = await GetWorkspaceIdForContext(contextId);
+        if (workspaceId > 0)
+            await RefreshWorkspaceFileStateCache(workspaceId, contextId);
+    }
+
+    public async Task BatchSetVariantFeatureStates(long contextId, List<(FeatureFlags Feature, FileStateTag Tag)> states)
+    {
+        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
+        if (activeVariant == null) return;
+
+        foreach ((FeatureFlags feature, FileStateTag tag) in states)
+        {
+            MessageFeature? existing = await _db.MessageFeatures
+                .FirstOrDefaultAsync(f => f.UserMessageVariantId == activeVariant.Id && f.Feature == feature);
+            if (existing != null)
+                existing.Tag = tag;
+            else
+                _db.MessageFeatures.Add(new MessageFeature
+                {
+                    UserMessageVariantId = activeVariant.Id,
+                    Feature = feature,
+                    Tag = tag
+                });
+        }
+
+        await _db.SaveChangesAsync();
+
+        long workspaceId = await GetWorkspaceIdForContext(contextId);
+        if (workspaceId > 0)
+            await RefreshWorkspaceFeatureStateCache(workspaceId, contextId);
+    }
+
+    public async Task BatchRemoveVariantFeatureStates(long contextId, List<FeatureFlags> features)
+    {
+        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
+        if (activeVariant == null) return;
+
+        await _db.MessageFeatures
+            .Where(f => f.UserMessageVariantId == activeVariant.Id && features.Contains(f.Feature))
+            .ExecuteDeleteAsync();
+
+        long workspaceId = await GetWorkspaceIdForContext(contextId);
+        if (workspaceId > 0)
+            await RefreshWorkspaceFeatureStateCache(workspaceId, contextId);
+    }
+
+    private async Task<UserMessageVariant?> GetLastActiveUserVariant(long contextId)
+    {
+        UserMessage? lastUserMsg = await _db.UserMessages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+        return lastUserMsg?.Variants.FirstOrDefault(v => v.IsActive);
+    }
+
+    private async Task<long> GetWorkspaceIdForContext(long contextId)
+    {
+        return await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .Select(c => c.WorkspaceId)
+            .FirstOrDefaultAsync();
+    }
+
     /// <summary>
     ///     Moves all workspace-level feature states into the specified variant's AddedFeatures,
     ///     then clears the workspace feature states.

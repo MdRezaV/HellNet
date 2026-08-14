@@ -472,9 +472,7 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFileStatesRequest>(request);
                     if (body.RelativePaths == null || body.RelativePaths.Count == 0)
                         return Results.BadRequest("RelativePaths are required");
-                    ChatContext? ctx = await chatService.GetChatContext(id);
-                    if (ctx == null) return Results.NotFound();
-                    await chatService.BatchRemoveWorkspaceFileStates(ctx.WorkspaceId, body.RelativePaths);
+                                await chatService.BatchRemoveVariantFileStates(id, body.RelativePaths);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
@@ -511,10 +509,8 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchSetContextFileStatesRequest>(request);
                     if (body.States == null || body.States.Count == 0)
                         return Results.BadRequest("States are required");
-                    ChatContext? ctx = await chatService.GetChatContext(id);
-                    if (ctx == null) return Results.NotFound();
-                    await chatService.BatchSetWorkspaceFileStates(ctx.WorkspaceId,
-                        [.. body.States.Select(s => (s.RelativePath, s.Tag))]);
+                                await chatService.BatchSetVariantFileStates(id,
+                [.. body.States.Select(s => (s.RelativePath, s.Tag))]);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
@@ -532,12 +528,14 @@ public static class ChatContextController
             {
                 try
                 {
-                    List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(id);
-                    return MessagePackHelper.Result(states.Select(s => new
-                    {
-                        feature = (int)s.Feature,
-                        tag = (int)s.Tag
-                    }).ToList());
+                                List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(id);
+            int bitfield = 0;
+            foreach ((FeatureFlags feature, FileStateTag tag) in states)
+            {
+                if (tag == FileStateTag.InQueue || tag == FileStateTag.Added)
+                    bitfield |= (int)feature;
+            }
+            return MessagePackHelper.Result(new { features = bitfield });
                 }
                 catch (Exception ex)
                 {
@@ -555,10 +553,8 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchSetContextFeatureStatesRequest>(request);
                     if (body.States == null || body.States.Count == 0)
                         return Results.BadRequest("States are required");
-                    ChatContext? ctx = await chatService.GetChatContext(id);
-                    if (ctx == null) return Results.NotFound();
-                    await chatService.BatchSetWorkspaceFeatureStates(ctx.WorkspaceId,
-                        [.. body.States.Select(s => (s.Feature, s.Tag))]);
+                                await chatService.BatchSetVariantFeatureStates(id,
+                [.. body.States.Select(s => (s.Feature, s.Tag))]);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
@@ -577,9 +573,7 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFeatureStatesRequest>(request);
                     if (body.Features == null || body.Features.Count == 0)
                         return Results.BadRequest("Features are required");
-                    ChatContext? ctx = await chatService.GetChatContext(id);
-                    if (ctx == null) return Results.NotFound();
-                    await chatService.BatchRemoveWorkspaceFeatureStates(ctx.WorkspaceId, body.Features);
+                                await chatService.BatchRemoveVariantFeatureStates(id, body.Features);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
