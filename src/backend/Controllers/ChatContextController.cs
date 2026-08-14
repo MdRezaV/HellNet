@@ -240,12 +240,15 @@ public static class ChatContextController
                     List<MessageFileInput>? files = body.Files?
                         .Select(f => new MessageFileInput(f.RelativePath, f.Tag))
                         .ToList();
+                    List<MessageFeatureInput>? features = body.Features?
+                        .Select(f => new MessageFeatureInput(f.Feature, f.Tag))
+                        .ToList();
 
                     long newVariantId;
                     if (body.Role == ChatRole.User)
                     {
                         if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
-                        newVariantId = await chatService.EditUserMessage(body.MessageId, body.Text, files);
+                        newVariantId = await chatService.EditUserMessage(body.MessageId, body.Text, files, features);
                     }
                     else
                     {
@@ -665,6 +668,7 @@ public static class ChatContextController
             orderIndex = m.OrderIndex,
             role = (int)ChatRole.User,
             createdAt = m.CreatedAt,
+            forkVariantId = m.ForkVariantId,
             variants = m.Variants.Select(MapUserVariant).ToList()
         };
     }
@@ -678,6 +682,7 @@ public static class ChatContextController
             orderIndex = m.OrderIndex,
             role = (int)ChatRole.Assistant,
             createdAt = m.CreatedAt,
+            forkVariantId = m.ForkVariantId,
             variants = m.Variants.Select(MapAssistantVariant).ToList()
         };
     }
@@ -761,7 +766,8 @@ public static class ChatContextController
         ChatRole Role,
         List<ContentBlockDto>? Blocks = null,
         string? Text = null,
-        List<MessageFileDto>? Files = null);
+        List<MessageFileDto>? Files = null,
+        List<MessageFeatureDto>? Features = null);
 
     public record AddMessageFilesRequest(List<MessageFileDto> Files);
 
@@ -786,4 +792,6 @@ public static class ChatContextController
     public record BatchRemoveContextFeatureStatesRequest(List<FeatureFlags> Features);
 
     public record ContextFeatureStateDto(FeatureFlags Feature, FileStateTag Tag);
+
+    public record MessageFeatureDto(FeatureFlags Feature, FileStateTag Tag = FileStateTag.Pending);
 }
