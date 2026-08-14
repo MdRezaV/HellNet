@@ -564,6 +564,15 @@ public class ChatContextService
             await CopyMessageFeaturesToUserVariant(activeVariant.Id, newVariant.Id);
 
         await TouchContext(message.ContextId);
+
+        long workspaceId = await GetWorkspaceIdForContext(message.ContextId);
+        if (workspaceId > 0)
+        {
+            await RefreshWorkspaceFileStateCache(workspaceId, message.ContextId);
+            await RefreshWorkspaceFeatureStateCache(workspaceId, message.ContextId);
+        }
+
+        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchSet, new { contextId = message.ContextId });
         _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId = userMessageId, variantId = newVariant.Id });
         return newVariant.Id;
     }
@@ -783,26 +792,12 @@ public class ChatContextService
             .FirstOrDefaultAsync(v => v.Id == variantId);
         if (variant == null) return;
 
-        UserMessageVariant? previousActive = await _db.UserMessageVariants
-            .FirstOrDefaultAsync(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive);
-
         await _db.UserMessageVariants
             .Where(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive)
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsActive, false));
 
         variant.IsActive = true;
         await _db.SaveChangesAsync();
-
-        if (previousActive != null)
-        {
-            await _db.MessageFeatures
-                .Where(f => f.UserMessageVariantId == variantId)
-                .ExecuteDeleteAsync();
-
-            await _db.MessageFeatures
-                .Where(f => f.UserMessageVariantId == previousActive.Id)
-                .ExecuteUpdateAsync(s => s.SetProperty(f => f.UserMessageVariantId, variantId));
-        }
 
         await TouchContext(variant.UserMessage.ContextId);
 
