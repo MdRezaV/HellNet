@@ -296,6 +296,13 @@ function filterTree(nodes: FileNode[], q: string, contentMatches?: Set<string>):
   return result
 }
 
+const FEATURES: Array<{ bit: number; label: string }> = [
+  { bit: 1, label: 'Dir Structure' },
+  { bit: 2, label: 'Commit History' },
+  { bit: 4, label: 'Project.md' },
+  { bit: 8, label: 'Chat History' },
+]
+
 export interface FileExplorerHandle {
   focusSearch: () => void
 }
@@ -310,8 +317,8 @@ interface FileExplorerProps {
   onClearSelections: () => void
   onFilePathsChange: (paths: Set<string>) => void
   onDirPathsChange: (paths: Set<string>) => void
-  dirStructureTag: FileTag | null
-  onDirStructureTagChange: (tag: FileTag | null) => void
+  featureTags: Map<number, FileTag>
+  onFeatureToggle: (feature: number, checked: boolean) => void
   refreshTrigger: number
 }
 
@@ -326,8 +333,8 @@ const FileExplorer = forwardRef(function FileExplorer(
     onClearSelections,
     onFilePathsChange,
     onDirPathsChange,
-    dirStructureTag,
-    onDirStructureTagChange,
+    featureTags,
+    onFeatureToggle,
     refreshTrigger
   }: FileExplorerProps,
   ref: ForwardedRef<FileExplorerHandle>
@@ -348,6 +355,7 @@ const FileExplorer = forwardRef(function FileExplorer(
   const [dirBrowserParent, setDirBrowserParent] = useState<string | null>(null)
   const [dirBrowserDirs, setDirBrowserDirs] = useState<Array<{ name: string; path: string }>>([])
   const [dirBrowserLoading, setDirBrowserLoading] = useState(false)
+  const [footerExpanded, setFooterExpanded] = useState(false)
 
   const workspaceListRef = useRef<HTMLDivElement>(null)
   const headerRef = useRef<HTMLDivElement>(null)
@@ -926,30 +934,57 @@ const FileExplorer = forwardRef(function FileExplorer(
       {!loading && (
         <div className="explorer-footer">
           <div
+            className="explorer-footer-bar"
+            onClick={() => setFooterExpanded((prev) => !prev)}
             role="button"
             tabIndex={0}
-            onClick={() => onDirStructureTagChange(dirStructureTag === null ? 'PND' : null)}
             onKeyDown={(e) => {
               if (e.key === 'Enter' || e.key === ' ') {
                 e.preventDefault()
-                onDirStructureTagChange(dirStructureTag === null ? 'PND' : null)
+                setFooterExpanded((prev) => !prev)
               }
             }}
-            className="explorer-footer-toggle"
           >
-            <span className="tree-checkbox" onClick={(e) => e.stopPropagation()}>
-              <input
-                type="checkbox"
-                checked={dirStructureTag !== null}
-                onChange={() => onDirStructureTagChange(dirStructureTag === null ? 'PND' : null)}
-                disabled={!workspace}
-              />
+            <span className="explorer-footer-bar-label">
+              Features
+              <span className="explorer-footer-bar-count">
+                {FEATURES.filter((f) => featureTags.has(f.bit)).length}/{FEATURES.length}
+              </span>
             </span>
-            <span>Directory Structure</span>
-            {dirStructureTag && (
-              <span className={`tree-tag tree-tag--${dirStructureTag}`}>{dirStructureTag}</span>
-            )}
+            <span className="explorer-footer-bar-indicator">
+              {footerExpanded ? <ChevronDown size={12} /> : <ChevronRight size={12} />}
+            </span>
           </div>
+          {footerExpanded && (
+            <div className="explorer-footer-features">
+              {FEATURES.map((f) => {
+                const tag = featureTags.get(f.bit) ?? null
+                return (
+                  <div
+                    key={f.bit}
+                    className="explorer-footer-feature"
+                    onClick={(e) => {
+                      e.stopPropagation()
+                      onFeatureToggle(f.bit, tag === null)
+                    }}
+                  >
+                    <span className="tree-checkbox" onClick={(e) => e.stopPropagation()}>
+                      <input
+                        type="checkbox"
+                        checked={tag !== null}
+                        onChange={() => onFeatureToggle(f.bit, tag === null)}
+                        disabled={!workspace}
+                      />
+                    </span>
+                    <span>{f.label}</span>
+                    {tag && (
+                      <span className={`tree-tag tree-tag--${tag}`}>{tag}</span>
+                    )}
+                  </div>
+                )
+              })}
+            </div>
+          )}
         </div>
       )}
 

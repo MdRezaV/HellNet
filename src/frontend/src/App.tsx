@@ -621,11 +621,7 @@ setWorkspaceFeatures(5)
     }
   }, [workspaceId, workspaceFeatures])
 
-  const dirStructureTag = featureTags.get(1) ?? null
 
-  const handleDirStructureTagChange = useCallback((tag: FileTag | null) => {
-    handleFeatureToggle(1, tag !== null)
-  }, [handleFeatureToggle])
 
   const handleToggleWhip = useCallback(() => {
     setWhipActive((prev) => !prev)
@@ -904,8 +900,8 @@ onWorkspaceChange={handleWorkspaceChange}
                 onClearSelections={handleClearSelections}
                 onFilePathsChange={handleFilePathsChange}
                 onDirPathsChange={handleDirPathsChange}
-                dirStructureTag={dirStructureTag}
-                onDirStructureTagChange={handleDirStructureTagChange}
+                featureTags={featureTags}
+                onFeatureToggle={handleFeatureToggle}
               />
             </div>
             <div
