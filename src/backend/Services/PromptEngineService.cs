@@ -306,11 +306,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
         if (activeVariant == null) return;
 
-        await db.MessageFiles
-            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
+            await db.MessageFiles
+        .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+        .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
 
-        _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
+    var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+    await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+
+    _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
 
 
@@ -329,14 +332,17 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             .Select(v => v.Id)
             .ToListAsync();
 
-        if (activeVariantIds.Count > 0)
-        {
-            await db.MessageFiles
-                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
-                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
-        }
+            if (activeVariantIds.Count > 0)
+    {
+        await db.MessageFiles
+            .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
+    }
 
-        _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
+    var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+    await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
+
+    _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
     public async Task SetMode(long workspaceId, ChatMode mode, long? contextId = null)
