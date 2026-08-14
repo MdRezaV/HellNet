@@ -353,6 +353,7 @@ public class ChatContextService
     public async Task<(long ContextId, long MessageId)> SendMessage(long workspaceId, string userMessage, long? contextId)
     {
         long targetContextId;
+        var isNewContext = false;
 
         if (contextId is > 0)
         {
@@ -376,17 +377,21 @@ public class ChatContextService
             }
 
             targetContextId = await CreateChatContext(workspaceId, DeriveContextTitle(userMessage), workspace.Mode);
+            isNewContext = true;
         }
 
         long messageId = await AddUserMessage(targetContextId, userMessage);
 
-        UserMessageVariant? activeVariant = await _db.UserMessageVariants
-            .Where(v => v.UserMessageId == messageId && v.IsActive)
-            .FirstOrDefaultAsync();
-        if (activeVariant != null)
+        if (isNewContext)
         {
-            await MoveWorkspaceFileStatesToVariant(workspaceId, activeVariant.Id);
-            await MoveWorkspaceFeatureStatesToVariant(workspaceId, activeVariant.Id);
+            UserMessageVariant? activeVariant = await _db.UserMessageVariants
+                .Where(v => v.UserMessageId == messageId && v.IsActive)
+                .FirstOrDefaultAsync();
+            if (activeVariant != null)
+            {
+                await MoveWorkspaceFileStatesToVariant(workspaceId, activeVariant.Id);
+                await MoveWorkspaceFeatureStatesToVariant(workspaceId, activeVariant.Id);
+            }
         }
 
         return (targetContextId, messageId);
