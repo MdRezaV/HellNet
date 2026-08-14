@@ -662,6 +662,7 @@ const handleFileStateUpdate = useCallback(async () => {
         }
       }
       setFeatureTags(ftMap)
+      setWorkspaceFeatures(aggFeatures)
     } else {
       const state: {
         fileStates: Array<{ relativePath: string; tag: number }>;
