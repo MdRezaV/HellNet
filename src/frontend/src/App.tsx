@@ -208,7 +208,20 @@ setWorkspaceFeatures(5)
           }
           return next
         })
-        if (workspaceId) {
+        const ctxId = activeChatIdRef.current
+        if (ctxId) {
+          if (checked) {
+            apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
+              ContextId: parseInt(ctxId, 10),
+              States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
+            }).catch((e) => console.error('Failed to batch set file states:', e))
+          } else {
+            apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
+              ContextId: parseInt(ctxId, 10),
+              RelativePaths: filteredPaths
+            }).catch((e) => console.error('Failed to batch remove file states:', e))
+          }
+        } else if (workspaceId) {
           if (checked) {
             apiPost('/workspace/file-state/batch-set', {
               WorkspaceId: workspaceId,
@@ -573,25 +586,36 @@ setWorkspaceFeatures(5)
         : (workspaceFeatures & ~feature)
       setWorkspaceFeatures(newFeatures)
 
-      if (checked) {
-        apiPost('/workspace/feature-state/batch-set', {
-          WorkspaceId: workspaceId,
-          States: [{ Feature: feature, Tag: 0 }]
-        }).catch((e) => console.error('Failed to set feature state:', e))
-      } else {
-        apiPost('/workspace/feature-state/batch-remove', {
-          WorkspaceId: workspaceId,
-          Features: [feature]
-        }).catch((e) => console.error('Failed to remove feature state:', e))
-      }
-      apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
-        console.error('Failed to sync features:', e)
-      )
-
       const ctxId = activeChatIdRef.current
       if (ctxId) {
+        if (checked) {
+          apiPost(`/chat/context/${ctxId}/feature-state/batch-set`, {
+            ContextId: parseInt(ctxId, 10),
+            States: [{ Feature: feature, Tag: 0 }]
+          }).catch((e) => console.error('Failed to set feature state:', e))
+        } else {
+          apiPost(`/chat/context/${ctxId}/feature-state/batch-remove`, {
+            ContextId: parseInt(ctxId, 10),
+            Features: [feature]
+          }).catch((e) => console.error('Failed to remove feature state:', e))
+        }
         apiPost('/chat/context/update-features', { Id: parseInt(ctxId, 10), Features: newFeatures }).catch((e) =>
           console.error('Failed to sync features to context:', e)
+        )
+      } else {
+        if (checked) {
+          apiPost('/workspace/feature-state/batch-set', {
+            WorkspaceId: workspaceId,
+            States: [{ Feature: feature, Tag: 0 }]
+          }).catch((e) => console.error('Failed to set feature state:', e))
+        } else {
+          apiPost('/workspace/feature-state/batch-remove', {
+            WorkspaceId: workspaceId,
+            Features: [feature]
+          }).catch((e) => console.error('Failed to remove feature state:', e))
+        }
+        apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
+          console.error('Failed to sync features:', e)
         )
       }
     }
