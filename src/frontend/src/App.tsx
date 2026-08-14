@@ -452,19 +452,17 @@ setWorkspaceFeatures(5)
             }
             setFileStates(fsMap)
 
-            const featureStatesResult = await apiGet<{ features: number }>(`/chat/context/${contextId}/feature-states`)
-            if (generation !== fileStateFetchGeneration.current) return
-
-            const ftMap = new Map<number, FileTag>()
-            const aggFeatures = featureStatesResult.features
-            for (const bit of [1, 2, 4, 8]) {
-              if (aggFeatures & bit) {
-                ftMap.set(bit, 'PND')
-              }
-            }
-            setFeatureTags(ftMap)
-
-            setWorkspaceFeatures(aggFeatures)
+                            const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${contextId}/feature-states`)
+                if (generation !== fileStateFetchGeneration.current) return
+                const ftMap = new Map<number, FileTag>()
+                let aggFeatures = 0
+                for (const { feature, tag } of featureStatesResult) {
+                  const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+                  ftMap.set(feature, normalizedTag)
+                  aggFeatures |= feature
+                }
+                setFeatureTags(ftMap)
+                setWorkspaceFeatures(aggFeatures)
 
                             const activePath = await apiGet<Array<{
                   id: number
@@ -659,17 +657,17 @@ const handleFileStateUpdate = useCallback(async () => {
       }
       setFileStates(fsMap)
 
-      const featureStatesResult = await apiGet<{ features: number }>(`/chat/context/${ctxId}/feature-states`)
-      if (generation !== fileStateFetchGeneration.current) return
-      const ftMap = new Map<number, FileTag>()
-      const aggFeatures = featureStatesResult.features
-      for (const bit of [1, 2, 4, 8]) {
-        if (aggFeatures & bit) {
-          ftMap.set(bit, 'PND')
-        }
-      }
-      setFeatureTags(ftMap)
-      setWorkspaceFeatures(aggFeatures)
+                  const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${ctxId}/feature-states`)
+            if (generation !== fileStateFetchGeneration.current) return
+            const ftMap = new Map<number, FileTag>()
+            let aggFeatures = 0
+            for (const { feature, tag } of featureStatesResult) {
+              const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+              ftMap.set(feature, normalizedTag)
+              aggFeatures |= feature
+            }
+            setFeatureTags(ftMap)
+            setWorkspaceFeatures(aggFeatures)
     } else {
       const state: {
         fileStates: Array<{ relativePath: string; tag: number }>;

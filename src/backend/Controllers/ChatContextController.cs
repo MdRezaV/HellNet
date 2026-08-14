@@ -526,18 +526,17 @@ public static class ChatContextController
 
         // ── Context Feature States ────────────────────────────────────
 
-        group.MapGet("/context/{id}/feature-states",
+                group.MapGet("/context/{id}/feature-states",
             async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                                List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(id);
-            int bitfield = 0;
-            foreach ((FeatureFlags feature, FileStateTag tag) in states)
-            {
-                bitfield |= (int)feature;
-            }
-            return MessagePackHelper.Result(new { features = bitfield });
+                    List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(id);
+                    return MessagePackHelper.Result(states.Select(s => new
+                    {
+                        feature = (int)s.Feature,
+                        tag = (int)s.Tag
+                    }).ToList());
                 }
                 catch (Exception ex)
                 {
