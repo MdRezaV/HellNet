@@ -277,52 +277,48 @@ public class WorkspaceServiceTests : IDisposable
 
     // ── Feature States ─────────────────────────────────────────────────
 
-    [Fact]
+        [Fact]
     public async Task BatchSetFeatureStates_CreatesPendingState()
     {
         long wsId = await _service.TouchWorkspace("/tmp/feat-test");
-
         await _service.BatchSetFeatureStates(wsId, [new WorkspaceController.FeatureStateEntryDto(FeatureFlags.DirectoryStructure, FileStateTag.Pending)]);
 
         ContextFeatureState? entry = await _db.ContextFeatureStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.DirectoryStructure && f.ChatContextId == 0);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.DirectoryStructure);
         Assert.NotNull(entry);
         Assert.Equal(FileStateTag.Pending, entry.Tag);
     }
 
-    [Fact]
+        [Fact]
     public async Task BatchSetFeatureStates_AddedNotResetToPending()
     {
         long wsId = await _service.TouchWorkspace("/tmp/feat-test2");
-
         await _service.BatchSetFeatureStates(wsId, [new WorkspaceController.FeatureStateEntryDto(FeatureFlags.ProjectMd, FileStateTag.Added)]);
         await _service.BatchSetFeatureStates(wsId, [new WorkspaceController.FeatureStateEntryDto(FeatureFlags.ProjectMd, FileStateTag.Pending)]);
 
         ContextFeatureState? entry = await _db.ContextFeatureStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.ProjectMd && f.ChatContextId == 0);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.ProjectMd);
         Assert.NotNull(entry);
         Assert.Equal(FileStateTag.Added, entry.Tag);
     }
 
-    [Fact]
+        [Fact]
     public async Task BatchSetFeatureStates_UpdatesExistingNonAdded()
     {
         long wsId = await _service.TouchWorkspace("/tmp/feat-test3");
-
         await _service.BatchSetFeatureStates(wsId, [new WorkspaceController.FeatureStateEntryDto(FeatureFlags.CommitHistory, FileStateTag.Pending)]);
         await _service.BatchSetFeatureStates(wsId, [new WorkspaceController.FeatureStateEntryDto(FeatureFlags.CommitHistory, FileStateTag.InQueue)]);
 
         ContextFeatureState? entry = await _db.ContextFeatureStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.CommitHistory && f.ChatContextId == 0);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.Feature == FeatureFlags.CommitHistory);
         Assert.NotNull(entry);
         Assert.Equal(FileStateTag.InQueue, entry.Tag);
     }
 
-    [Fact]
+        [Fact]
     public async Task BatchRemoveFeatureStates_RemovesStates()
     {
         long wsId = await _service.TouchWorkspace("/tmp/feat-test4");
-
         await _service.BatchSetFeatureStates(wsId,
         [
             new WorkspaceController.FeatureStateEntryDto(FeatureFlags.DirectoryStructure, FileStateTag.Pending),
@@ -331,11 +327,11 @@ public class WorkspaceServiceTests : IDisposable
 
         await _service.BatchRemoveFeatureStates(wsId, [FeatureFlags.DirectoryStructure]);
 
-        int count = await _db.ContextFeatureStates.CountAsync(f => f.WorkspaceId == wsId && f.ChatContextId == 0);
+        int count = await _db.ContextFeatureStates.CountAsync(f => f.WorkspaceId == wsId);
         Assert.Equal(1, count);
 
         ContextFeatureState? remaining = await _db.ContextFeatureStates
-            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId && f.ChatContextId == 0);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == wsId);
         Assert.NotNull(remaining);
         Assert.Equal(FeatureFlags.ProjectMd, remaining.Feature);
     }

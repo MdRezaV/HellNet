@@ -978,16 +978,15 @@ public class ChatContextControllerTests : IAsyncLifetime
     {
         Workspace ws = await SeedWorkspace();
         ChatContext ctx = await SeedContext(ws.Id);
-        (long messageId, _) = await SeedUserMessage(ctx.Id);
+        (long messageId, long variantId) = await SeedUserMessage(ctx.Id);
 
-        // Seed an InQueue file state
+        // Seed an InQueue MessageFile on the active user variant
         using (IServiceScope scope = _app.Services.CreateScope())
         {
             var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-            db.ContextFileStates.Add(new ContextFileState
+            db.MessageFiles.Add(new MessageFile
             {
-                WorkspaceId = ws.Id,
-                ChatContextId = ctx.Id,
+                UserMessageVariantId = variantId,
                 RelativePath = "src/new-file.cs",
                 Tag = FileStateTag.InQueue
             });
@@ -999,13 +998,13 @@ public class ChatContextControllerTests : IAsyncLifetime
         HttpResponseMessage response = await PostMsgPack("/api/chat/message/add-ai-variant", request);
         Assert.Equal(HttpStatusCode.OK, response.StatusCode);
 
-        // Verify the file state transitioned to Added
+        // Verify the MessageFile transitioned to Added
         using IServiceScope verifyScope = _app.Services.CreateScope();
         var verifyDb = verifyScope.ServiceProvider.GetRequiredService<HellDbContext>();
-        ContextFileState? state = verifyDb.ContextFileStates
-            .FirstOrDefault(f => f.ChatContextId == ctx.Id && f.RelativePath == "src/new-file.cs");
-        Assert.NotNull(state);
-        Assert.Equal(FileStateTag.Added, state.Tag);
+        MessageFile? file = verifyDb.MessageFiles
+            .FirstOrDefault(f => f.UserMessageVariantId == variantId && f.RelativePath == "src/new-file.cs");
+        Assert.NotNull(file);
+        Assert.Equal(FileStateTag.Added, file.Tag);
     }
 
     // ── Integration: Context pruning ───────────────────────────────────
