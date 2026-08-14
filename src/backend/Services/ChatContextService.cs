@@ -153,7 +153,7 @@ public class ChatContextService
 
     public async Task<ChatContext?> GetChatContext(long id)
     {
-        return await _db.ChatContexts
+        ChatContext? ctx = await _db.ChatContexts
             .Include(c => c.UserMessages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.Files)
@@ -165,6 +165,22 @@ public class ChatContextService
             .ThenInclude(v => v.ContentBlocks)
             .AsSplitQuery()
             .FirstOrDefaultAsync(c => c.Id == id);
+
+        if (ctx == null) return null;
+
+        var allMessages = new List<OrderedMessage>();
+        foreach (UserMessage um in ctx.UserMessages)
+            allMessages.Add(new OrderedMessage(um.OrderIndex, um, null));
+        foreach (AssistantMessage am in ctx.AssistantMessages)
+            allMessages.Add(new OrderedMessage(am.OrderIndex, null, am));
+
+        allMessages.Sort((a, b) => a.OrderIndex.CompareTo(b.OrderIndex));
+        List<OrderedMessage> visible = FilterVisibleMessages(allMessages);
+
+        ctx.UserMessages = visible.Where(m => m.IsUser).Select(m => m.UserMessage!).ToList();
+        ctx.AssistantMessages = visible.Where(m => m.IsAssistant).Select(m => m.AssistantMessage!).ToList();
+
+        return ctx;
     }
 
     public async Task DeleteChatContext(long id)
@@ -279,12 +295,14 @@ public class ChatContextService
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         int nextOrder = await GetNextOrderIndex(contextId);
+        long? forkVariantId = await DetermineForkVariantId(contextId);
 
         var message = new UserMessage
         {
             ContextId = contextId,
             OrderIndex = nextOrder,
-            CreatedAt = now
+            CreatedAt = now,
+            ForkVariantId = forkVariantId
         };
 
         _db.UserMessages.Add(message);
@@ -318,12 +336,14 @@ public class ChatContextService
     {
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
         int nextOrder = await GetNextOrderIndex(contextId);
+        long? forkVariantId = await DetermineForkVariantId(contextId);
 
         var message = new AssistantMessage
         {
             ContextId = contextId,
             OrderIndex = nextOrder,
-            CreatedAt = now
+            CreatedAt = now,
+            ForkVariantId = forkVariantId
         };
 
         _db.AssistantMessages.Add(message);
@@ -521,6 +541,9 @@ public class ChatContextService
         _db.UserMessageVariants.Add(newVariant);
         await _db.SaveChangesAsync();
 
+        if (activeVariant != null)
+            await ClaimSubsequentMessagesForFork(message.ContextId, message.OrderIndex, message.ForkVariantId, activeVariant.Id);
+
         if (newFiles != null)
             await AddFilesToUserVariant(newVariant.Id, newFiles);
         else if (activeVariant != null)
@@ -580,6 +603,9 @@ public class ChatContextService
         _db.AssistantMessageVariants.Add(newVariant);
         await _db.SaveChangesAsync();
 
+        if (activeVariant != null)
+            await ClaimSubsequentMessagesForFork(message.ContextId, message.OrderIndex, message.ForkVariantId, activeVariant.Id);
+
         await AddBlocksToAssistantVariant(newVariant.Id, newBlocks);
 
         await TouchContext(message.ContextId);
@@ -620,62 +646,30 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Returns all messages in a context as a flat ordered list (interleaved by OrderIndex).
+    ///     Returns all visible messages in a context as a flat ordered list (interleaved by OrderIndex),
+    ///     with fork filtering applied.
     /// </summary>
     public async Task<List<OrderedMessage>> GetOrderedMessages(long contextId)
     {
-        List<UserMessage> userMessages = await _db.UserMessages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.Files)
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
-
-        List<AssistantMessage> assistantMessages = await _db.AssistantMessages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
-
-        var result = new List<OrderedMessage>(userMessages.Count + assistantMessages.Count);
-
-        foreach (UserMessage um in userMessages)
-            result.Add(new OrderedMessage(um.OrderIndex, um, null));
-        foreach (AssistantMessage am in assistantMessages)
-            result.Add(new OrderedMessage(am.OrderIndex, null, am));
-
-        return result.OrderBy(m => m.OrderIndex).ToList();
+        return await GetVisibleOrderedMessages(contextId);
     }
 
     /// <summary>
-    ///     Returns user messages in a context ordered by OrderIndex.
+    ///     Returns visible user messages in a context ordered by OrderIndex, with fork filtering applied.
     /// </summary>
     public async Task<List<UserMessage>> GetUserMessagesForContext(long contextId)
     {
-        return await _db.UserMessages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.Files)
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
+        List<OrderedMessage> visible = await GetVisibleOrderedMessages(contextId);
+        return visible.Where(m => m.IsUser).Select(m => m.UserMessage!).ToList();
     }
 
     /// <summary>
-    ///     Returns assistant messages in a context ordered by OrderIndex.
+    ///     Returns visible assistant messages in a context ordered by OrderIndex, with fork filtering applied.
     /// </summary>
     public async Task<List<AssistantMessage>> GetAssistantMessagesForContext(long contextId)
     {
-        return await _db.AssistantMessages
-            .Include(m => m.Variants)
-            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
+        List<OrderedMessage> visible = await GetVisibleOrderedMessages(contextId);
+        return visible.Where(m => m.IsAssistant).Select(m => m.AssistantMessage!).ToList();
     }
 
     /// <summary>
@@ -884,11 +878,16 @@ public class ChatContextService
 
         if (assistantMessage == null)
         {
+            long? forkVariantId = null;
+            if (userMessage.ForkVariantId != null || userMessage.Variants.Count > 1)
+                forkVariantId = userActiveVariant?.Id;
+
             assistantMessage = new AssistantMessage
             {
                 ContextId = contextId,
                 OrderIndex = assistantOrderIndex,
-                CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds()
+                CreatedAt = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds(),
+                ForkVariantId = forkVariantId
             };
 
             _db.AssistantMessages.Add(assistantMessage);
@@ -1660,23 +1659,18 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Walks all user messages in OrderIndex order, picks the active variant for each,
+    ///     Walks visible user messages in OrderIndex order (fork-filtered), picks the active variant for each,
     ///     and collects MessageFile entries. Later variants override earlier ones for the same path.
     /// </summary>
     public async Task<List<(string RelativePath, FileStateTag Tag)>> GetAggregateFileStates(long contextId)
     {
-        List<UserMessage> userMessages = await _db.UserMessages
-            .Include(m => m.Variants.Where(v => v.IsActive))
-            .ThenInclude(v => v.Files)
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
+        List<OrderedMessage> visibleMessages = await GetVisibleOrderedMessages(contextId);
 
         var fileMap = new Dictionary<string, FileStateTag>();
-        foreach (UserMessage msg in userMessages)
+        foreach (OrderedMessage msg in visibleMessages)
         {
-            UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (!msg.IsUser) continue;
+            UserMessageVariant? active = msg.UserMessage!.Variants.FirstOrDefault(v => v.IsActive);
             if (active == null) continue;
             foreach (MessageFile file in active.Files)
                 fileMap[file.RelativePath] = file.Tag;
@@ -1781,23 +1775,18 @@ public class ChatContextService
     // ── Context Feature States ─────────────────────────────────────
 
     /// <summary>
-    ///     Walks all user messages in OrderIndex order, picks the active variant for each,
+    ///     Walks visible user messages in OrderIndex order (fork-filtered), picks the active variant for each,
     ///     and accumulates AddedFeatures.
     /// </summary>
     public async Task<List<(FeatureFlags Feature, FileStateTag Tag)>> GetAggregateFeatureStates(long contextId)
     {
-        List<UserMessage> userMessages = await _db.UserMessages
-            .Include(m => m.Variants.Where(v => v.IsActive))
-            .ThenInclude(v => v.FeatureStates)
-            .AsSplitQuery()
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
+        List<OrderedMessage> visibleMessages = await GetVisibleOrderedMessages(contextId);
 
         var featureMap = new Dictionary<FeatureFlags, FileStateTag>();
-        foreach (UserMessage msg in userMessages)
+        foreach (OrderedMessage msg in visibleMessages)
         {
-            UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (!msg.IsUser) continue;
+            UserMessageVariant? active = msg.UserMessage!.Variants.FirstOrDefault(v => v.IsActive);
             if (active == null) continue;
             foreach (MessageFeature mf in active.FeatureStates)
                 featureMap[mf.Feature] = mf.Tag;
@@ -1989,6 +1978,148 @@ public class ChatContextService
 
         string joined = string.Join("\n", textParts);
         return joined.Length > 500 ? joined[..500] : joined;
+    }
+
+    // ── Fork-aware helpers ──────────────────────────────────────────
+
+    /// <summary>
+    ///     Determines the ForkVariantId for a new message being appended to the context.
+    ///     Inspects the last message (highest OrderIndex); if it has ForkVariantId != null
+    ///     or has more than one variant, returns the active variant's ID; otherwise null.
+    /// </summary>
+    private async Task<long?> DetermineForkVariantId(long contextId)
+    {
+        UserMessage? lastUserMsg = await _db.UserMessages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+
+        AssistantMessage? lastAssistantMsg = await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+
+        int lastUserOrder = lastUserMsg?.OrderIndex ?? -1;
+        int lastAssistantOrder = lastAssistantMsg?.OrderIndex ?? -1;
+
+        if (lastUserOrder >= lastAssistantOrder && lastUserMsg != null)
+        {
+            UserMessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
+            if (activeVariant != null && (lastUserMsg.ForkVariantId != null || lastUserMsg.Variants.Count > 1))
+                return activeVariant.Id;
+            return null;
+        }
+
+        if (lastAssistantMsg != null)
+        {
+            AssistantMessageVariant? activeVariant = lastAssistantMsg.Variants.FirstOrDefault(v => v.IsActive);
+            if (activeVariant != null && (lastAssistantMsg.ForkVariantId != null || lastAssistantMsg.Variants.Count > 1))
+                return activeVariant.Id;
+        }
+
+        return null;
+    }
+
+    /// <summary>
+    ///     After an edit creates a fork, claims subsequent messages in the same branch
+    ///     by setting their ForkVariantId to the old active variant's ID.
+    /// </summary>
+    private async Task ClaimSubsequentMessagesForFork(long contextId, int orderIndex, long? currentForkVariantId, long oldVariantId)
+    {
+        List<UserMessage> subsequentUserMsgs;
+        List<AssistantMessage> subsequentAssistantMsgs;
+
+        if (currentForkVariantId == null)
+        {
+            subsequentUserMsgs = await _db.UserMessages
+                .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex && m.ForkVariantId == null)
+                .ToListAsync();
+            subsequentAssistantMsgs = await _db.AssistantMessages
+                .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex && m.ForkVariantId == null)
+                .ToListAsync();
+        }
+        else
+        {
+            subsequentUserMsgs = await _db.UserMessages
+                .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex && m.ForkVariantId == currentForkVariantId)
+                .ToListAsync();
+            subsequentAssistantMsgs = await _db.AssistantMessages
+                .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex && m.ForkVariantId == currentForkVariantId)
+                .ToListAsync();
+        }
+
+        foreach (UserMessage m in subsequentUserMsgs)
+            m.ForkVariantId = oldVariantId;
+        foreach (AssistantMessage m in subsequentAssistantMsgs)
+            m.ForkVariantId = oldVariantId;
+
+        if (subsequentUserMsgs.Count > 0 || subsequentAssistantMsgs.Count > 0)
+            await _db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    ///     Applies fork filtering to a merged, ordered list of messages.
+    ///     Walks the list maintaining a set of active variant IDs. Messages whose
+    ///     ForkVariantId is non-null and not in the set are skipped.
+    /// </summary>
+    private static List<OrderedMessage> FilterVisibleMessages(List<OrderedMessage> allMessages)
+    {
+        var activeVariantIds = new HashSet<long>();
+        var visible = new List<OrderedMessage>();
+
+        foreach (OrderedMessage msg in allMessages)
+        {
+            long? forkId = msg.IsUser ? msg.UserMessage!.ForkVariantId : msg.AssistantMessage!.ForkVariantId;
+
+            if (forkId != null && !activeVariantIds.Contains(forkId.Value))
+                continue;
+
+            visible.Add(msg);
+
+            long? activeVariantId = msg.IsUser
+                ? msg.UserMessage!.Variants.FirstOrDefault(v => v.IsActive)?.Id
+                : msg.AssistantMessage!.Variants.FirstOrDefault(v => v.IsActive)?.Id;
+
+            if (activeVariantId != null)
+                activeVariantIds.Add(activeVariantId.Value);
+        }
+
+        return visible;
+    }
+
+    /// <summary>
+    ///     Loads all messages in a context, merges them by OrderIndex, and applies fork filtering.
+    /// </summary>
+    private async Task<List<OrderedMessage>> GetVisibleOrderedMessages(long contextId)
+    {
+        List<UserMessage> userMessages = await _db.UserMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.Files)
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.FeatureStates)
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
+
+        List<AssistantMessage> assistantMessages = await _db.AssistantMessages
+            .Include(m => m.Variants)
+            .ThenInclude(v => v.ContentBlocks.OrderBy(b => b.OrderIndex))
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
+            .ToListAsync();
+
+        var allMessages = new List<OrderedMessage>(userMessages.Count + assistantMessages.Count);
+        foreach (UserMessage um in userMessages)
+            allMessages.Add(new OrderedMessage(um.OrderIndex, um, null));
+        foreach (AssistantMessage am in assistantMessages)
+            allMessages.Add(new OrderedMessage(am.OrderIndex, null, am));
+
+        allMessages.Sort((a, b) => a.OrderIndex.CompareTo(b.OrderIndex));
+        return FilterVisibleMessages(allMessages);
     }
 
     // ── JSON DTOs for block Data deserialization ─────────────────────
