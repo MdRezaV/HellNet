@@ -380,16 +380,13 @@ public class ChatContextService
 
         long messageId = await AddUserMessage(targetContextId, userMessage);
 
-        if (contextId is not > 0)
+        UserMessageVariant? activeVariant = await _db.UserMessageVariants
+            .Where(v => v.UserMessageId == messageId && v.IsActive)
+            .FirstOrDefaultAsync();
+        if (activeVariant != null)
         {
-            UserMessageVariant? firstVariant = await _db.UserMessageVariants
-                .Where(v => v.UserMessageId == messageId && v.IsActive)
-                .FirstOrDefaultAsync();
-            if (firstVariant != null)
-            {
-                await MoveWorkspaceFileStatesToVariant(workspaceId, firstVariant.Id);
-                await MoveWorkspaceFeatureStatesToVariant(workspaceId, firstVariant.Id);
-            }
+            await MoveWorkspaceFileStatesToVariant(workspaceId, activeVariant.Id);
+            await MoveWorkspaceFeatureStatesToVariant(workspaceId, activeVariant.Id);
         }
 
         return (targetContextId, messageId);
