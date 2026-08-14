@@ -62,6 +62,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers): void {
             handlersRef.current.onCopy()
           }
         } else if (code === 'KeyV') {
+          if (handlersRef.current.isWelcomeScreen()) return
           e.preventDefault()
           handlersRef.current.onPaste()
         } else if (code === 'KeyW') {
