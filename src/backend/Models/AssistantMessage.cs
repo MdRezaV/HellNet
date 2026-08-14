@@ -21,6 +21,9 @@ public class AssistantMessage
     /// <summary>Unix timestamp (ms) of creation.</summary>
     public long CreatedAt { get; set; }
 
+    /// <summary>Variant ID that owns this message in a forked branch; null means main branch.</summary>
+    public long? ForkVariantId { get; set; }
+
     [ForeignKey(nameof(ContextId))] public ChatContext Context { get; set; } = null!;
 
     public ICollection<AssistantMessageVariant> Variants { get; set; } = new List<AssistantMessageVariant>();
