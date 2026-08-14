@@ -139,6 +139,9 @@ const FILE_STATE_EVENTS: string[] = [
     WORKSPACE_FEATURE_STATES_COPIED_TO_CONTEXT,
     WORKSPACE_STATE_PRUNED,
     PASTE_ACKNOWLEDGED,
+    MESSAGE_EDITED,
+    VARIANT_SET_ACTIVE,
+    AI_VARIANT_CREATED,
 ]
 
 const EXPANDED_DIR_EVENTS: string[] = [
@@ -189,12 +192,15 @@ const FULL_RESET_EVENTS: string[] = [
 ]
 
 function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHandlers {
-  const handlers: NotificationHandlers = {}
+  const handlerMap: Record<string, Array<(data?: unknown) => void>> = {}
 
   const bind = (events: string[], handler: ((data?: unknown) => void) | undefined) => {
     if (!handler) return
     for (const event of events) {
-      handlers[event] = handler
+      if (!handlerMap[event]) {
+        handlerMap[event] = []
+      }
+      handlerMap[event].push(handler)
     }
   }
 
@@ -206,6 +212,19 @@ function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHa
   bind(PROMPT_ENGINE_EVENTS, callbacks.onPromptEngineEvent)
   bind(SETTINGS_EVENTS, callbacks.onSettingsReload)
   bind(FULL_RESET_EVENTS, callbacks.onFullReset)
+
+  const handlers: NotificationHandlers = {}
+  for (const [event, fns] of Object.entries(handlerMap)) {
+    if (fns.length === 1) {
+      handlers[event] = fns[0]
+    } else {
+      handlers[event] = (data?: unknown) => {
+        for (const fn of fns) {
+          fn(data)
+        }
+      }
+    }
+  }
 
   return handlers
 }

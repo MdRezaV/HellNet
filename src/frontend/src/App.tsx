@@ -745,6 +745,7 @@ const handleFileStateUpdate = useCallback(async () => {
     onFileStateUpdate: handleFileStateUpdate,
     onExpandedDirUpdate: handleExpandedDirUpdate,
     onChatHistoryRefresh: handleChatHistoryRefresh,
+    onChatContentRefresh: handleFileStateUpdate,
     onPromptEngineEvent: handlePromptEngineEvent,
     onSettingsReload: reloadSettings,
     onFullReset: handleFullReset,
