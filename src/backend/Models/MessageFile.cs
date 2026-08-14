@@ -16,5 +16,7 @@ public class MessageFile
 
     [MaxLength(2048)] public string RelativePath { get; set; } = "";
 
+    public FileStateTag Tag { get; set; }
+
     [ForeignKey(nameof(UserMessageVariantId))] public UserMessageVariant UserMessageVariant { get; set; } = null!;
 }
