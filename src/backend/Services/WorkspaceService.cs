@@ -54,18 +54,27 @@ public class WorkspaceService
         workspacePath = NormalizeWorkspacePath(workspacePath);
         long now = DateTimeOffset.UtcNow.ToUnixTimeMilliseconds();
 
-        Workspace? ws = await _db.Workspaces.FirstOrDefaultAsync(w => w.Path == workspacePath);
-        if (ws == null)
+                Workspace? ws = await _db.Workspaces.FirstOrDefaultAsync(w => w.Path == workspacePath);
+        bool isNew = ws == null;
+        if (isNew)
         {
             ws = new Workspace { Path = workspacePath, LastOpened = now };
             _db.Workspaces.Add(ws);
         }
         else
         {
-            ws.LastOpened = now;
+            ws!.LastOpened = now;
         }
-
         await _db.SaveChangesAsync();
+
+        if (isNew)
+        {
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+                { WorkspaceId = ws!.Id, Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.Pending });
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+                { WorkspaceId = ws.Id, Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Pending });
+            await _db.SaveChangesAsync();
+        }
         await PruneWorkspaces();
         _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceTouched,
             new Dictionary<string, object> { ["id"] = ws.Id, ["path"] = workspacePath });
