@@ -535,8 +535,7 @@ public static class ChatContextController
             int bitfield = 0;
             foreach ((FeatureFlags feature, FileStateTag tag) in states)
             {
-                if (tag == FileStateTag.InQueue || tag == FileStateTag.Added)
-                    bitfield |= (int)feature;
+                bitfield |= (int)feature;
             }
             return MessagePackHelper.Result(new { features = bitfield });
                 }
