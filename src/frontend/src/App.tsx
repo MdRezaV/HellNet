@@ -7,7 +7,6 @@ import { WorkspaceContext } from './WorkspaceContext'
 import { useLoading } from './LoadingContext'
 import { useResizableLayout } from './hooks/useResizableLayout'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
-import { resetPreprocessCache } from './utils/markdownParser'
 import {
   fetchChatModes,
   acknowledgePaste,
@@ -391,7 +390,6 @@ setWorkspaceFeatures(5)
           Features: workspaceFeaturesRef.current
         })
       }
-      resetPreprocessCache()
       chatRef.current?.loadChat([])
       setActiveChatId(null)
       persistedMsgCountRef.current = 0
@@ -414,7 +412,6 @@ setWorkspaceFeatures(5)
       await withLoading(async () => {
         isSwitchingChatRef.current = true
         try {
-          resetPreprocessCache()
           chatRef.current?.loadChat([])
           setActiveChatId(null)
           activeChatIdRef.current = null
@@ -812,7 +809,6 @@ const handleFileStateUpdate = useCallback(async () => {
       // 2. Reset chat & states
       isNewChatRef.current = true
       try {
-        resetPreprocessCache()
         chatRef.current?.loadChat([])
         setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
         setActiveChatId(null)
