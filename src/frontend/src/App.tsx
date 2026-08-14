@@ -209,31 +209,16 @@ setWorkspaceFeatures(5)
           return next
         })
         if (workspaceId) {
-          const ctxId = activeChatIdRef.current
-          if (ctxId) {
-            if (checked) {
-              apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
-                ContextId: parseInt(ctxId, 10),
-                States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-              }).catch((e) => console.error('Failed to batch set file states:', e))
-            } else {
-              apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
-                ContextId: parseInt(ctxId, 10),
-                RelativePaths: filteredPaths
-              }).catch((e) => console.error('Failed to batch remove file states:', e))
-            }
+          if (checked) {
+            apiPost('/workspace/file-state/batch-set', {
+              WorkspaceId: workspaceId,
+              States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
+            }).catch((e) => console.error('Failed to batch set file states:', e))
           } else {
-            if (checked) {
-              apiPost('/workspace/file-state/batch-set', {
-                WorkspaceId: workspaceId,
-                States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-              }).catch((e) => console.error('Failed to batch set file states:', e))
-            } else {
-              apiPost('/workspace/file-state/batch-remove', {
-                WorkspaceId: workspaceId,
-                RelativePaths: filteredPaths
-              }).catch((e) => console.error('Failed to batch remove file states:', e))
-            }
+            apiPost('/workspace/file-state/batch-remove', {
+              WorkspaceId: workspaceId,
+              RelativePaths: filteredPaths
+            }).catch((e) => console.error('Failed to batch remove file states:', e))
           }
         }
       } catch (e) {
@@ -267,46 +252,24 @@ setWorkspaceFeatures(5)
   const handleClearSelections = useCallback(async (): Promise<void> => {
     try {
       if (!workspaceId) return
-      const ctxId = activeChatIdRef.current
-      if (ctxId) {
-        setFileStates((prev) => {
-          const next = new Map<string, FileTag>()
-          const toRemove: string[] = []
-          prev.forEach((state, path) => {
-            if (state === 'ADD') {
-              next.set(path, 'ADD')
-            } else {
-              toRemove.push(path)
-            }
-          })
-          if (toRemove.length > 0) {
-            apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
-              ContextId: parseInt(ctxId, 10),
-              RelativePaths: toRemove
-            }).catch((e) => console.error('Failed to batch remove file states:', e))
+      setFileStates((prev) => {
+        const next = new Map<string, FileTag>()
+        const toRemove: string[] = []
+        prev.forEach((state, path) => {
+          if (state === 'ADD') {
+            next.set(path, 'ADD')
+          } else {
+            toRemove.push(path)
           }
-          return next
         })
-      } else {
-        setFileStates((prev) => {
-          const next = new Map<string, FileTag>()
-          const toRemove: string[] = []
-          prev.forEach((state, path) => {
-            if (state === 'ADD') {
-              next.set(path, 'ADD')
-            } else {
-              toRemove.push(path)
-            }
-          })
-          if (toRemove.length > 0) {
-            apiPost('/workspace/file-state/batch-remove', {
-              WorkspaceId: workspaceId,
-              RelativePaths: toRemove
-            }).catch((e) => console.error('Failed to batch remove file states:', e))
-          }
-          return next
-        })
-      }
+        if (toRemove.length > 0) {
+          apiPost('/workspace/file-state/batch-remove', {
+            WorkspaceId: workspaceId,
+            RelativePaths: toRemove
+          }).catch((e) => console.error('Failed to batch remove file states:', e))
+        }
+        return next
+      })
     } catch (e) {
       console.error('Failed to clear selections:', e)
     }
@@ -476,17 +439,19 @@ setWorkspaceFeatures(5)
             }
             setFileStates(fsMap)
 
-            const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${contextId}/feature-states`)
+            const featureStatesResult = await apiGet<{ features: number }>(`/chat/context/${contextId}/feature-states`)
             if (generation !== fileStateFetchGeneration.current) return
 
             const ftMap = new Map<number, FileTag>()
-            for (const { feature, tag } of featureStatesResult) {
-              const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
-              ftMap.set(feature, normalizedTag)
+            const aggFeatures = featureStatesResult.features
+            for (const bit of [1, 2, 4, 8]) {
+              if (aggFeatures & bit) {
+                ftMap.set(bit, 'PND')
+              }
             }
             setFeatureTags(ftMap)
 
-            setWorkspaceFeatures(context.features)
+            setWorkspaceFeatures(aggFeatures)
 
                             const activePath = await apiGet<Array<{
                   id: number
@@ -608,36 +573,25 @@ setWorkspaceFeatures(5)
         : (workspaceFeatures & ~feature)
       setWorkspaceFeatures(newFeatures)
 
+      if (checked) {
+        apiPost('/workspace/feature-state/batch-set', {
+          WorkspaceId: workspaceId,
+          States: [{ Feature: feature, Tag: 0 }]
+        }).catch((e) => console.error('Failed to set feature state:', e))
+      } else {
+        apiPost('/workspace/feature-state/batch-remove', {
+          WorkspaceId: workspaceId,
+          Features: [feature]
+        }).catch((e) => console.error('Failed to remove feature state:', e))
+      }
+      apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
+        console.error('Failed to sync features:', e)
+      )
+
       const ctxId = activeChatIdRef.current
       if (ctxId) {
-        if (checked) {
-          apiPost(`/chat/context/${ctxId}/feature-state/batch-set`, {
-            ContextId: parseInt(ctxId, 10),
-            States: [{ Feature: feature, Tag: 0 }]
-          }).catch((e) => console.error('Failed to set feature state:', e))
-        } else {
-          apiPost(`/chat/context/${ctxId}/feature-state/batch-remove`, {
-            ContextId: parseInt(ctxId, 10),
-            Features: [feature]
-          }).catch((e) => console.error('Failed to remove feature state:', e))
-        }
         apiPost('/chat/context/update-features', { Id: parseInt(ctxId, 10), Features: newFeatures }).catch((e) =>
           console.error('Failed to sync features to context:', e)
-        )
-      } else {
-        if (checked) {
-          apiPost('/workspace/feature-state/batch-set', {
-            WorkspaceId: workspaceId,
-            States: [{ Feature: feature, Tag: 0 }]
-          }).catch((e) => console.error('Failed to set feature state:', e))
-        } else {
-          apiPost('/workspace/feature-state/batch-remove', {
-            WorkspaceId: workspaceId,
-            Features: [feature]
-          }).catch((e) => console.error('Failed to remove feature state:', e))
-        }
-        apiPost('/workspace/update-features', { WorkspaceId: workspaceId, Features: newFeatures }).catch((e) =>
-          console.error('Failed to sync features:', e)
         )
       }
     }
@@ -674,12 +628,14 @@ const handleFileStateUpdate = useCallback(async () => {
       }
       setFileStates(fsMap)
 
-      const featureStatesResult = await apiGet<Array<{ feature: number; tag: number }>>(`/chat/context/${ctxId}/feature-states`)
+      const featureStatesResult = await apiGet<{ features: number }>(`/chat/context/${ctxId}/feature-states`)
       if (generation !== fileStateFetchGeneration.current) return
       const ftMap = new Map<number, FileTag>()
-      for (const { feature, tag } of featureStatesResult) {
-        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
-        ftMap.set(feature, normalizedTag)
+      const aggFeatures = featureStatesResult.features
+      for (const bit of [1, 2, 4, 8]) {
+        if (aggFeatures & bit) {
+          ftMap.set(bit, 'PND')
+        }
       }
       setFeatureTags(ftMap)
     } else {
@@ -729,21 +685,12 @@ const handleFileStateUpdate = useCallback(async () => {
     setChatHistoryKey((k) => k + 1)
     if (workspaceId) {
       try {
-        await apiPost(`/chat/context/${contextId}/file-states/copy-from-workspace`, {
-          ContextId: parseInt(contextId, 10),
-          WorkspaceId: workspaceId
-        })
-        await apiPost(`/chat/context/${contextId}/feature-states/copy-from-workspace`, {
-          ContextId: parseInt(contextId, 10),
-          WorkspaceId: workspaceId
-        })
         await apiPost('/chat/context/update-features', {
           Id: parseInt(contextId, 10),
           Features: workspaceFeaturesRef.current
         })
-
       } catch (e) {
-        console.error('Failed to copy workspace file states to context:', e)
+        console.error('Failed to sync features to context:', e)
       }
     }
   }, [workspaceId])
