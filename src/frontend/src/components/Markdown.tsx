@@ -1,15 +1,13 @@
-import React, { Children, isValidElement, memo, type ReactNode, useMemo } from 'react'
+import React, { Children, isValidElement, memo, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
 import remarkBreaks from 'remark-breaks'
 import '../styles/Markdown.css'
-import { getActiveParser, parseReplaceBlock, segmentContent } from '../utils/markdownParser'
 import { detectLanguage } from '../utils/markdownLanguages'
 import {
   FileBlock,
   FileDeleteBlock,
-  FileIncludeAddButton,
   FileMoveBlock,
   FileReplaceBlock,
   TaskBlock
@@ -82,7 +80,6 @@ function Pre({
   const isStreaming = useIsStreaming()
   let language = ''
   let codeText = ''
-  let filePath = ''
 
   Children.forEach(children, (child) => {
     if (isValidElement(child)) {
@@ -91,81 +88,12 @@ function Pre({
         children?: ReactNode
       }
       if (childProps.className) {
-        if (childProps.className.startsWith('language-file-replace:')) {
-          filePath = childProps.className
-            .slice('language-file-replace:'.length)
-            .replace(/%20/g, ' ')
-          language = 'file-replace'
-        } else if (childProps.className.startsWith('language-file-delete:')) {
-          filePath = childProps.className.slice('language-file-delete:'.length).replace(/%20/g, ' ')
-          language = 'file-delete'
-        } else if (childProps.className.startsWith('language-file-move:')) {
-          filePath = childProps.className.slice('language-file-move:'.length).replace(/%20/g, ' ')
-          language = 'file-move'
-        } else if (childProps.className.startsWith('language-file:')) {
-          filePath = childProps.className.slice('language-file:'.length).replace(/%20/g, ' ')
-          language = 'file'
-        } else if (childProps.className.startsWith('language-task:')) {
-          filePath = childProps.className.slice('language-task:'.length).replace(/%20/g, ' ')
-          language = 'task'
-        } else {
-          const match = /language-(\w+)/.exec(childProps.className)
-          if (match) language = match[1]
-        }
+        const match = /language-(\w+)/.exec(childProps.className)
+        if (match) language = match[1]
       }
       codeText = extractText(childProps.children).replace(/\n$/, '')
     }
   })
-
-  if (filePath && language === 'task') {
-    const lines = codeText.split('\n')
-    let filesStr = ''
-    const descLines: string[] = []
-    for (const l of lines) {
-      if (/^Files\s*:/i.test(l)) {
-        filesStr = l.replace(/^Files\s*:\s*/i, '').trim()
-      } else if (/^Description\s*:/i.test(l)) {
-        descLines.push(l.replace(/^Description\s*:\s*/i, '').trim())
-      } else {
-        descLines.push(l)
-      }
-    }
-    const description = descLines
-      .join('\n')
-      .replace(/\[END]\s*$/, '')
-      .trim()
-    const files = filesStr
-      .split(',')
-      .map((f) => f.trim())
-      .filter(Boolean)
-    return <TaskBlock taskId={filePath} files={files} description={description} />
-  }
-
-  if (filePath) {
-    if (language === 'file-replace') {
-      const parsed = parseReplaceBlock(codeText)
-      const oldCode = parsed?.oldCode ?? ''
-      const newCode = parsed?.newCode ?? ''
-      return (
-        <FileReplaceBlock
-          path={filePath}
-          oldCode={oldCode}
-          newCode={newCode}
-          isStreaming={isStreaming}
-        />
-      )
-    }
-    if (language === 'file-delete') {
-      return <FileDeleteBlock path={filePath} isStreaming={isStreaming} />
-    }
-    if (language === 'file-move') {
-      const arrowIdx = filePath.indexOf('->')
-      const oldPath = arrowIdx >= 0 ? filePath.slice(0, arrowIdx) : filePath
-      const newPath = arrowIdx >= 0 ? filePath.slice(arrowIdx + 2) : ''
-      return <FileMoveBlock oldPath={oldPath} newPath={newPath} />
-    }
-    return <FileBlock path={filePath} code={codeText} isStreaming={isStreaming} />
-  }
 
   if (language === 'command') {
     return <CommandBlock code={codeText} />
@@ -191,29 +119,6 @@ function Pre({
 
 const markdownComponents: Components = {
   pre: Pre,
-  code({
-    className,
-    children,
-    node: _node,
-    ...props
-  }: React.ComponentPropsWithoutRef<'code'> & { node?: unknown }): React.JSX.Element {
-    void _node
-    const text = extractText(children)
-    if (!className && text.startsWith('file-include:')) {
-      const includePath = text.slice('file-include:'.length)
-      return (
-        <span className="md-file-include">
-          <code {...props}>{includePath}</code>
-          <FileIncludeAddButton path={includePath} />
-        </span>
-      )
-    }
-    return (
-      <code className={className} {...props}>
-        {children}
-      </code>
-    )
-  }
 }
 
 // Each segment is an independent, memoized ReactMarkdown instance.
@@ -292,22 +197,12 @@ const Markdown = memo(function Markdown({
     )
   }
 
-  const processedContent = useMemo(() => getActiveParser().preprocess(content), [content])
-  const segments = useMemo(() => segmentContent(processedContent), [processedContent])
-  const lastIndex = segments.length - 1
-
   return (
     <DeferredHighlightingContext.Provider value={deferHeavyRendering}>
       <ApplyAllProvider key={workspace ?? 'no-workspace'}>
         <FileIncludeProvider key={workspace ?? 'no-workspace'}>
           <div className="md-content">
-            {segments.map((segment, i) => (
-              <MarkdownSegment
-                key={segment.startIndex}
-                content={segment.content}
-                isStreaming={isStreaming && i === lastIndex}
-              />
-            ))}
+            <MarkdownSegment content={content} isStreaming={isStreaming} />
             <ApplyAllBar />
           </div>
         </FileIncludeProvider>
