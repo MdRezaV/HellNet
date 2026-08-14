@@ -77,13 +77,6 @@ public class ChatContextService
         return context.Id;
     }
 
-    public async Task UpdateContextFeatures(long contextId, FeatureFlags features)
-    {
-        await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, features));
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeaturesUpdated, new { contextId });
-    }
 
     private async Task PruneContexts(long workspaceId)
     {
@@ -209,9 +202,12 @@ public class ChatContextService
                 .ToListAsync()
             : [];
 
-        // Delete files for user variants
+        // Delete files and features for user variants
         if (userVariantIds.Count > 0)
         {
+            await _db.MessageFeatures
+                .Where(f => userVariantIds.Contains(f.UserMessageVariantId))
+                .ExecuteDeleteAsync();
             await _db.MessageFiles
                 .Where(f => userVariantIds.Contains(f.UserMessageVariantId))
                 .ExecuteDeleteAsync();
@@ -252,6 +248,7 @@ public class ChatContextService
     public async Task ClearAllData()
     {
         _db.ContentBlocks.RemoveRange(_db.ContentBlocks);
+        _db.MessageFeatures.RemoveRange(_db.MessageFeatures);
         _db.MessageFiles.RemoveRange(_db.MessageFiles);
         _db.UserMessageVariants.RemoveRange(_db.UserMessageVariants);
         _db.AssistantMessageVariants.RemoveRange(_db.AssistantMessageVariants);
@@ -463,11 +460,29 @@ public class ChatContextService
         await _db.SaveChangesAsync();
     }
 
+    private async Task CopyMessageFeaturesToUserVariant(long sourceVariantId, long targetVariantId)
+    {
+        List<MessageFeature> sourceFeatures = await _db.MessageFeatures
+            .Where(f => f.UserMessageVariantId == sourceVariantId)
+            .ToListAsync();
+
+        foreach (MessageFeature feature in sourceFeatures)
+            _db.MessageFeatures.Add(new MessageFeature
+            {
+                UserMessageVariantId = targetVariantId,
+                Feature = feature.Feature,
+                Tag = feature.Tag
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
     /// <summary>
     ///     Edits a user message by creating a new variant on the same UserMessage.
     /// </summary>
     public async Task<long> EditUserMessage(long userMessageId, string text,
-        List<MessageFileInput>? newFiles = null)
+        List<MessageFileInput>? newFiles = null,
+        List<(FeatureFlags Feature, FileStateTag Tag)>? newFeatures = null)
     {
         UserMessage? message = await _db.UserMessages
             .Include(m => m.Variants)
@@ -504,6 +519,20 @@ public class ChatContextService
             await AddFilesToUserVariant(newVariant.Id, newFiles);
         else if (activeVariant != null)
             await CopyMessageFilesToUserVariant(activeVariant.Id, newVariant.Id);
+
+        if (newFeatures != null)
+        {
+            foreach ((FeatureFlags feature, FileStateTag tag) in newFeatures)
+                _db.MessageFeatures.Add(new MessageFeature
+                {
+                    UserMessageVariantId = newVariant.Id,
+                    Feature = feature,
+                    Tag = tag
+                });
+            await _db.SaveChangesAsync();
+        }
+        else if (activeVariant != null)
+            await CopyMessageFeaturesToUserVariant(activeVariant.Id, newVariant.Id);
 
         await TouchContext(message.ContextId);
         _ = _hub.BroadcastAsync(NotificationEvents.MessageEdited, new { messageId = userMessageId, variantId = newVariant.Id });
@@ -754,12 +783,23 @@ public class ChatContextService
             .FirstOrDefaultAsync(v => v.Id == variantId);
         if (variant == null) return;
 
+        UserMessageVariant? previousActive = await _db.UserMessageVariants
+            .FirstOrDefaultAsync(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive);
+
         await _db.UserMessageVariants
             .Where(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive)
             .ExecuteUpdateAsync(s => s.SetProperty(v => v.IsActive, false));
 
         variant.IsActive = true;
         await _db.SaveChangesAsync();
+
+        if (previousActive != null)
+        {
+            await _db.MessageFeatures
+                .Where(f => f.UserMessageVariantId == previousActive.Id)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.UserMessageVariantId, variantId));
+        }
+
         await TouchContext(variant.UserMessage.ContextId);
 
         long workspaceId = await _db.ChatContexts
@@ -767,7 +807,10 @@ public class ChatContextService
             .Select(c => c.WorkspaceId)
             .FirstOrDefaultAsync();
         if (workspaceId > 0)
+        {
             await RefreshWorkspaceFileStateCache(workspaceId, variant.UserMessage.ContextId);
+            await RefreshWorkspaceFeatureStateCache(workspaceId, variant.UserMessage.ContextId);
+        }
 
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.UserMessageId });
     }
@@ -878,6 +921,17 @@ public class ChatContextService
             file.Tag = FileStateTag.Added;
 
         if (inQueueFiles.Count > 0)
+            await _db.SaveChangesAsync();
+
+        // 5. Transition InQueue MessageFeature entries to Added on the active user variant
+        List<MessageFeature> inQueueFeatures = await _db.MessageFeatures
+            .Where(f => f.UserMessageVariantId == userActiveVariant.Id && f.Tag == FileStateTag.InQueue)
+            .ToListAsync();
+
+        foreach (MessageFeature feature in inQueueFeatures)
+            feature.Tag = FileStateTag.Added;
+
+        if (inQueueFeatures.Count > 0)
             await _db.SaveChangesAsync();
 
         await TouchContext(contextId);
@@ -1327,27 +1381,21 @@ public class ChatContextService
         if (userVariant == null) return false;
 
         if (data.IsAdd)
-            userVariant.AddedFeatures |= flag;
-
-        await _db.SaveChangesAsync();
-
-        List<UserMessage> userMessages = await _db.UserMessages
-            .Include(m => m.Variants)
-            .Where(m => m.ContextId == contextId)
-            .OrderBy(m => m.OrderIndex)
-            .ToListAsync();
-
-        var accumulated = FeatureFlags.None;
-        foreach (UserMessage msg in userMessages)
         {
-            UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
-            if (active == null) continue;
-            accumulated |= active.AddedFeatures;
+            MessageFeature? existing = await _db.MessageFeatures
+                .FirstOrDefaultAsync(f => f.UserMessageVariantId == userVariant.Id && f.Feature == flag);
+            if (existing != null)
+                existing.Tag = FileStateTag.Added;
+            else
+                _db.MessageFeatures.Add(new MessageFeature
+                {
+                    UserMessageVariantId = userVariant.Id,
+                    Feature = flag,
+                    Tag = FileStateTag.Added
+                });
         }
 
-        await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, accumulated));
+        await _db.SaveChangesAsync();
         return true;
     }
 
@@ -1699,6 +1747,25 @@ public class ChatContextService
         await _db.SaveChangesAsync();
     }
 
+    private async Task RefreshWorkspaceFeatureStateCache(long workspaceId, long contextId)
+    {
+        List<(FeatureFlags Feature, FileStateTag Tag)> aggregate = await GetAggregateFeatureStates(contextId);
+
+        await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId)
+            .ExecuteDeleteAsync();
+
+        foreach ((FeatureFlags feature, FileStateTag tag) in aggregate)
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+            {
+                WorkspaceId = workspaceId,
+                Feature = feature,
+                Tag = tag
+            });
+
+        await _db.SaveChangesAsync();
+    }
+
 
 
     // ── Context Feature States ─────────────────────────────────────
@@ -1707,24 +1774,26 @@ public class ChatContextService
     ///     Walks all user messages in OrderIndex order, picks the active variant for each,
     ///     and accumulates AddedFeatures.
     /// </summary>
-    public async Task<FeatureFlags> GetAggregateFeatureStates(long contextId)
+    public async Task<List<(FeatureFlags Feature, FileStateTag Tag)>> GetAggregateFeatureStates(long contextId)
     {
         List<UserMessage> userMessages = await _db.UserMessages
             .Include(m => m.Variants.Where(v => v.IsActive))
+            .ThenInclude(v => v.FeatureStates)
             .AsSplitQuery()
             .Where(m => m.ContextId == contextId)
             .OrderBy(m => m.OrderIndex)
             .ToListAsync();
 
-        FeatureFlags accumulated = FeatureFlags.None;
+        var featureMap = new Dictionary<FeatureFlags, FileStateTag>();
         foreach (UserMessage msg in userMessages)
         {
             UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
             if (active == null) continue;
-            accumulated |= active.AddedFeatures;
+            foreach (MessageFeature mf in active.FeatureStates)
+                featureMap[mf.Feature] = mf.Tag;
         }
 
-        return accumulated;
+        return featureMap.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
     public async Task BatchSetWorkspaceFeatureStates(long workspaceId,
@@ -1763,14 +1832,14 @@ public class ChatContextService
 
         if (wsStates.Count == 0) return;
 
-        UserMessageVariant? variant = await _db.UserMessageVariants.FindAsync(variantId);
-        if (variant == null) return;
-
-        FeatureFlags features = FeatureFlags.None;
         foreach (ContextFeatureState ws in wsStates)
-            features |= ws.Feature;
+            _db.MessageFeatures.Add(new MessageFeature
+            {
+                UserMessageVariantId = variantId,
+                Feature = ws.Feature,
+                Tag = ws.Tag
+            });
 
-        variant.AddedFeatures |= features;
         _db.ContextFeatureStates.RemoveRange(wsStates);
         await _db.SaveChangesAsync();
     }
@@ -1784,30 +1853,7 @@ public class ChatContextService
 
         if (workspaceId == 0) return;
 
-        FeatureFlags aggregate = await GetAggregateFeatureStates(contextId);
-
-        await _db.ContextFeatureStates
-            .Where(f => f.WorkspaceId == workspaceId)
-            .ExecuteDeleteAsync();
-
-        foreach (FeatureFlags flag in Enum.GetValues<FeatureFlags>())
-        {
-            if (flag == FeatureFlags.None) continue;
-            if (aggregate.HasFlag(flag))
-                _db.ContextFeatureStates.Add(new ContextFeatureState
-                {
-                    WorkspaceId = workspaceId,
-                    Feature = flag,
-                    Tag = FileStateTag.Pending
-                });
-        }
-
-        await _db.SaveChangesAsync();
-
-        await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, aggregate));
-
+        await RefreshWorkspaceFeatureStateCache(workspaceId, contextId);
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesCopiedToWorkspace,
             new { contextId, workspaceId });
     }
