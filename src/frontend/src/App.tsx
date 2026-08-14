@@ -480,7 +480,8 @@ setWorkspaceFeatures(5)
                     createdAt: number
                     addedFeatures?: number
                     removedFeatures?: number
-                    blocks: Array<{
+                    text?: string
+                    blocks?: Array<{
                       id: number
                       blockType: number
                       orderIndex: number
@@ -489,7 +490,7 @@ setWorkspaceFeatures(5)
                       isApplied: boolean
                       isExecuted: boolean
                     }>
-                    files: Array<{
+                    files?: Array<{
                       id: number
                       relativePath: string
                     }>
@@ -499,8 +500,18 @@ setWorkspaceFeatures(5)
             const messages: ChatMessage[] = activePath.map((msg) => {
               if (!msg.variants || msg.variants.length === 0) return null
 
+              const isUser = msg.role === 0
+
               const variants = msg.variants.map((v) => {
-                const textBlocks = v.blocks.filter((b) => b.blockType === 0)
+                if (isUser) {
+                  return {
+                    content: v.text || '',
+                    timestamp: new Date(v.createdAt),
+                    blocks: undefined
+                  }
+                }
+                const blocks = v.blocks || []
+                const textBlocks = blocks.filter((b) => b.blockType === 0)
                 const content = textBlocks.map((b) => {
                   try {
                     return JSON.parse(b.data).text || ''
@@ -511,7 +522,7 @@ setWorkspaceFeatures(5)
                 return {
                   content,
                   timestamp: new Date(v.createdAt),
-                  blocks: v.blocks
+                  blocks
                 }
               })
 
@@ -519,7 +530,7 @@ setWorkspaceFeatures(5)
 
               return {
                 id: String(msg.id),
-                role: msg.role === 0 ? 'user' : 'assistant',
+                role: isUser ? 'user' : 'assistant',
                 variants,
                 activeVariant: activeIdx >= 0 ? activeIdx : 0
               }
