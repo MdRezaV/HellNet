@@ -5,6 +5,7 @@ export type NotificationHandlers = Record<string, (data?: unknown) => void>
 
 export function useNotificationSocket(
   workspaceId: number | null,
+  workspacePath: string | null,
   handlers: NotificationHandlers
 ): void {
   const handlersRef = useRef(handlers)
@@ -49,7 +50,7 @@ export function useNotificationSocket(
 
       ws.onopen = () => {
         reconnectDelay = 1000
-        ws?.send(encode({ WorkspaceId: workspaceId }))
+        ws?.send(encode({ workspacePath }))
       }
 
       ws.onmessage = (event: MessageEvent) => {
@@ -87,5 +88,5 @@ export function useNotificationSocket(
         ws.close()
       }
     }
-  }, [workspaceId])
+  }, [workspaceId, workspacePath])
 }

@@ -231,6 +231,7 @@ function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHa
 
 export function useRealtimeNotifications(
   workspaceId: number | null,
+  workspacePath: string | null,
   callbacks: RealtimeNotificationCallbacks
 ): void {
   const handlers = useMemo(
@@ -248,5 +249,5 @@ export function useRealtimeNotifications(
     ]
   )
 
-  useNotificationSocket(workspaceId, handlers)
+  useNotificationSocket(workspaceId, workspacePath, handlers)
 }

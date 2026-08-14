@@ -745,7 +745,7 @@ const handleFileStateUpdate = useCallback(async () => {
     await loadWorkspaceState(workspaceId)
   }, [workspaceId, loadWorkspaceState])
 
-  useRealtimeNotifications(workspaceId, {
+  useRealtimeNotifications(workspaceId, workspace, {
     onFileTreeRefresh: handleFileTreeRefresh,
     onFileStateUpdate: handleFileStateUpdate,
     onExpandedDirUpdate: handleExpandedDirUpdate,

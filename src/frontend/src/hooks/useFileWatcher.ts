@@ -3,12 +3,13 @@ import { useRealtimeNotifications } from './useRealtimeNotifications'
 
 export function useFileWatcher(
   workspaceId: number | null,
+  workspacePath: string | null,
   onChange: () => void
 ): void {
   const onChangeRef = useRef(onChange)
   onChangeRef.current = onChange
 
-  useRealtimeNotifications(workspaceId, {
+  useRealtimeNotifications(workspaceId, workspacePath, {
     onFileTreeRefresh: () => onChangeRef.current(),
   })
 }
