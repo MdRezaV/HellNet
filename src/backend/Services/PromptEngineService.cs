@@ -124,34 +124,41 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
 
     /// <summary>
-    ///     Decides which files should be included in the prompt based on context-level file states.
+    ///     Decides which files should be included in the prompt based on aggregate file states
+    ///     from active message variants.
     ///     1. Converts all Pending → InQueue.
     ///     2. Includes all InQueue files.
     ///     3. When the last message is assistant, also includes files attached to the last user message's active variant.
     /// </summary>
     public async Task<List<FileContextDto>> ResolveFilesForPrompt(HellDbContext db, ChatContextService chatService, long contextId, long workspaceId, string workspace, bool includeVariantFiles)
     {
-        List<ContextFileState> contextStates = await chatService.GetContextFileStates(contextId);
+        List<(string RelativePath, FileStateTag Tag)> aggregateStates = await chatService.GetAggregateFileStates(contextId);
 
         var pathsToInclude = new List<string>();
-        var pathsToMarkInQueue = new List<(string RelativePath, FileStateTag Tag)>();
+        var pathsToMarkInQueue = new List<string>();
 
-        foreach (ContextFileState state in contextStates)
-            switch (state.Tag)
+        foreach ((string relPath, FileStateTag tag) in aggregateStates)
+            switch (tag)
             {
                 case FileStateTag.Pending:
-                    pathsToMarkInQueue.Add((state.RelativePath, FileStateTag.InQueue));
-                    pathsToInclude.Add(state.RelativePath);
+                    pathsToMarkInQueue.Add(relPath);
+                    pathsToInclude.Add(relPath);
                     break;
                 case FileStateTag.InQueue:
-                    pathsToInclude.Add(state.RelativePath);
+                    pathsToInclude.Add(relPath);
                     break;
             }
 
-        //Transition Pending → InQueue
         if (pathsToMarkInQueue.Count > 0)
         {
-            await chatService.BatchSetContextFileStates(contextId, pathsToMarkInQueue);
+            List<long> activeVariantIds = await db.UserMessageVariants
+                .Where(v => v.UserMessage.ContextId == contextId && v.IsActive)
+                .Select(v => v.Id)
+                .ToListAsync();
+
+            await db.MessageFiles
+                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && pathsToMarkInQueue.Contains(f.RelativePath) && f.Tag == FileStateTag.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
         }
 
         // Include files attached to the last user message's active variant (Added files)
@@ -179,63 +186,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     }
 
     /// <summary>
-    ///     Resolves the feature flags that should be active for the prompt.
-    ///     Uses the context's accumulated features. When the last message is assistant,
-    ///     also applies the last user message variant's AddedFeatures / RemovedFeatures.
+    ///     Resolves the feature flags that should be active for the prompt
+    ///     by accumulating AddedFeatures from all active message variants.
     /// </summary>
     public async Task<FeatureFlags> ResolveFeaturesForPrompt(ChatContextService chatService, long contextId, bool includeVariantFeatures)
     {
-        using IServiceScope scope = scopeFactory.CreateScope();
-        var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-
-        ChatContext? context = await db.ChatContexts.FindAsync(contextId);
-        FeatureFlags contextBitfield = context?.Features ?? FeatureFlags.None;
-
-        List<ContextFeatureState> featureStates = await chatService.GetContextFeatureStates(contextId);
-
-        // For flags set in the context bitfield but missing a state row, create as Pending (legacy compat)
-        var missingStates = new List<(FeatureFlags Feature, FileStateTag Tag)>();
-        foreach (FeatureFlags flag in Enum.GetValues<FeatureFlags>())
-        {
-            if (flag == FeatureFlags.None) continue;
-            if (contextBitfield.HasFlag(flag) && featureStates.All(f => f.Feature != flag)) missingStates.Add((flag, FileStateTag.Pending));
-        }
-
-        if (missingStates.Count > 0)
-        {
-            await chatService.BatchSetContextFeatureStates(contextId, missingStates);
-            featureStates = await chatService.GetContextFeatureStates(contextId);
-        }
-
-        // Effective features: Pending or InQueue only (Added features are not re-included)
-        var features = FeatureFlags.None;
-        var toTransition = new List<(FeatureFlags Feature, FileStateTag Tag)>();
-
-        foreach (ContextFeatureState state in featureStates)
-            switch (state.Tag)
-            {
-                case FileStateTag.Pending:
-                    features |= state.Feature;
-                    toTransition.Add((state.Feature, FileStateTag.InQueue));
-                    break;
-                case FileStateTag.InQueue:
-                    features |= state.Feature;
-                    break;
-            }
-
-        if (toTransition.Count > 0) await chatService.BatchSetContextFeatureStates(contextId, toTransition);
-
-        // Apply features attached to the last user message's active variant
-        if (includeVariantFeatures)
-        {
-            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, contextId);
-            if (activeVariant != null)
-            {
-                features |= activeVariant.AddedFeatures;
-            }
-        }
-
-        return features;
+        return await chatService.GetAggregateFeatureStates(contextId);
     }
 
     public async Task AcknowledgePaste(long workspaceId)
@@ -244,29 +200,15 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (workspace == null) return;
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
-        List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
-        List<(string RelativePath, FileStateTag Tag)> toTransition = [.. contextStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Added))];
-        if (toTransition.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toTransition);
-        List<ContextFeatureState> contextFeatureStates = await chatService.GetContextFeatureStates(latestContext.Id);
-        List<(FeatureFlags Feature, FileStateTag Tag)> featureToTransition = [.. contextFeatureStates.Where(f => f.Tag == FileStateTag.InQueue).Select(f => (f.Feature, FileStateTag.Added))];
-        if (featureToTransition.Count > 0) await chatService.BatchSetContextFeatureStates(latestContext.Id, featureToTransition);
 
-        if (toTransition.Count > 0 || featureToTransition.Count > 0)
-        {
-            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
-            if (activeVariant != null)
-            {
-                foreach ((string relPath, _) in toTransition)
-                {
-                    if (activeVariant.Files.All(f => f.RelativePath != relPath)) db.MessageFiles.Add(new MessageFile { UserMessageVariantId = activeVariant.Id, RelativePath = relPath });
-                }
+        UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
+        if (activeVariant == null) return;
 
-                await db.SaveChangesAsync();
-            }
-        }
+        await db.MessageFiles
+            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
 
         _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
@@ -279,15 +221,21 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
-        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
-        List<ContextFileState> contextStates = await chatService.GetContextFileStates(latestContext.Id);
-        List<(string RelativePath, FileStateTag Tag)> toReset = [.. contextStates.Where(f => f.Tag == FileStateTag.Added || f.Tag == FileStateTag.InQueue).Select(f => (f.RelativePath, FileStateTag.Pending))];
-        if (toReset.Count > 0) await chatService.BatchSetContextFileStates(latestContext.Id, toReset);
-        List<ContextFeatureState> contextFeatureStates = await chatService.GetContextFeatureStates(latestContext.Id);
-        List<(FeatureFlags Feature, FileStateTag Tag)> featureToReset = [.. contextFeatureStates.Where(f => f.Tag == FileStateTag.Added || f.Tag == FileStateTag.InQueue).Select(f => (f.Feature, FileStateTag.Pending))];
-        if (featureToReset.Count > 0) await chatService.BatchSetContextFeatureStates(latestContext.Id, featureToReset);
+
+        List<long> activeVariantIds = await db.UserMessageVariants
+            .Where(v => v.UserMessage.ContextId == latestContext.Id && v.IsActive)
+            .Select(v => v.Id)
+            .ToListAsync();
+
+        if (activeVariantIds.Count > 0)
+        {
+            await db.MessageFiles
+                .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && (f.Tag == FileStateTag.InQueue || f.Tag == FileStateTag.Added))
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
+        }
+
         _ = hub.BroadcastAsync(NotificationEvents.PromptSessionReset, new { workspaceId });
     }
 
