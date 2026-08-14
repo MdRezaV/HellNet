@@ -800,6 +800,10 @@ public class ChatContextService
         if (previousActive != null)
         {
             await _db.MessageFeatures
+                .Where(f => f.UserMessageVariantId == variantId)
+                .ExecuteDeleteAsync();
+
+            await _db.MessageFeatures
                 .Where(f => f.UserMessageVariantId == previousActive.Id)
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.UserMessageVariantId, variantId));
         }
