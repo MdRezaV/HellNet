@@ -66,23 +66,7 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/context/update-features",
-            async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
-            {
-                try
-                {
-                    var body = await MessagePackHelper.ReadAsync<UpdateContextFeaturesRequest>(request);
-                    if (body.Id <= 0) return Results.BadRequest("Invalid context id");
-                    await chatService.UpdateContextFeatures(body.Id, body.Features);
-                    return MessagePackHelper.Empty();
-                }
-                catch (Exception ex)
-                {
-                    loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to update context features");
-                    return Results.StatusCode(500);
-                }
-            });
+        
 
         group.MapGet("/contexts",
             async (long? workspaceId, ChatContextService chatService, ILoggerFactory loggerFactory) =>
@@ -548,8 +532,12 @@ public static class ChatContextController
             {
                 try
                 {
-                    FeatureFlags aggregate = await chatService.GetAggregateFeatureStates(id);
-                    return MessagePackHelper.Result(new { features = (int)aggregate });
+                    List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(id);
+                    return MessagePackHelper.Result(states.Select(s => new
+                    {
+                        feature = (int)s.Feature,
+                        tag = (int)s.Tag
+                    }).ToList());
                 }
                 catch (Exception ex)
                 {
@@ -637,8 +625,7 @@ public static class ChatContextController
             subContextId = c.SubContextId,
             subContextType = (int)c.SubContextType,
             parentContextId = c.ParentContextId,
-            messagesPreview = c.MessagesPreview,
-            features = (int)c.Features
+            messagesPreview = c.MessagesPreview
         };
     }
 
@@ -664,7 +651,6 @@ public static class ChatContextController
             subContextType = (int)c.SubContextType,
             parentContextId = c.ParentContextId,
             messagesPreview = c.MessagesPreview,
-            features = (int)c.Features,
             messages = orderedMessages
         };
     }
@@ -712,7 +698,11 @@ public static class ChatContextController
             isActive = v.IsActive,
             createdAt = v.CreatedAt,
             text = v.Text,
-            addedFeatures = (int)v.AddedFeatures,
+            featureStates = v.FeatureStates.Select(f => new
+            {
+                feature = (int)f.Feature,
+                tag = (int)f.Tag
+            }).ToList(),
             files = v.Files.Select(f => new
             {
                 id = f.Id,
@@ -764,7 +754,6 @@ public static class ChatContextController
         FileStateTag DirStructureTag = FileStateTag.Pending,
         string? MessagesPreview = null);
 
-    public record UpdateContextFeaturesRequest(long Id, FeatureFlags Features);
 
     public record AddMessageRequest(
         long ContextId,

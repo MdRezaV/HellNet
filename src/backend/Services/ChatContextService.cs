@@ -10,6 +10,7 @@ namespace Hell.Backend.Services;
 public record ContentBlockInput(ContentBlockType BlockType, string Data, string SearchText);
 
 public record MessageFileInput(string RelativePath, FileStateTag Tag = FileStateTag.Pending);
+public record MessageFeatureInput(FeatureFlags Feature, FileStateTag Tag = FileStateTag.Pending);
 
 /// <summary>
 ///     Discriminated wrapper for returning user and assistant messages in a single ordered list.
@@ -156,6 +157,9 @@ public class ChatContextService
             .Include(c => c.UserMessages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.Files)
+            .Include(c => c.UserMessages)
+            .ThenInclude(m => m.Variants)
+            .ThenInclude(v => v.FeatureStates)
             .Include(c => c.AssistantMessages)
             .ThenInclude(m => m.Variants)
             .ThenInclude(v => v.ContentBlocks)
@@ -482,7 +486,7 @@ public class ChatContextService
     /// </summary>
     public async Task<long> EditUserMessage(long userMessageId, string text,
         List<MessageFileInput>? newFiles = null,
-        List<(FeatureFlags Feature, FileStateTag Tag)>? newFeatures = null)
+        List<MessageFeatureInput>? newFeatures = null)
     {
         UserMessage? message = await _db.UserMessages
             .Include(m => m.Variants)
@@ -522,12 +526,12 @@ public class ChatContextService
 
         if (newFeatures != null)
         {
-            foreach ((FeatureFlags feature, FileStateTag tag) in newFeatures)
+            foreach (MessageFeatureInput feature in newFeatures)
                 _db.MessageFeatures.Add(new MessageFeature
                 {
                     UserMessageVariantId = newVariant.Id,
-                    Feature = feature,
-                    Tag = tag
+                    Feature = feature.Feature,
+                    Tag = feature.Tag
                 });
             await _db.SaveChangesAsync();
         }
