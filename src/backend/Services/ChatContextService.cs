@@ -9,7 +9,7 @@ namespace Hell.Backend.Services;
 
 public record ContentBlockInput(ContentBlockType BlockType, string Data, string SearchText);
 
-public record MessageFileInput(string RelativePath);
+public record MessageFileInput(string RelativePath, FileStateTag Tag = FileStateTag.Pending);
 
 /// <summary>
 ///     Discriminated wrapper for returning user and assistant messages in a single ordered list.
@@ -237,13 +237,7 @@ public class ChatContextService
         if (assistantMessageIds.Count > 0)
             await _db.AssistantMessages.Where(m => assistantMessageIds.Contains(m.Id)).ExecuteDeleteAsync();
 
-        // Delete context-level states
-        await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId)
-            .ExecuteDeleteAsync();
-        await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId)
-            .ExecuteDeleteAsync();
+
     }
 
     public async Task<List<ChatContext>> GetSubTasks(long parentContextId)
@@ -381,11 +375,21 @@ public class ChatContextService
             }
 
             targetContextId = await CreateChatContext(workspaceId, DeriveContextTitle(userMessage), workspace.Mode);
-            await CopyWorkspaceFileStatesToContext(workspaceId, targetContextId);
-            await CopyWorkspaceFeatureStatesToContext(workspaceId, targetContextId);
         }
 
         long messageId = await AddUserMessage(targetContextId, userMessage);
+
+        if (contextId is not > 0)
+        {
+            UserMessageVariant? firstVariant = await _db.UserMessageVariants
+                .Where(v => v.UserMessageId == messageId && v.IsActive)
+                .FirstOrDefaultAsync();
+            if (firstVariant != null)
+            {
+                await MoveWorkspaceFileStatesToVariant(workspaceId, firstVariant.Id);
+                await MoveWorkspaceFeatureStatesToVariant(workspaceId, firstVariant.Id);
+            }
+        }
 
         return (targetContextId, messageId);
     }
@@ -435,7 +439,8 @@ public class ChatContextService
             _db.MessageFiles.Add(new MessageFile
             {
                 UserMessageVariantId = variantId,
-                RelativePath = file.RelativePath
+                RelativePath = file.RelativePath,
+                Tag = file.Tag
             });
 
         await _db.SaveChangesAsync();
@@ -451,7 +456,8 @@ public class ChatContextService
             _db.MessageFiles.Add(new MessageFile
             {
                 UserMessageVariantId = targetVariantId,
-                RelativePath = file.RelativePath
+                RelativePath = file.RelativePath,
+                Tag = file.Tag
             });
 
         await _db.SaveChangesAsync();
@@ -755,6 +761,14 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
         await TouchContext(variant.UserMessage.ContextId);
+
+        long workspaceId = await _db.ChatContexts
+            .Where(c => c.Id == variant.UserMessage.ContextId)
+            .Select(c => c.WorkspaceId)
+            .FirstOrDefaultAsync();
+        if (workspaceId > 0)
+            await RefreshWorkspaceFileStateCache(workspaceId, variant.UserMessage.ContextId);
+
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.UserMessageId });
     }
 
@@ -855,48 +869,16 @@ public class ChatContextService
 
         await AddBlocksToAssistantVariant(newVariant.Id, parseResult.Blocks);
 
-        // 4. Query InQueue context file states for this context
-        List<ContextFileState> inQueueFiles = await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId && f.Tag == FileStateTag.InQueue)
+        // 4. Transition InQueue MessageFile entries to Added on the active user variant
+        List<MessageFile> inQueueFiles = await _db.MessageFiles
+            .Where(f => f.UserMessageVariantId == userActiveVariant.Id && f.Tag == FileStateTag.InQueue)
             .ToListAsync();
 
-        // 5. Transition InQueue → Added
-        foreach (ContextFileState fileState in inQueueFiles)
-            fileState.Tag = FileStateTag.Added;
+        foreach (MessageFile file in inQueueFiles)
+            file.Tag = FileStateTag.Added;
 
-        List<ContextFeatureState> inQueueFeatureStates = await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId && f.Tag == FileStateTag.InQueue)
-            .ToListAsync();
-
-        foreach (ContextFeatureState featureState in inQueueFeatureStates)
-            featureState.Tag = FileStateTag.Added;
-
-        if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
+        if (inQueueFiles.Count > 0)
             await _db.SaveChangesAsync();
-
-        // 6. Attach files/features to the user message's active variant
-        if (inQueueFiles.Count > 0 || inQueueFeatureStates.Count > 0)
-        {
-            foreach (ContextFileState fileState in inQueueFiles)
-            {
-                if (!userActiveVariant.Files.Any(f => f.RelativePath == fileState.RelativePath))
-                    _db.MessageFiles.Add(new MessageFile
-                    {
-                        UserMessageVariantId = userActiveVariant.Id,
-                        RelativePath = fileState.RelativePath
-                    });
-            }
-
-            if (inQueueFeatureStates.Count > 0)
-            {
-                FeatureFlags added = FeatureFlags.None;
-                foreach (ContextFeatureState featureState in inQueueFeatureStates)
-                    added |= featureState.Feature;
-                userActiveVariant.AddedFeatures |= added;
-            }
-
-            await _db.SaveChangesAsync();
-        }
 
         await TouchContext(contextId);
         _ = _hub.BroadcastAsync(NotificationEvents.AIVariantCreated, new { variantId = newVariant.Id, messageId = userMessageId, contextId });
@@ -1160,7 +1142,29 @@ public class ChatContextService
         long contextId = await GetContextIdForBlock(block);
         if (contextId == 0) return false;
 
-        await SetContextFileState(contextId, data.Path, FileStateTag.Pending);
+        UserMessage? lastUserMsg = await _db.UserMessages
+            .Include(m => m.Variants)
+            .Where(m => m.ContextId == contextId)
+            .OrderByDescending(m => m.OrderIndex)
+            .FirstOrDefaultAsync();
+        if (lastUserMsg == null) return false;
+
+        UserMessageVariant? activeVariant = lastUserMsg.Variants.FirstOrDefault(v => v.IsActive);
+        if (activeVariant == null) return false;
+
+        bool alreadyExists = await _db.MessageFiles
+            .AnyAsync(f => f.UserMessageVariantId == activeVariant.Id && f.RelativePath == data.Path);
+        if (!alreadyExists)
+        {
+            _db.MessageFiles.Add(new MessageFile
+            {
+                UserMessageVariantId = activeVariant.Id,
+                RelativePath = data.Path,
+                Tag = FileStateTag.Pending
+            });
+            await _db.SaveChangesAsync();
+        }
+
         return true;
     }
 
@@ -1565,92 +1569,102 @@ public class ChatContextService
     // ── Context File States ──────────────────────────────────────────
 
     /// <summary>
-    ///     Copies all workspace-level file states (ChatContextId == 0) into context-level states.
+    ///     Moves all workspace-level file states into the specified variant as MessageFile rows,
+    ///     then clears the workspace file states.
     /// </summary>
-    public async Task CopyWorkspaceFileStatesToContext(long workspaceId, long contextId)
+    private async Task MoveWorkspaceFileStatesToVariant(long workspaceId, long variantId)
     {
         List<ContextFileState> wsStates = await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .Where(f => f.WorkspaceId == workspaceId)
             .ToListAsync();
-        HashSet<string> existingPaths = (await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId)
+
+        if (wsStates.Count == 0) return;
+
+        HashSet<string> existingPaths = (await _db.MessageFiles
+            .Where(f => f.UserMessageVariantId == variantId)
             .Select(f => f.RelativePath)
             .ToListAsync())
             .ToHashSet();
+
         foreach (ContextFileState ws in wsStates)
         {
             if (existingPaths.Contains(ws.RelativePath)) continue;
-            _db.ContextFileStates.Add(new ContextFileState
+            _db.MessageFiles.Add(new MessageFile
             {
-                WorkspaceId = workspaceId,
-                ChatContextId = contextId,
+                UserMessageVariantId = variantId,
                 RelativePath = ws.RelativePath,
-                Tag = FileStateTag.Pending
+                Tag = ws.Tag
             });
         }
+
+        _db.ContextFileStates.RemoveRange(wsStates);
         await _db.SaveChangesAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFileStatesCopiedToContext, new { contextId, workspaceId });
     }
 
-    public async Task<List<ContextFileState>> GetContextFileStates(long contextId)
+    /// <summary>
+    ///     Walks all user messages in OrderIndex order, picks the active variant for each,
+    ///     and collects MessageFile entries. Later variants override earlier ones for the same path.
+    /// </summary>
+    public async Task<List<(string RelativePath, FileStateTag Tag)>> GetAggregateFileStates(long contextId)
     {
-        return await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId)
+        List<UserMessage> userMessages = await _db.UserMessages
+            .Include(m => m.Variants.Where(v => v.IsActive))
+            .ThenInclude(v => v.Files)
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
             .ToListAsync();
+
+        var fileMap = new Dictionary<string, FileStateTag>();
+        foreach (UserMessage msg in userMessages)
+        {
+            UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (active == null) continue;
+            foreach (MessageFile file in active.Files)
+                fileMap[file.RelativePath] = file.Tag;
+        }
+
+        return fileMap.Select(kv => (kv.Key, kv.Value)).ToList();
     }
 
-    public async Task SetContextFileState(long contextId, string relativePath, FileStateTag tag)
+    public async Task SetWorkspaceFileState(long workspaceId, string relativePath, FileStateTag tag)
     {
         ContextFileState? existing = await _db.ContextFileStates
-            .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
+            .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relativePath);
         if (existing != null)
         {
             existing.Tag = tag;
         }
         else
         {
-            long workspaceId = await _db.ChatContexts
-                .Where(c => c.Id == contextId)
-                .Select(c => c.WorkspaceId)
-                .FirstOrDefaultAsync();
-
-            if (workspaceId == 0) return;
             _db.ContextFileStates.Add(new ContextFileState
-                { WorkspaceId = workspaceId, ChatContextId = contextId, RelativePath = relativePath, Tag = tag });
+                { WorkspaceId = workspaceId, RelativePath = relativePath, Tag = tag });
         }
 
         await _db.SaveChangesAsync();
     }
 
-    public async Task BatchSetContextFileStates(long contextId, List<(string RelativePath, FileStateTag Tag)> states)
+    public async Task BatchSetWorkspaceFileStates(long workspaceId, List<(string RelativePath, FileStateTag Tag)> states)
     {
-        long workspaceId = await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .Select(c => c.WorkspaceId)
-            .FirstOrDefaultAsync();
-
-        if (workspaceId == 0) return;
         foreach ((string relPath, FileStateTag tag) in states)
         {
             ContextFileState? existing = await _db.ContextFileStates
-                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relPath);
+                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == relPath);
             if (existing != null)
                 existing.Tag = tag;
             else
                 _db.ContextFileStates.Add(new ContextFileState
-                    { WorkspaceId = workspaceId, ChatContextId = contextId, RelativePath = relPath, Tag = tag });
+                    { WorkspaceId = workspaceId, RelativePath = relPath, Tag = tag });
         }
 
         await _db.SaveChangesAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchSet, new { contextId });
     }
 
-    public async Task BatchRemoveContextFileStates(long contextId, List<string> relativePaths)
+    public async Task BatchRemoveWorkspaceFileStates(long workspaceId, List<string> relativePaths)
     {
         await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId && relativePaths.Contains(f.RelativePath))
+            .Where(f => f.WorkspaceId == workspaceId && relativePaths.Contains(f.RelativePath))
             .ExecuteDeleteAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesBatchRemoved, new { contextId });
     }
 
     public async Task CopyContextFileStatesToWorkspace(long contextId)
@@ -1662,223 +1676,103 @@ public class ChatContextService
 
         if (workspaceId == 0) return;
 
-        List<ContextFileState> contextStates = await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId)
-            .ToListAsync();
-
-        List<string> contextPaths = contextStates.Select(f => f.RelativePath).ToList();
-
-        List<ContextFileState> workspaceStates = await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
-            .ToListAsync();
-
-        List<ContextFileState> toRemove = workspaceStates
-            .Where(ws => !contextPaths.Contains(ws.RelativePath))
-            .ToList();
-        if (toRemove.Count > 0)
-            _db.ContextFileStates.RemoveRange(toRemove);
-
-        Dictionary<string, ContextFileState> wsMap = workspaceStates
-            .Where(ws => contextPaths.Contains(ws.RelativePath))
-            .ToDictionary(ws => ws.RelativePath);
-
-        foreach (ContextFileState ctx in contextStates)
-        {
-            if (wsMap.TryGetValue(ctx.RelativePath, out ContextFileState? existing))
-            {
-                existing.Tag = FileStateTag.Pending;
-            }
-            else
-            {
-                _db.ContextFileStates.Add(new ContextFileState
-                {
-                    WorkspaceId = workspaceId,
-                    ChatContextId = 0,
-                    RelativePath = ctx.RelativePath,
-                    Tag = FileStateTag.Pending
-                });
-            }
-        }
-
-        await _db.SaveChangesAsync();
+        await RefreshWorkspaceFileStateCache(workspaceId, contextId);
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesCopiedToWorkspace, new { contextId, workspaceId });
     }
 
-    public async Task<(bool Success, string? Error)> ToggleContextFileState(
-        long contextId, string relativePath, bool isDirectory, bool isChecked, FileSystemService fs)
+    private async Task RefreshWorkspaceFileStateCache(long workspaceId, long contextId)
     {
-        long workspaceId = await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .Select(c => c.WorkspaceId)
-            .FirstOrDefaultAsync();
+        List<(string RelativePath, FileStateTag Tag)> aggregate = await GetAggregateFileStates(contextId);
 
-        string? workspacePath = await GetWorkspacePath(workspaceId);
-        if (workspacePath == null) return (false, "Workspace not found");
+        await _db.ContextFileStates
+            .Where(f => f.WorkspaceId == workspaceId)
+            .ExecuteDeleteAsync();
 
-        if (isChecked)
-        {
-            if (isDirectory)
+        foreach ((string path, FileStateTag tag) in aggregate)
+            _db.ContextFileStates.Add(new ContextFileState
             {
-                List<string> files = fs.ListFilesInDirectory(workspacePath, relativePath);
-                List<ContextFileState> existingStates = await _db.ContextFileStates
-                    .Where(f => f.ChatContextId == contextId && files.Contains(f.RelativePath))
-                    .ToListAsync();
-                Dictionary<string, ContextFileState> stateMap = existingStates.ToDictionary(f => f.RelativePath);
+                WorkspaceId = workspaceId,
+                RelativePath = path,
+                Tag = tag
+            });
 
-                foreach (string file in files)
-                {
-                    if (stateMap.TryGetValue(file, out ContextFileState? state))
-                    {
-                        if (state.Tag == FileStateTag.Added) continue;
-                        state.Tag = FileStateTag.Pending;
-                    }
-                    else
-                    {
-                        _db.ContextFileStates.Add(new ContextFileState
-                        {
-                            WorkspaceId = workspaceId, ChatContextId = contextId,
-                            RelativePath = file, Tag = FileStateTag.Pending
-                        });
-                    }
-                }
-            }
-            else
-            {
-                ContextFileState? existing = await _db.ContextFileStates
-                    .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
-
-                if (existing != null)
-                {
-                    if (existing.Tag != FileStateTag.Added)
-                        existing.Tag = FileStateTag.Pending;
-                }
-                else
-                {
-                    _db.ContextFileStates.Add(new ContextFileState
-                    {
-                        WorkspaceId = workspaceId, ChatContextId = contextId,
-                        RelativePath = relativePath, Tag = FileStateTag.Pending
-                    });
-                }
-            }
-
-            await _db.SaveChangesAsync();
-            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
-            return (true, null);
-        }
-
-        if (!isDirectory)
-        {
-            ContextFileState? existing = await _db.ContextFileStates
-                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.RelativePath == relativePath);
-
-            if (existing != null && existing.Tag == FileStateTag.Added)
-                return (false, "Cannot uncheck a file in Added state");
-
-            if (existing != null)
-            {
-                _db.ContextFileStates.Remove(existing);
-                await _db.SaveChangesAsync();
-            }
-
-            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
-            return (true, null);
-        }
-
-        List<string> dirFiles = fs.ListFilesInDirectory(workspacePath, relativePath);
-        if (dirFiles.Count == 0)
-        {
-            _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
-            return (true, null);
-        }
-
-        List<ContextFileState> dirStates = await _db.ContextFileStates
-            .Where(f => f.ChatContextId == contextId && dirFiles.Contains(f.RelativePath))
-            .ToListAsync();
-
-        Dictionary<string, FileStateTag> tagMap = dirStates.ToDictionary(f => f.RelativePath, f => f.Tag);
-        bool allAdded = dirFiles.All(f => tagMap.TryGetValue(f, out FileStateTag tag) && tag == FileStateTag.Added);
-
-        if (allAdded)
-            return (false, "Cannot uncheck: all files in directory are in Added state");
-
-        List<ContextFileState> toRemove = dirStates.Where(f => f.Tag != FileStateTag.Added).ToList();
-        _db.ContextFileStates.RemoveRange(toRemove);
         await _db.SaveChangesAsync();
-
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStateToggled, new { contextId, relativePath });
-        return (true, null);
     }
+
+
 
     // ── Context Feature States ─────────────────────────────────────
 
-    public async Task<List<ContextFeatureState>> GetContextFeatureStates(long contextId)
+    /// <summary>
+    ///     Walks all user messages in OrderIndex order, picks the active variant for each,
+    ///     and accumulates AddedFeatures.
+    /// </summary>
+    public async Task<FeatureFlags> GetAggregateFeatureStates(long contextId)
     {
-        return await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId)
+        List<UserMessage> userMessages = await _db.UserMessages
+            .Include(m => m.Variants.Where(v => v.IsActive))
+            .AsSplitQuery()
+            .Where(m => m.ContextId == contextId)
+            .OrderBy(m => m.OrderIndex)
             .ToListAsync();
+
+        FeatureFlags accumulated = FeatureFlags.None;
+        foreach (UserMessage msg in userMessages)
+        {
+            UserMessageVariant? active = msg.Variants.FirstOrDefault(v => v.IsActive);
+            if (active == null) continue;
+            accumulated |= active.AddedFeatures;
+        }
+
+        return accumulated;
     }
 
-    public async Task BatchSetContextFeatureStates(long contextId,
+    public async Task BatchSetWorkspaceFeatureStates(long workspaceId,
         List<(FeatureFlags Feature, FileStateTag Tag)> states)
     {
-        long workspaceId = await _db.ChatContexts
-            .Where(c => c.Id == contextId)
-            .Select(c => c.WorkspaceId)
-            .FirstOrDefaultAsync();
-
-        if (workspaceId == 0) return;
         foreach ((FeatureFlags feature, FileStateTag tag) in states)
         {
             ContextFeatureState? existing = await _db.ContextFeatureStates
-                .FirstOrDefaultAsync(f => f.ChatContextId == contextId && f.Feature == feature);
+                .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.Feature == feature);
             if (existing != null)
                 existing.Tag = tag;
             else
                 _db.ContextFeatureStates.Add(new ContextFeatureState
-                    { WorkspaceId = workspaceId, ChatContextId = contextId, Feature = feature, Tag = tag });
+                    { WorkspaceId = workspaceId, Feature = feature, Tag = tag });
         }
 
         await _db.SaveChangesAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesBatchSet, new { contextId });
     }
 
-    public async Task BatchRemoveContextFeatureStates(long contextId, List<FeatureFlags> features)
+    public async Task BatchRemoveWorkspaceFeatureStates(long workspaceId, List<FeatureFlags> features)
     {
         await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId && features.Contains(f.Feature))
+            .Where(f => f.WorkspaceId == workspaceId && features.Contains(f.Feature))
             .ExecuteDeleteAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesBatchRemoved, new { contextId });
     }
 
     /// <summary>
-    ///     Copies all workspace-level feature states (ChatContextId == 0) into context-level states.
+    ///     Moves all workspace-level feature states into the specified variant's AddedFeatures,
+    ///     then clears the workspace feature states.
     /// </summary>
-    public async Task CopyWorkspaceFeatureStatesToContext(long workspaceId, long contextId)
+    private async Task MoveWorkspaceFeatureStatesToVariant(long workspaceId, long variantId)
     {
         List<ContextFeatureState> wsStates = await _db.ContextFeatureStates
-            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
+            .Where(f => f.WorkspaceId == workspaceId)
             .ToListAsync();
-        HashSet<FeatureFlags> existingFeatures = (await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId)
-            .Select(f => f.Feature)
-            .ToListAsync())
-            .ToHashSet();
-        foreach (ContextFeatureState ws in wsStates)
-        {
-            if (existingFeatures.Contains(ws.Feature)) continue;
-            _db.ContextFeatureStates.Add(new ContextFeatureState
-            {
-                WorkspaceId = workspaceId,
-                ChatContextId = contextId,
-                Feature = ws.Feature,
-                Tag = FileStateTag.Pending
-            });
-        }
 
+        if (wsStates.Count == 0) return;
+
+        UserMessageVariant? variant = await _db.UserMessageVariants.FindAsync(variantId);
+        if (variant == null) return;
+
+        FeatureFlags features = FeatureFlags.None;
+        foreach (ContextFeatureState ws in wsStates)
+            features |= ws.Feature;
+
+        variant.AddedFeatures |= features;
+        _db.ContextFeatureStates.RemoveRange(wsStates);
         await _db.SaveChangesAsync();
-        _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceFeatureStatesCopiedToContext,
-            new { contextId, workspaceId });
     }
 
     public async Task CopyContextFeatureStatesToWorkspace(long contextId)
@@ -1890,45 +1784,30 @@ public class ChatContextService
 
         if (workspaceId == 0) return;
 
-        List<ContextFeatureState> contextStates = await _db.ContextFeatureStates
-            .Where(f => f.ChatContextId == contextId)
-            .ToListAsync();
+        FeatureFlags aggregate = await GetAggregateFeatureStates(contextId);
 
-        List<FeatureFlags> contextFeatures = contextStates.Select(f => f.Feature).ToList();
+        await _db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == workspaceId)
+            .ExecuteDeleteAsync();
 
-        List<ContextFeatureState> workspaceStates = await _db.ContextFeatureStates
-            .Where(f => f.WorkspaceId == workspaceId && f.ChatContextId == 0)
-            .ToListAsync();
-
-        List<ContextFeatureState> toRemove = workspaceStates
-            .Where(ws => !contextFeatures.Contains(ws.Feature))
-            .ToList();
-        if (toRemove.Count > 0)
-            _db.ContextFeatureStates.RemoveRange(toRemove);
-
-        Dictionary<FeatureFlags, ContextFeatureState> wsMap = workspaceStates
-            .Where(ws => contextFeatures.Contains(ws.Feature))
-            .ToDictionary(ws => ws.Feature);
-
-        foreach (ContextFeatureState ctx in contextStates)
+        foreach (FeatureFlags flag in Enum.GetValues<FeatureFlags>())
         {
-            if (wsMap.TryGetValue(ctx.Feature, out ContextFeatureState? existing))
-            {
-                existing.Tag = FileStateTag.Pending;
-            }
-            else
-            {
+            if (flag == FeatureFlags.None) continue;
+            if (aggregate.HasFlag(flag))
                 _db.ContextFeatureStates.Add(new ContextFeatureState
                 {
                     WorkspaceId = workspaceId,
-                    ChatContextId = 0,
-                    Feature = ctx.Feature,
+                    Feature = flag,
                     Tag = FileStateTag.Pending
                 });
-            }
         }
 
         await _db.SaveChangesAsync();
+
+        await _db.ChatContexts
+            .Where(c => c.Id == contextId)
+            .ExecuteUpdateAsync(s => s.SetProperty(c => c.Features, aggregate));
+
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesCopiedToWorkspace,
             new { contextId, workspaceId });
     }

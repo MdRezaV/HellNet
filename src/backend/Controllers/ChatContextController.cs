@@ -463,7 +463,7 @@ public static class ChatContextController
             {
                 try
                 {
-                    List<ContextFileState> states = await chatService.GetContextFileStates(id);
+                    List<(string RelativePath, FileStateTag Tag)> states = await chatService.GetAggregateFileStates(id);
                     return MessagePackHelper.Result(states.Select(s => new
                     {
                         relativePath = s.RelativePath,
@@ -478,29 +478,7 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/context/{id}/file-state/toggle",
-            async (long id, HttpRequest request, ChatContextService chatService, FileSystemService fs,
-                ILoggerFactory loggerFactory) =>
-            {
-                try
-                {
-                    var body = await MessagePackHelper.ReadAsync<ToggleContextFileStateRequest>(request);
-                    if (string.IsNullOrWhiteSpace(body.RelativePath))
-                        return Results.BadRequest("RelativePath is required");
 
-                    (bool success, string? error) = await chatService.ToggleContextFileState(
-                        id, body.RelativePath, body.IsDirectory, body.IsChecked, fs);
-
-                    if (!success) return Results.Conflict(new { error });
-                    return MessagePackHelper.Empty();
-                }
-                catch (Exception ex)
-                {
-                    loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to toggle file state for context {ContextId}", id);
-                    return Results.StatusCode(500);
-                }
-            });
 
         group.MapPost("/context/{id}/file-state/batch-remove",
             async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
@@ -510,7 +488,9 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFileStatesRequest>(request);
                     if (body.RelativePaths == null || body.RelativePaths.Count == 0)
                         return Results.BadRequest("RelativePaths are required");
-                    await chatService.BatchRemoveContextFileStates(id, body.RelativePaths);
+                    ChatContext? ctx = await chatService.GetChatContext(id);
+                    if (ctx == null) return Results.NotFound();
+                    await chatService.BatchRemoveWorkspaceFileStates(ctx.WorkspaceId, body.RelativePaths);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
@@ -537,23 +517,7 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/context/{id}/file-states/copy-from-workspace",
-            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
-            {
-                try
-                {
-                    ChatContext? context = await chatService.GetChatContext(id);
-                    if (context == null) return Results.NotFound();
-                    await chatService.CopyWorkspaceFileStatesToContext(context.WorkspaceId, id);
-                    return MessagePackHelper.Empty();
-                }
-                catch (Exception ex)
-                {
-                    loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to copy workspace file states to context {ContextId}", id);
-                    return Results.StatusCode(500);
-                }
-            });
+
 
         group.MapPost("/context/{id}/file-state/batch-set",
             async (long id, HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
@@ -563,7 +527,9 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchSetContextFileStatesRequest>(request);
                     if (body.States == null || body.States.Count == 0)
                         return Results.BadRequest("States are required");
-                    await chatService.BatchSetContextFileStates(id,
+                    ChatContext? ctx = await chatService.GetChatContext(id);
+                    if (ctx == null) return Results.NotFound();
+                    await chatService.BatchSetWorkspaceFileStates(ctx.WorkspaceId,
                         [.. body.States.Select(s => (s.RelativePath, s.Tag))]);
                     return MessagePackHelper.Empty();
                 }
@@ -582,12 +548,8 @@ public static class ChatContextController
             {
                 try
                 {
-                    List<ContextFeatureState> states = await chatService.GetContextFeatureStates(id);
-                    return MessagePackHelper.Result(states.Select(s => new
-                    {
-                        feature = (int)s.Feature,
-                        tag = (int)s.Tag
-                    }).ToList());
+                    FeatureFlags aggregate = await chatService.GetAggregateFeatureStates(id);
+                    return MessagePackHelper.Result(new { features = (int)aggregate });
                 }
                 catch (Exception ex)
                 {
@@ -605,7 +567,9 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchSetContextFeatureStatesRequest>(request);
                     if (body.States == null || body.States.Count == 0)
                         return Results.BadRequest("States are required");
-                    await chatService.BatchSetContextFeatureStates(id,
+                    ChatContext? ctx = await chatService.GetChatContext(id);
+                    if (ctx == null) return Results.NotFound();
+                    await chatService.BatchSetWorkspaceFeatureStates(ctx.WorkspaceId,
                         [.. body.States.Select(s => (s.Feature, s.Tag))]);
                     return MessagePackHelper.Empty();
                 }
@@ -625,7 +589,9 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<BatchRemoveContextFeatureStatesRequest>(request);
                     if (body.Features == null || body.Features.Count == 0)
                         return Results.BadRequest("Features are required");
-                    await chatService.BatchRemoveContextFeatureStates(id, body.Features);
+                    ChatContext? ctx = await chatService.GetChatContext(id);
+                    if (ctx == null) return Results.NotFound();
+                    await chatService.BatchRemoveWorkspaceFeatureStates(ctx.WorkspaceId, body.Features);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
@@ -652,23 +618,7 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/context/{id}/feature-states/copy-from-workspace",
-            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
-            {
-                try
-                {
-                    ChatContext? context = await chatService.GetChatContext(id);
-                    if (context == null) return Results.NotFound();
-                    await chatService.CopyWorkspaceFeatureStatesToContext(context.WorkspaceId, id);
-                    return MessagePackHelper.Empty();
-                }
-                catch (Exception ex)
-                {
-                    loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to copy workspace feature states to context {ContextId}", id);
-                    return Results.StatusCode(500);
-                }
-            });
+
     }
 
     // ── Mapping helpers ───────────────────────────────────────────────
@@ -766,7 +716,8 @@ public static class ChatContextController
             files = v.Files.Select(f => new
             {
                 id = f.Id,
-                relativePath = f.RelativePath
+                relativePath = f.RelativePath,
+                tag = (int)f.Tag
             }).ToList()
         };
     }
@@ -839,7 +790,7 @@ public static class ChatContextController
 
     public record MessageFileDto(string RelativePath);
 
-    public record ToggleContextFileStateRequest(string RelativePath, bool IsDirectory, bool IsChecked);
+
 
     public record BatchSetContextFileStatesRequest(List<ContextFileStateDto> States);
 
