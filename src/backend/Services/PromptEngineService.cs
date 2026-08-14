@@ -78,7 +78,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
-        string environment = BuildEnvironmentInfo();
+        string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, userMessage);
         var data = new Dictionary<string, object> { ["Context"] = contextSection };
         var settings = new RenderSettings();
@@ -383,11 +383,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return $"<environment>\n<os>{os}</os>\n<shell>{shell}</shell>\n</environment>";
     }
 
-    private static string FormatContext(string environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
+    private static string FormatContext(string? environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
     {
         var sb = new StringBuilder();
 
-        sb.Append(environment);
+        if (!string.IsNullOrWhiteSpace(environment))
+            sb.Append(environment);
 
         if (!string.IsNullOrWhiteSpace(projectMd))
         {
