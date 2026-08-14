@@ -49,16 +49,32 @@ public class FileReplaceBlock : IActionBlock
     public string Replace { get; set; } = "";
     public bool IsApplied { get; set; }
 
+    private static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n").Replace("\r", "\n");
+
     public Task Apply(string workspace, FileSystemService fs)
     {
         FileReadResult result = fs.ReadFileContent(workspace, Path);
         if (!result.Exists || result.Error || result.Content == null) return Task.CompletedTask;
 
-        int index = result.Content.IndexOf(Search, StringComparison.Ordinal);
-        if (index < 0) return Task.CompletedTask;
+        string content = result.Content;
+        int index = content.IndexOf(Search, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            string newContent = content[..index] + Replace + content[(index + Search.Length)..];
+            fs.WriteFile(workspace, Path, newContent);
+            IsApplied = true;
+            return Task.CompletedTask;
+        }
 
-        string newContent = result.Content[..index] + Replace + result.Content[(index + Search.Length)..];
-        fs.WriteFile(workspace, Path, newContent);
+        string normalizedContent = NormalizeLineEndings(content);
+        string normalizedSearch = NormalizeLineEndings(Search);
+        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedSearch);
+        if (match == null) return Task.CompletedTask;
+
+        string normalizedReplace = NormalizeLineEndings(Replace);
+        string newContent2 = normalizedContent[..match.Start] + normalizedReplace + normalizedContent[match.End..];
+        fs.WriteFile(workspace, Path, newContent2);
         IsApplied = true;
         return Task.CompletedTask;
     }
@@ -68,11 +84,24 @@ public class FileReplaceBlock : IActionBlock
         FileReadResult result = fs.ReadFileContent(workspace, Path);
         if (!result.Exists || result.Error || result.Content == null) return Task.CompletedTask;
 
-        int index = result.Content.IndexOf(Replace, StringComparison.Ordinal);
-        if (index < 0) return Task.CompletedTask;
+        string content = result.Content;
+        int index = content.IndexOf(Replace, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            string newContent = content[..index] + Search + content[(index + Replace.Length)..];
+            fs.WriteFile(workspace, Path, newContent);
+            IsApplied = false;
+            return Task.CompletedTask;
+        }
 
-        string newContent = result.Content[..index] + Search + result.Content[(index + Replace.Length)..];
-        fs.WriteFile(workspace, Path, newContent);
+        string normalizedContent = NormalizeLineEndings(content);
+        string normalizedReplace = NormalizeLineEndings(Replace);
+        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedReplace);
+        if (match == null) return Task.CompletedTask;
+
+        string normalizedSearch = NormalizeLineEndings(Search);
+        string newContent2 = normalizedContent[..match.Start] + normalizedSearch + normalizedContent[match.End..];
+        fs.WriteFile(workspace, Path, newContent2);
         IsApplied = false;
         return Task.CompletedTask;
     }
