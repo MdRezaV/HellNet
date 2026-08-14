@@ -1,3 +1,4 @@
+using System.Runtime.InteropServices;
 using System.Text;
 using Hell.Backend.Database;
 using Hell.Backend.Models;
@@ -76,7 +77,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
-        string contextSection = FormatContext(projectMdBody, dirStructure, files, userMessage);
+        string environment = BuildEnvironmentInfo();
+        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, userMessage);
         var data = new Dictionary<string, object> { ["Context"] = contextSection };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
@@ -310,12 +312,32 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return text.Replace("\r\n", "\n").Replace("\r", "\n");
     }
 
-    private static string FormatContext(string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
+    private static string BuildEnvironmentInfo()
+    {
+        string os;
+        if (RuntimeInformation.IsOSPlatform(OSPlatform.Windows))
+            os = "Windows";
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.OSX))
+            os = "Mac";
+        else if (RuntimeInformation.IsOSPlatform(OSPlatform.Linux))
+            os = "Linux";
+        else
+            os = "Unknown";
+
+        string shell = os == "Windows" ? "PowerShell" : "Bash";
+
+        return $"<environment>\n<os>{os}</os>\n<shell>{shell}</shell>\n</environment>";
+    }
+
+    private static string FormatContext(string environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
     {
         var sb = new StringBuilder();
 
+        sb.Append(environment);
+
         if (!string.IsNullOrWhiteSpace(projectMd))
         {
+            if (sb.Length > 0) sb.Append("\n\n");
             sb.Append("<project_md>\n");
             sb.Append(projectMd);
             sb.Append("\n</project_md>");
