@@ -197,7 +197,7 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<AddMessageRequest>(request);
                     if (body.ContextId <= 0) return Results.BadRequest("Invalid contextId");
                     List<MessageFileInput>? files = body.Files?
-                        .Select(f => new MessageFileInput(f.RelativePath))
+                        .Select(f => new MessageFileInput(f.RelativePath, f.Tag))
                         .ToList();
 
                     long messageId;
@@ -254,7 +254,7 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<EditMessageRequest>(request);
                     if (body.MessageId <= 0) return Results.BadRequest("Invalid messageId");
                     List<MessageFileInput>? files = body.Files?
-                        .Select(f => new MessageFileInput(f.RelativePath))
+                        .Select(f => new MessageFileInput(f.RelativePath, f.Tag))
                         .ToList();
 
                     long newVariantId;
@@ -426,7 +426,7 @@ public static class ChatContextController
                 {
                     var body = await MessagePackHelper.ReadAsync<AddMessageFilesRequest>(request);
                     if (body.Files == null || body.Files.Count == 0) return Results.BadRequest("Files are required");
-                    List<MessageFileInput> files = [.. body.Files.Select(f => new MessageFileInput(f.RelativePath))];
+                    List<MessageFileInput> files = [.. body.Files.Select(f => new MessageFileInput(f.RelativePath, f.Tag))];
 
                     await chatService.AddFilesToUserMessage(id, files);
 
@@ -788,7 +788,7 @@ public static class ChatContextController
 
     public record ContentBlockDto(ContentBlockType BlockType, string Data, string SearchText);
 
-    public record MessageFileDto(string RelativePath);
+    public record MessageFileDto(string RelativePath, FileStateTag Tag = FileStateTag.Pending);
 
 
 
