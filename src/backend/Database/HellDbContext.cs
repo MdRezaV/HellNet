@@ -114,7 +114,7 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<MessageFile>(entity =>
         {
             entity.HasIndex(e => e.UserMessageVariantId);
-            entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath, e.Tag }).IsUnique();
+            entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath }).IsUnique();
             entity.Property(e => e.UserMessageVariantId).IsRequired();
         });
 
