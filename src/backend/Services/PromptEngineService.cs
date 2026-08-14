@@ -159,6 +159,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             await db.MessageFiles
                 .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && pathsToMarkInQueue.Contains(f.RelativePath) && f.Tag == FileStateTag.Pending)
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
+
+            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId });
         }
 
         // Include files attached to the last user message's active variant (Added files)
