@@ -378,7 +378,7 @@ function useTypingAnimation(lines: string[], active: boolean): TypingResult {
 interface EditMessageProps {
     initialContent: string
     messageId: string
-    onEdit: (id: string, content: string) => void
+    onEdit: (id: string, content: string) => void | Promise<void>
     onCancelEdit: () => void
 }
 
@@ -449,7 +449,7 @@ const MessageBubble = memo(function MessageBubble({
     isEditing: boolean
     isCopied: boolean
     onVariantChange: (id: string, dir: 'prev' | 'next') => void
-    onEdit: (id: string, content: string) => void
+    onEdit: (id: string, content: string) => void | Promise<void>
     onStartEdit: (id: string) => void
     onCancelEdit: () => void
     onCopy: (id: string, content: string) => void
@@ -899,7 +899,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     onContextResolvedRef.current?.(ctxIdStr)
 
                     const userMessage: ChatMessage = {
-                        id: generateId(),
+                        id: String(sent.messageId),
                         role: 'user',
                         variants: [{content: description, timestamp: new Date()}],
                         activeVariant: 0
@@ -1013,7 +1013,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
 
         const userMessage: ChatMessage = {
-            id: generateId(),
+            id: String(result.messageId),
             role: 'user',
             variants: [{content: trimmed, timestamp: new Date()}],
             activeVariant: 0
@@ -1039,10 +1039,20 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setTimeout(() => onUserSendRef.current?.(), 0)
     }
 
-    const handleEditSave = useCallback((messageId: string, newContent: string): void => {
+    const handleEditSave = useCallback(async (messageId: string, newContent: string): Promise<void> => {
         const trimmed = newContent.trim()
         if (!trimmed) return
         setEditingId(null)
+
+        const parsedId = parseInt(messageId, 10)
+        if (!Number.isNaN(parsedId)) {
+            try {
+                await apiPost('/chat/message/edit', { MessageId: parsedId, Role: 0, Text: trimmed })
+            } catch (e) {
+                console.error('Failed to save edit to backend:', e)
+            }
+        }
+
         setIsAwaitingResponse(true)
         const prev = messagesRef.current
         const idx = prev.findIndex((m) => m.id === messageId)
@@ -1146,7 +1156,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     onContextResolvedRef.current?.(ctxIdStr)
 
     const userMessage: ChatMessage = {
-      id: generateId(),
+      id: String(result.messageId),
       role: 'user',
       variants: [{ content: 'Continue', timestamp: new Date() }],
       activeVariant: 0
