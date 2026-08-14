@@ -114,13 +114,13 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<MessageFile>(entity =>
         {
             entity.HasIndex(e => e.UserMessageVariantId);
-            entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath }).IsUnique();
+            entity.HasIndex(e => new { e.UserMessageVariantId, e.RelativePath, e.Tag }).IsUnique();
             entity.Property(e => e.UserMessageVariantId).IsRequired();
         });
 
         modelBuilder.Entity<ContextFileState>(entity =>
         {
-            entity.HasKey(e => new { e.WorkspaceId, e.ChatContextId, e.RelativePath });
+            entity.HasKey(e => new { e.WorkspaceId, e.RelativePath });
         });
 
         modelBuilder.Entity<ContextExpandedDir>(entity =>
@@ -130,7 +130,7 @@ public class HellDbContext : DbContext
 
         modelBuilder.Entity<ContextFeatureState>(entity =>
         {
-            entity.HasKey(e => new { e.WorkspaceId, e.ChatContextId, e.Feature });
+            entity.HasKey(e => new { e.WorkspaceId, e.Feature });
         });
     }
 }
