@@ -49,12 +49,6 @@ public class ChatContext
     [StringLength(512)]
     public string MessagesPreview { get; set; } = "";
 
-    /// <summary>
-    ///     Current set of enabled features for this chat context.
-    ///     Tracks the accumulated feature state as messages are added.
-    /// </summary>
-    public FeatureFlags Features { get; set; } = FeatureFlags.None;
-
     [ForeignKey(nameof(WorkspaceId))] public Workspace Workspace { get; set; } = null!;
 
     [ForeignKey(nameof(ParentContextId))] public ChatContext? ParentContext { get; set; }

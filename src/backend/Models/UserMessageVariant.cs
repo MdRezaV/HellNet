@@ -32,12 +32,9 @@ public class UserMessageVariant
     /// <summary>The user's message text content.</summary>
     public string Text { get; set; } = "";
 
-    /// <summary>
-    ///     Features newly enabled at this variant (positive diff relative to previous state).
-    /// </summary>
-    public FeatureFlags AddedFeatures { get; set; } = FeatureFlags.None;
-
     [ForeignKey(nameof(UserMessageId))] public UserMessage UserMessage { get; set; } = null!;
+
+    public ICollection<MessageFeature> FeatureStates { get; set; } = new List<MessageFeature>();
 
     public ICollection<MessageFile> Files { get; set; } = new List<MessageFile>();
 }
