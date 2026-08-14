@@ -11,11 +11,11 @@ export async function fetchChatModes(): Promise<ChatModeInfo[]> {
 
 export async function buildPrompt(
   workspaceId: number,
-  contextId: number
+  contextId?: number | null
 ): Promise<{ prompt: string; contextId: number }> {
   return await apiPost<{ prompt: string; contextId: number }>('/prompt/build', {
     WorkspaceId: workspaceId,
-    ContextId: contextId
+    ContextId: contextId ?? null
   })
 }
 

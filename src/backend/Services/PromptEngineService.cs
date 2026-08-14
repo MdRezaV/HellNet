@@ -22,11 +22,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     public async Task<(string? Prompt, long ContextId)> BuildPrompt(BuildPromptRequest request)
     {
-        if (!request.ContextId.HasValue || request.ContextId.Value <= 0) return (null, 0);
-
         using IServiceScope scope = scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+
+        if (!request.ContextId.HasValue || request.ContextId.Value <= 0)
+            return await BuildPromptFromWorkspaceState(request, db);
 
         ChatContext? context = await db.ChatContexts.FindAsync(request.ContextId.Value);
         if (context == null)
@@ -84,6 +85,95 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
 
         return (prompt, contextId);
+    }
+
+    private async Task<(string? Prompt, long ContextId)> BuildPromptFromWorkspaceState(BuildPromptRequest request, HellDbContext db)
+    {
+        Workspace? workspace = await db.Workspaces.FindAsync(request.WorkspaceId);
+        if (workspace == null)
+        {
+            logger.LogWarning("BuildPromptFromWorkspaceState: workspace {WorkspaceId} not found", request.WorkspaceId);
+            return (null, 0);
+        }
+
+        string workspacePath = workspace.Path;
+
+        List<ContextFeatureState> featureStates = await db.ContextFeatureStates
+            .Where(f => f.WorkspaceId == request.WorkspaceId)
+            .ToListAsync();
+
+        FeatureFlags features = (FeatureFlags)0;
+        foreach (ContextFeatureState fs in featureStates)
+            if (fs.Tag is FileStateTag.Pending or FileStateTag.InQueue or FileStateTag.Added)
+                features |= fs.Feature;
+
+        List<ContextFileState> fileStates = await db.ContextFileStates
+            .Where(f => f.WorkspaceId == request.WorkspaceId)
+            .ToListAsync();
+
+        var pathsToInclude = new List<string>();
+        var pathsToMarkInQueue = new List<string>();
+
+        foreach (ContextFileState fs in fileStates)
+            switch (fs.Tag)
+            {
+                case FileStateTag.Pending:
+                    pathsToMarkInQueue.Add(fs.RelativePath);
+                    pathsToInclude.Add(fs.RelativePath);
+                    break;
+                case FileStateTag.InQueue:
+                    pathsToInclude.Add(fs.RelativePath);
+                    break;
+            }
+
+        if (pathsToMarkInQueue.Count > 0)
+        {
+            await db.ContextFileStates
+                .Where(f => f.WorkspaceId == request.WorkspaceId && pathsToMarkInQueue.Contains(f.RelativePath) && f.Tag == FileStateTag.Pending)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
+
+            _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId = request.WorkspaceId });
+        }
+
+        var files = new List<FileContextDto>();
+        foreach (string relPath in pathsToInclude)
+        {
+            FileReadResult result = fileSystemService.ReadFileContent(workspacePath, relPath);
+            if (result is { Exists: true, Error: false, Content: not null })
+                files.Add(new FileContextDto { Path = relPath, Content = result.Content });
+            else if (result is { Exists: true, Error: true })
+                files.Add(new FileContextDto { Path = relPath, Content = "ERROR READING FILE" });
+        }
+
+        string? dirStructure = null;
+        if (features.HasFlag(FeatureFlags.DirectoryStructure))
+        {
+            List<FileNode> tree = fileSystemService.ReadDirectoryTree(workspacePath, workspacePath);
+            dirStructure = FileSystemService.FormatTreeText(tree);
+        }
+
+        string? projectMdBody = null;
+        if (features.HasFlag(FeatureFlags.ProjectMd))
+        {
+            FileReadResult projectMdResult = fileSystemService.ReadFileContent(workspacePath, "PROJECT.md");
+            if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content))
+                projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
+        }
+
+        string environment = BuildEnvironmentInfo();
+        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, "");
+
+        ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
+        if (mode == null) return (null, 0);
+
+        PromptTemplate? template = FindPromptTemplate(mode.Prompts, 0);
+        if (template == null) return (null, 0);
+
+        var data = new Dictionary<string, object> { ["Context"] = contextSection };
+        var settings = new RenderSettings();
+        string prompt = await _stubble.RenderAsync(template.Template, data, settings);
+
+        return (prompt, 0);
     }
 
     private async Task<string?> ResolveWorkspacePath(long workspaceId)

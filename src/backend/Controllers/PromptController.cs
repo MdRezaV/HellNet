@@ -27,7 +27,7 @@ public static class PromptController
             try
             {
                 var body = await MessagePackHelper.ReadAsync<BuildPromptRequest>(request);
-                if (!body.ContextId.HasValue || body.ContextId.Value <= 0) return Results.BadRequest("contextId is required");
+                if (body.WorkspaceId <= 0) return Results.BadRequest("workspaceId is required");
                 (string? prompt, long contextId) = await engine.BuildPrompt(body);
                 if (prompt == null) return Results.NotFound();
                 return MessagePackHelper.Result(new { prompt, contextId });

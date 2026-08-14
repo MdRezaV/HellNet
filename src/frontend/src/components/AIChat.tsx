@@ -874,8 +874,6 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
                 try {
                     const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
-                    if (currentCtxId === null) return false
-
                     const {prompt: promptText} = await buildPrompt(wsId, currentCtxId)
                     await clipboardWriteText(promptText)
                     return true
