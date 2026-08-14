@@ -1438,8 +1438,8 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
-        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
+        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
+        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content ?? "");
         return result.Success;
     }
 
@@ -1455,7 +1455,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
         FileOperationResult result = fs.DeleteFile(workspace, data.Path);
         return result.Success;
     }
@@ -1472,7 +1472,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path) || data.Search == null) return false;
 
         FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
         if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
@@ -1498,7 +1498,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path) || data.Replace == null) return false;
 
         FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
         if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
@@ -1524,7 +1524,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
         FileOperationResult result = fs.DeleteFile(workspace, data.Path);
         return result.Success;
     }
@@ -1541,7 +1541,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null || string.IsNullOrEmpty(data.Content)) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path) || string.IsNullOrEmpty(data.Content)) return false;
         FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
         return result.Success;
     }
@@ -1558,7 +1558,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.OldPath) || string.IsNullOrEmpty(data.NewPath)) return false;
         FileOperationResult result = fs.MoveFile(workspace, data.OldPath, data.NewPath);
         return result.Success;
     }
@@ -1575,7 +1575,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.OldPath) || string.IsNullOrEmpty(data.NewPath)) return false;
         FileOperationResult result = fs.MoveFile(workspace, data.NewPath, data.OldPath);
         return result.Success;
     }
@@ -1592,7 +1592,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.SourcePath) || string.IsNullOrEmpty(data.DestPath)) return false;
 
         FileReadResult readResult = fs.ReadFileContent(workspace, data.SourcePath);
         if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
@@ -1613,7 +1613,7 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null) return false;
+        if (data == null || string.IsNullOrEmpty(data.DestPath)) return false;
         FileOperationResult result = fs.DeleteFile(workspace, data.DestPath);
         return result.Success;
     }
