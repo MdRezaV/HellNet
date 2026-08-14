@@ -24,7 +24,6 @@ import { useWorkspace } from '../../WorkspaceContext'
 import { getLanguageFromPath } from '@/utils/markdownLanguages.ts'
 import { normalizeLineEndings } from '@/utils/markdownParser.ts'
 import {
-  detectReplaceState,
   invalidateFileContentCache
 } from '@/utils/fileApply.ts'
 import { apiPost } from '@/utils/apiClient'
@@ -155,7 +154,6 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   const { copied: copiedOld, copy: copyOld } = useCopyToClipboard()
   const { copied: copiedNew, copy: copyNew } = useCopyToClipboard()
   const { leftRef, rightRef, handleLeftScroll, handleRightScroll } = useScrollSync()
-  const fileState = useFileContent(path)
   const { workspaceId } = useWorkspace()
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
 
@@ -167,30 +165,6 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
     () => computeLineDiff(normalizedOldCode, normalizedNewCode),
     [normalizedOldCode, normalizedNewCode]
   )
-
-  const detectedState = useMemo(() => {
-    const content = fileState?.content ?? null
-    const normalizedContent = content !== null ? normalizeLineEndings(content) : null
-    return detectReplaceState(
-      normalizedContent,
-      fileState?.exists ?? false,
-      normalizedOldCode,
-      normalizedNewCode
-    )
-  }, [fileState, normalizedOldCode, normalizedNewCode])
-
-  const [prevDetectedState, setPrevDetectedState] = useState(detectedState)
-
-  if (detectedState !== prevDetectedState) {
-    setPrevDetectedState(detectedState)
-    if (detectedState === 'applied' && applyState === 'idle') {
-      setApplyState('applied')
-    } else if (detectedState === 'idle' && applyState === 'applied') {
-      setApplyState('idle')
-    }
-  }
-
-  const notFound = detectedState === 'notFound' && applyState !== 'applied'
 
   const handleCopyOld = useCallback(async (): Promise<void> => {
     await copyOld(oldCode)
@@ -234,7 +208,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
     }
   }, [workspaceId, blockId, path])
 
-  const applyStatus: ApplyBlockStatus = notFound ? 'notFound' : applyState
+  const applyStatus: ApplyBlockStatus = applyState
   const stableKey = blockId != null ? `block:${blockId}` : `file-replace:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, applyStatus, handleUnapply, stableKey)
 
@@ -242,12 +216,6 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
     <div className="md-file-block md-file-replace-block">
       <div className="md-file-header">
         <div className="md-file-header-left">
-          {notFound && (
-            <span className="md-file-status-label error">
-              <CircleAlert size={12} />
-              NOT FOUND
-            </span>
-          )}
           <FilePathDisplay path={path} />
         </div>
         <div className="md-file-header-actions">
