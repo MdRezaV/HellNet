@@ -20,6 +20,7 @@ public class HellDbContext : DbContext
     public DbSet<ContextExpandedDir> ContextExpandedDirs => Set<ContextExpandedDir>();
     public DbSet<MessageFile> MessageFiles => Set<MessageFile>();
     public DbSet<ContextFeatureState> ContextFeatureStates => Set<ContextFeatureState>();
+    public DbSet<MessageFeature> MessageFeatures => Set<MessageFeature>();
 
     protected override void OnModelCreating(ModelBuilder modelBuilder)
     {
@@ -91,6 +92,10 @@ public class HellDbContext : DbContext
                 .WithOne(e => e.UserMessageVariant)
                 .HasForeignKey(e => e.UserMessageVariantId)
                 .OnDelete(DeleteBehavior.Cascade);
+            entity.HasMany(e => e.FeatureStates)
+                .WithOne(e => e.UserMessageVariant)
+                .HasForeignKey(e => e.UserMessageVariantId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
 
         modelBuilder.Entity<AssistantMessageVariant>(entity =>
@@ -131,6 +136,16 @@ public class HellDbContext : DbContext
         modelBuilder.Entity<ContextFeatureState>(entity =>
         {
             entity.HasKey(e => new { e.WorkspaceId, e.Feature });
+        });
+
+        modelBuilder.Entity<MessageFeature>(entity =>
+        {
+            entity.HasIndex(e => e.UserMessageVariantId);
+            entity.HasIndex(e => new { e.UserMessageVariantId, e.Feature }).IsUnique();
+            entity.HasOne(e => e.UserMessageVariant)
+                .WithMany(e => e.FeatureStates)
+                .HasForeignKey(e => e.UserMessageVariantId)
+                .OnDelete(DeleteBehavior.Cascade);
         });
     }
 }
