@@ -77,12 +77,13 @@ public class FileWatcherService : IDisposable
 
             _rules = _ignoreRuleService.LoadIgnoreRules(_workspacePath, [], true, _workspacePath);
 
-            _watcher = new FileSystemWatcher(_workspacePath)
+                        _watcher = new FileSystemWatcher(_workspacePath)
             {
                 IncludeSubdirectories = true,
                 NotifyFilter = NotifyFilters.FileName
-                               | NotifyFilters.DirectoryName
-                               | NotifyFilters.LastWrite
+                    | NotifyFilters.DirectoryName
+                    | NotifyFilters.LastWrite
+                    | NotifyFilters.Size
             };
 
             _watcher.Created += OnFileSystemEvent;
@@ -152,10 +153,17 @@ public class FileWatcherService : IDisposable
         lock (_lock)
         {
             _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(_ =>
+            _debounceTimer = new Timer(async _ =>
             {
-                _ = _hub.BroadcastAsync("file_changed", null);
-                _ = _blockVerificationService.VerifyBlocksForWorkspaceAsync(_workspacePath);
+                try
+                {
+                    await _hub.BroadcastAsync("file_changed", null);
+                    await _blockVerificationService.VerifyBlocksForWorkspaceAsync(_workspacePath);
+                }
+                catch (Exception ex)
+                {
+                    _logger.LogError(ex, "Error during file-change verification for {Path}", _workspacePath);
+                }
             }, null, _debounceMs, Timeout.Infinite);
         }
     }

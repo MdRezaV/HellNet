@@ -66,8 +66,18 @@ public class BlockVerificationService
         using var scope = _scopeFactory.CreateScope();
         var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
 
-        var workspace = await db.Workspaces.FirstOrDefaultAsync(w => w.Path == workspacePath);
-        if (workspace == null) return;
+        string normalizedPath = Path.TrimEndingDirectorySeparator(Path.GetFullPath(workspacePath));
+        var workspaces = await db.Workspaces.ToListAsync();
+        var workspace = workspaces.FirstOrDefault(w =>
+            string.Equals(
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(w.Path)),
+                normalizedPath,
+                OperatingSystem.IsWindows() ? StringComparison.OrdinalIgnoreCase : StringComparison.Ordinal));
+        if (workspace == null)
+        {
+            _logger.LogWarning("VerifyBlocksForWorkspaceAsync: workspace not found for path {Path}", workspacePath);
+            return;
+        }
 
         var blocks = await db.ContentBlocks
             .Where(cb => ActionBlockTypes.Contains(cb.BlockType))
