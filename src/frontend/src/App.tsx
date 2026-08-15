@@ -542,9 +542,6 @@ setWorkspaceFeatures(5)
             Features: [feature]
           }).catch((e) => console.error('Failed to remove feature state:', e))
         }
-        apiPost('/chat/context/update-features', { Id: parseInt(ctxId, 10), Features: newFeatures }).catch((e) =>
-          console.error('Failed to sync features to context:', e)
-        )
       } else {
         if (checked) {
           apiPost('/workspace/feature-state/batch-set', {
@@ -647,17 +644,7 @@ const handleFileStateUpdate = useCallback(async () => {
     setActiveChatId(contextId)
     activeChatIdRef.current = contextId
     setChatHistoryKey((k) => k + 1)
-    if (workspaceId) {
-      try {
-        await apiPost('/chat/context/update-features', {
-          Id: parseInt(contextId, 10),
-          Features: workspaceFeaturesRef.current
-        })
-      } catch (e) {
-        console.error('Failed to sync features to context:', e)
-      }
-    }
-  }, [workspaceId])
+  }, [])
 
   const handleMessagesChange = useCallback(
     (msgs: ChatMessage[], _modeLabel: string, _task: string): void => {
