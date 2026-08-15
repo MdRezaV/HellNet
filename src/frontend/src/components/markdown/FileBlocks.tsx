@@ -835,6 +835,8 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
       </div>
       {isBinary ? (
         <div className="md-file-binary-notice">Binary file — content not displayed</div>
+      ) : !hasBlockContent && (effectiveVerifyState === 0 || effectiveVerifyState === undefined) ? (
+        <div className="md-file-verifying">Verifying…</div>
       ) : (
         <div className="md-file-code">
           <LinesDisplay
