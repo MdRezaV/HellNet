@@ -35,7 +35,7 @@ interface ChatHistoryProps {
   refreshKey: number
 }
 
-const MODE_LABELS = ['Coding', 'Planning', 'Initialize']
+const MODE_LABELS = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
 
 const GROUP_ORDER = ['Today', 'Yesterday', 'Previous 7 Days', 'Previous 30 Days', 'Older']
 
