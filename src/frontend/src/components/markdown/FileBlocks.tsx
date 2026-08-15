@@ -240,9 +240,9 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   }, [workspaceId, blockId, path, isVerifyInvalid])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null) return
-    try {
-      const result = await apiPost<{ success: boolean }>('/block/unapply', { blockId, workspaceId })
+if (!workspaceId || blockId == null) return
+try {
+const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
         invalidateFileContentCache(workspaceId, path)
         setApplyState('idle')
@@ -264,6 +264,10 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
     <div className="md-file-block md-file-replace-block">
       <div className="md-file-header">
         <div className="md-file-header-left">
+          <span className="md-file-status-label edit">
+            <Replace size={12} />
+            EDIT
+          </span>
           <FilePathDisplay path={path} />
           <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
@@ -535,9 +539,9 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
       }, [workspaceId, blockId, path, fileState, isVerifyInvalid, isVerifiedValid])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null || isBinary) return
-    try {
-      const result = await apiPost<{ success: boolean }>('/block/unapply', { blockId, workspaceId })
+if (!workspaceId || blockId == null || isBinary) return
+try {
+const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
         invalidateFileContentCache(workspaceId, path)
         setApplyState('idle')
@@ -593,7 +597,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
             <div className="md-file-header-left">
               <span className="md-file-status-label deleted">
                 <Trash2 size={12} />
-                DELETED
+                DELETE
               </span>
               <FilePathDisplay path={path} />
             </div>
@@ -648,11 +652,11 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
 
   return (
     <div className="md-file-block">
-      <div className="md-file-header">
+              <div className="md-file-header">
         <div className="md-file-header-left">
           <span className="md-file-status-label deleted">
             <Trash2 size={12} />
-            DELETED
+            DELETE
           </span>
           <FilePathDisplay path={path} />
           <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
@@ -817,7 +821,7 @@ export const FileBlock = memo(function FileBlock({
           {isCreated && (
             <span className="md-file-status-label created">
               <FilePlus size={12} />
-              CREATED
+              CREATE
             </span>
           )}
           <FilePathDisplay path={path} />
