@@ -55,6 +55,9 @@ public class ChatContext
 
     public ICollection<ChatContext> SubTasks { get; set; } = new List<ChatContext>();
 
-    public ICollection<UserMessage> UserMessages { get; set; } = new List<UserMessage>();
-    public ICollection<AssistantMessage> AssistantMessages { get; set; } = new List<AssistantMessage>();
+    /// <summary>All user message variants in this context (flat collection for EF).</summary>
+    public ICollection<UserMessageVariant> UserMessageVariants { get; set; } = new List<UserMessageVariant>();
+
+    /// <summary>All assistant message variants in this context (flat collection for EF).</summary>
+    public ICollection<AssistantMessageVariant> AssistantMessageVariants { get; set; } = new List<AssistantMessageVariant>();
 }

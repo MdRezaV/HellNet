@@ -4,25 +4,33 @@ using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Models;
 
-[Index(nameof(UserMessageId), nameof(VariantIndex))]
-[Index(nameof(UserMessageId), nameof(IsActive))]
+[Index(nameof(ContextId), nameof(ParentAssistantVariantId))]
+[Index(nameof(ContextId), nameof(IsActive))]
 public class UserMessageVariant
 {
     [Key]
     [DatabaseGenerated(DatabaseGeneratedOption.Identity)]
     public long Id { get; set; }
 
-    /// <summary>FK to the parent user message.</summary>
+    /// <summary>FK to the owning chat context (denormalized for efficient queries).</summary>
     [Required]
-    public long UserMessageId { get; set; }
+    public long ContextId { get; set; }
 
     /// <summary>
-    ///     Distinguishes variants at the same message position (0 = original, 1 = first edit, etc.).
+    ///     FK to the parent AssistantMessageVariant.
+    ///     Null only for the root variant of a conversation.
     /// </summary>
-    public int VariantIndex { get; set; }
+    public long? ParentAssistantVariantId { get; set; }
 
     /// <summary>
-    ///     Whether this variant is the active one for its parent message.
+    ///     Ordering among siblings (variants sharing the same parent).
+    ///     0 = first response, 1 = first re-roll, etc.
+    /// </summary>
+    public int SiblingIndex { get; set; }
+
+    /// <summary>
+    ///     Whether this variant is the active (visible) branch among its siblings.
+    ///     Exactly one sibling per parent should be active.
     /// </summary>
     public bool IsActive { get; set; } = true;
 
@@ -32,9 +40,18 @@ public class UserMessageVariant
     /// <summary>The user's message text content.</summary>
     public string Text { get; set; } = "";
 
-    [ForeignKey(nameof(UserMessageId))] public UserMessage UserMessage { get; set; } = null!;
+    [ForeignKey(nameof(ContextId))]
+    public ChatContext Context { get; set; } = null!;
 
-    public ICollection<MessageFeature> FeatureStates { get; set; } = new List<MessageFeature>();
+    [ForeignKey(nameof(ParentAssistantVariantId))]
+    public AssistantMessageVariant? ParentAssistantVariant { get; set; }
 
+    /// <summary>Child assistant responses to this user message.</summary>
+    public ICollection<AssistantMessageVariant> Children { get; set; } = new List<AssistantMessageVariant>();
+
+    /// <summary>Files attached to this user message.</summary>
     public ICollection<MessageFile> Files { get; set; } = new List<MessageFile>();
+
+    /// <summary>Feature flags attached to this user message.</summary>
+    public ICollection<MessageFeature> FeatureStates { get; set; } = new List<MessageFeature>();
 }
