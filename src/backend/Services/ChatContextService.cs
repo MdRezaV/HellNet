@@ -807,7 +807,8 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
 
-        await ReparentSubsequentMessages(variant.UserMessage.ContextId, variant.UserMessage.OrderIndex, variantId);
+        List<long> parentVariantIds = await GetUserVariantIdsForMessage(variant.UserMessageId);
+        await ReparentSubsequentMessages(variant.UserMessage.ContextId, variant.UserMessage.OrderIndex, variantId, parentVariantIds);
 
         await TouchContext(variant.UserMessage.ContextId);
 
@@ -841,7 +842,8 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
 
-        await ReparentSubsequentMessages(variant.AssistantMessage.ContextId, variant.AssistantMessage.OrderIndex, variantId);
+        List<long> parentVariantIds = await GetAssistantVariantIdsForMessage(variant.AssistantMessageId);
+        await ReparentSubsequentMessages(variant.AssistantMessage.ContextId, variant.AssistantMessage.OrderIndex, variantId, parentVariantIds);
 
         await TouchContext(variant.AssistantMessage.ContextId);
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.AssistantMessageId });
@@ -2129,17 +2131,38 @@ public class ChatContextService
     }
 
     /// <summary>
-    ///     Reparents all messages after <paramref name="orderIndex" /> to the selected variant branch.
+    ///     Reparents messages after <paramref name="orderIndex" /> to the selected variant branch.
+    ///     Only updates messages whose ForkVariantId is null or points to a variant of the
+    ///     same parent message being switched. Deeper forks (pointing to variants of other
+    ///     messages) are left untouched.
     /// </summary>
-    private async Task ReparentSubsequentMessages(long contextId, int orderIndex, long newForkVariantId)
+    private async Task ReparentSubsequentMessages(long contextId, int orderIndex, long newForkVariantId, List<long> parentVariantIds)
     {
         await _db.UserMessages
-            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex)
+            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex
+                && (m.ForkVariantId == null || parentVariantIds.Contains(m.ForkVariantId.Value)))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.ForkVariantId, newForkVariantId));
 
         await _db.AssistantMessages
-            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex)
+            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex
+                && (m.ForkVariantId == null || parentVariantIds.Contains(m.ForkVariantId.Value)))
             .ExecuteUpdateAsync(s => s.SetProperty(m => m.ForkVariantId, newForkVariantId));
+    }
+
+    private async Task<List<long>> GetUserVariantIdsForMessage(long messageId)
+    {
+        return await _db.UserMessageVariants
+            .Where(v => v.UserMessageId == messageId)
+            .Select(v => v.Id)
+            .ToListAsync();
+    }
+
+    private async Task<List<long>> GetAssistantVariantIdsForMessage(long messageId)
+    {
+        return await _db.AssistantMessageVariants
+            .Where(v => v.AssistantMessageId == messageId)
+            .Select(v => v.Id)
+            .ToListAsync();
     }
 
     /// <summary>
