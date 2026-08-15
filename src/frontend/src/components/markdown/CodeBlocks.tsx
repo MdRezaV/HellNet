@@ -57,7 +57,6 @@ const catppuccinPrism: Record<string, CSSProperties> = {
   italic: { fontStyle: 'italic' }
 }
 import { useCopyToClipboard } from '@renderer/hooks/useCopyToClipboard.ts'
-import { normalizeLineEndings } from '@/utils/markdownParser.ts'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
 import { useWorkspace } from '../../WorkspaceContext'
 import { apiPost } from '@/utils/apiClient'
@@ -100,8 +99,7 @@ export const LinesDisplay = memo(function LinesDisplay({
   isStreaming?: boolean
   lineHighlights?: LineHighlight[]
 }): React.JSX.Element {
-  const normalizedCode = useMemo(() => normalizeLineEndings(code), [code])
-  const dedentedCode = useMemo(() => dedentCode(normalizedCode), [normalizedCode])
+  const dedentedCode = useMemo(() => dedentCode(code), [code])
   const lines = useMemo(() => dedentedCode.split('\n'), [dedentedCode])
   const hasSyntax = useMemo(() => language && language !== 'text', [language])
   const gutterRef = useRef<HTMLDivElement>(null)

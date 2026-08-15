@@ -23,7 +23,6 @@ import { useScrollSync } from '@/hooks/useScrollSync.ts'
 import { useFileContent } from '@/hooks/useFileContent.ts'
 import { useWorkspace } from '../../WorkspaceContext'
 import { getLanguageFromPath } from '@/utils/markdownLanguages.ts'
-import { normalizeLineEndings } from '@/utils/markdownParser.ts'
 import {
   invalidateFileContentCache
 } from '@/utils/fileApply.ts'
@@ -203,13 +202,11 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
-  const normalizedOldCode = useMemo(() => normalizeLineEndings(oldCode), [oldCode])
-  const normalizedNewCode = useMemo(() => normalizeLineEndings(newCode), [newCode])
   const language = useMemo(() => getLanguageFromPath(path), [path])
 
   const { oldHighlights, newHighlights } = useMemo(
-    () => computeLineDiff(normalizedOldCode, normalizedNewCode),
-    [normalizedOldCode, normalizedNewCode]
+    () => computeLineDiff(oldCode, newCode),
+    [oldCode, newCode]
   )
 
   const handleCopyOld = useCallback(async (): Promise<void> => {
@@ -373,7 +370,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </div>
           <div ref={leftRef} className="md-file-code md-file-diff-code">
             <LinesDisplay
-              code={normalizedOldCode}
+              code={oldCode}
               language={language}
               onScroll={handleLeftScroll}
               isStreaming={isStreaming}
@@ -400,7 +397,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </div>
           <div ref={rightRef} className="md-file-code md-file-diff-code">
             <LinesDisplay
-              code={normalizedNewCode}
+              code={newCode}
               language={language}
               onScroll={handleRightScroll}
               isStreaming={isStreaming}
@@ -940,7 +937,7 @@ export const FileBlock = memo(function FileBlock({
       fileState !== null &&
       fileState.exists &&
       fileState.content !== null &&
-      normalizeLineEndings(fileState.content) === normalizeLineEndings(code),
+      fileState.content === code,
     [fileState, code]
   )
 
