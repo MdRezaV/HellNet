@@ -46,5 +46,15 @@ public class ContentBlock
     /// </summary>
     public bool IsExecuted { get; set; }
 
+    /// <summary>
+    ///     Verification state for action blocks (whether the action can be applied).
+    /// </summary>
+    public BlockVerifyState VerifyState { get; set; } = BlockVerifyState.Unknown;
+
+    /// <summary>
+    ///     Human-readable reason when <see cref="VerifyState" /> is <see cref="BlockVerifyState.Invalid" />.
+    /// </summary>
+    public string? VerifyMessage { get; set; }
+
     [ForeignKey(nameof(AssistantMessageVariantId))] public AssistantMessageVariant? AssistantMessageVariant { get; set; }
 }

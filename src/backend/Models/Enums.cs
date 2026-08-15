@@ -35,6 +35,13 @@ public enum ContentBlockType
     Review = 13
 }
 
+public enum BlockVerifyState
+{
+    Unknown = 0,
+    Valid = 1,
+    Invalid = 2
+}
+
 public enum SubContextType
 {
     None = 0,
