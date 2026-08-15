@@ -143,14 +143,15 @@ const MarkdownSegment = memo(function MarkdownSegment({
   )
 })
 
-function BlockRenderer({ block, isStreaming, verifyOverride }: {
+function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
   block: ContentBlock
   isStreaming: boolean
   verifyOverride?: { verifyState: number; verifyMessage: string | null }
+  dataOverride?: string
 }): React.JSX.Element | null {
   let data: any = {}
   try {
-    data = JSON.parse(block.data || '{}')
+    data = JSON.parse(dataOverride ?? (block.data || '{}'))
   } catch (e) {
     // ignore
   }
@@ -229,15 +230,23 @@ const Markdown = memo(function Markdown({
 }: MarkdownProps): React.JSX.Element {
   const { workspace } = useWorkspace()
   const [verifyOverrides, setVerifyOverrides] = useState<Map<number, { verifyState: number; verifyMessage: string | null }>>(new Map())
+  const [dataOverrides, setDataOverrides] = useState<Map<number, string>>(new Map())
 
   const handleVerifyEvent = useCallback((e: Event) => {
-    const detail = (e as CustomEvent).detail as { blockId?: number; verifyState?: number; verifyMessage?: string | null } | undefined
+    const detail = (e as CustomEvent).detail as { blockId?: number; verifyState?: number; verifyMessage?: string | null; data?: string } | undefined
     if (!detail || detail.blockId == null) return
     setVerifyOverrides((prev) => {
       const next = new Map(prev)
       next.set(detail.blockId!, { verifyState: detail.verifyState ?? 0, verifyMessage: detail.verifyMessage ?? null })
       return next
     })
+    if (detail.data != null) {
+      setDataOverrides((prev) => {
+        const next = new Map(prev)
+        next.set(detail.blockId!, detail.data!)
+        return next
+      })
+    }
   }, [])
 
   useEffect(() => {
@@ -252,14 +261,15 @@ const Markdown = memo(function Markdown({
         <ApplyAllProvider key={workspace ?? 'no-workspace'}>
           <FileIncludeProvider key={workspace ?? 'no-workspace'}>
             <div className="md-content">
-              {blocks.map((block, i) => (
-                <BlockRenderer
-                  key={block.id}
-                  block={block}
-                  isStreaming={isStreaming && i === lastIndex}
-                  verifyOverride={verifyOverrides.get(block.id)}
-                />
-              ))}
+                        {blocks.map((block, i) => (
+            <BlockRenderer
+              key={block.id}
+              block={block}
+              isStreaming={isStreaming && i === lastIndex}
+              verifyOverride={verifyOverrides.get(block.id)}
+              dataOverride={dataOverrides.get(block.id)}
+            />
+          ))}
               <ApplyAllBar />
             </div>
           </FileIncludeProvider>

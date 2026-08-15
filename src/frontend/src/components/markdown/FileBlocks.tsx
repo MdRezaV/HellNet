@@ -607,7 +607,6 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   verifyState?: number
   verifyMessage?: string | null
 }): React.JSX.Element {
-  const fileState = useFileContent(path)
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
@@ -615,9 +614,8 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const isVerifyInvalid = effectiveVerifyState === 2
-  const isVerifiedValid = effectiveVerifyState === 1
   const hasBlockContent = blockContent != null && blockContent !== ''
-  const displayContent = blockContent ?? fileState?.content ?? ''
+  const displayContent = blockContent ?? ''
 
   const handleCopy = useCallback(async (): Promise<void> => {
     if (!displayContent || isBinary) return
@@ -625,7 +623,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   }, [copy, displayContent, isBinary])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null || (!fileState && !isVerifiedValid) || isVerifyInvalid) return
+    if (!workspaceId || blockId == null || isVerifyInvalid) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -639,7 +637,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
       setApplyState('error')
       throw e
     }
-  }, [workspaceId, blockId, path, fileState, isVerifyInvalid, isVerifiedValid])
+  }, [workspaceId, blockId, path, isVerifyInvalid])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || isBinary) return
@@ -682,19 +680,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
     const stableKey = blockId != null ? `block:${blockId}` : `file-delete:${path}`
     const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, isBinary ? undefined : handleUnapply, stableKey, handleClear, handleMarkApplied)
 
-      if (fileState === null && !isVerifiedValid && !hasBlockContent) {
-        return (
-            <div className="md-file-block">
-                <div className="md-file-header">
-                    <div className="md-file-header-left">
-                        <FilePathDisplay path={path} />
-                    </div>
-                </div>
-            </div>
-        )
-    }
-
-    if (!isVerifiedValid && !hasBlockContent && fileState !== null && !fileState.exists) {
+        if (isVerifyInvalid && !hasBlockContent) {
     const isMalformedPath = !path || !path.trim()
     if (isMalformedPath) {
       return (
@@ -709,28 +695,6 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
             </div>
           </div>
           <div className="md-file-error">File not found — the path is invalid</div>
-        </div>
-      )
-    }
-
-    if (applyState === 'applied') {
-      return (
-        <div className="md-file-block">
-          <div className="md-file-header">
-            <div className="md-file-header-left">
-              <span className="md-file-status-label deleted">
-                <Trash2 size={12} />
-                DELETE
-              </span>
-              <FilePathDisplay path={path} />
-            </div>
-            <div className="md-file-header-actions">
-              <button type="button" className="md-file-apply applied" disabled title="Applied">
-                <Check size={12} />
-                <span>Applied</span>
-              </button>
-            </div>
-          </div>
         </div>
       )
     }
@@ -915,7 +879,7 @@ export const FileBlock = memo(function FileBlock({
   const isVerifyInvalid = effectiveVerifyState === 2
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null || isVerifyInvalid) return
+    if (!workspaceId || blockId == null || (!fileState && !isVerifiedValid) || isVerifyInvalid) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {

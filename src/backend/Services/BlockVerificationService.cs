@@ -113,7 +113,8 @@ public class BlockVerificationService
         {
             ["blockId"] = block.Id,
             ["verifyState"] = (int)verifyState,
-            ["verifyMessage"] = verifyMessage
+            ["verifyMessage"] = verifyMessage,
+            ["data"] = dataChanged ? block.Data : null
         });
     }
 
