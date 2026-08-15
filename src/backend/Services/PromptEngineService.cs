@@ -44,13 +44,17 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             return (null, contextId);
         }
 
-        UserMessageVariant? lastUserVariant = await GetLastUserMessageActiveVariant(db, contextId);
+        List<ActiveVariant> activePath = await chatService.GetActiveConversation(contextId);
+        UserMessageVariant? lastUserVariant = activePath
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!)
+            .LastOrDefault();
         var userMessage = lastUserVariant?.Text ?? "";
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, context.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, contextId);
 
-        int userMessageCount = await db.UserMessages.CountAsync(m => m.ContextId == contextId);
+        int userMessageCount = activePath.Count(v => v.IsUser);
         int index = Math.Max(0, userMessageCount - 1);
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, index);
         if (template == null) return (null, contextId);
@@ -196,33 +200,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return await db.Workspaces.Where(w => w.Id == workspaceId).Select(w => w.Path).FirstOrDefaultAsync();
     }
 
-    private async Task<UserMessageVariant?> GetLastUserMessageActiveVariant(HellDbContext db, long contextId)
+    private static async Task<UserMessageVariant?> GetLastUserMessageActiveVariant(ChatContextService chatService, long contextId)
     {
-        UserMessage? lastUserMessage = await db.UserMessages
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.OrderIndex)
-            .FirstOrDefaultAsync();
-
-        if (lastUserMessage == null) return null;
-
-        return await db.UserMessageVariants
-            .Where(v => v.UserMessageId == lastUserMessage.Id && v.IsActive)
-            .Include(v => v.Files)
-            .FirstOrDefaultAsync();
-    }
-
-    private async Task<AssistantMessageVariant?> GetLastAssistantMessageActiveVariant(HellDbContext db, long contextId)
-    {
-        AssistantMessage? lastAssistantMessage = await db.AssistantMessages
-            .Where(m => m.ContextId == contextId)
-            .OrderByDescending(m => m.OrderIndex)
-            .FirstOrDefaultAsync();
-
-        if (lastAssistantMessage == null) return null;
-
-        return await db.AssistantMessageVariants
-            .Where(v => v.AssistantMessageId == lastAssistantMessage.Id && v.IsActive)
-            .FirstOrDefaultAsync();
+        return await chatService.GetLastActiveUserVariant(contextId);
     }
 
 
@@ -255,7 +235,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (pathsToMarkInQueue.Count > 0)
         {
             List<long> activeVariantIds = await db.UserMessageVariants
-                .Where(v => v.UserMessage.ContextId == contextId && v.IsActive)
+                .Where(v => v.ContextId == contextId && v.IsActive)
                 .Select(v => v.Id)
                 .ToListAsync();
 
@@ -269,7 +249,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         // Include files attached to the last user message's active variant (Added files)
         if (includeVariantFiles)
         {
-            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, contextId);
+            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
             if (activeVariant != null)
                 foreach (MessageFile file in activeVariant.Files)
                     if (!pathsToInclude.Contains(file.RelativePath))
@@ -320,7 +300,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (featuresToMarkInQueue.Count > 0)
         {
             List<long> activeVariantIds = await db.UserMessageVariants
-                .Where(v => v.UserMessage.ContextId == contextId && v.IsActive)
+                .Where(v => v.ContextId == contextId && v.IsActive)
                 .Select(v => v.Id)
                 .ToListAsync();
 
@@ -343,7 +323,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
 
-        UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(db, latestContext.Id);
+        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+        UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, latestContext.Id);
         if (activeVariant == null) return;
 
                     await db.MessageFiles
@@ -353,8 +334,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         await db.MessageFeatures
             .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
-
-        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
         await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id);
 
@@ -372,10 +351,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         ChatContext? latestContext = await db.ChatContexts.Where(c => c.WorkspaceId == workspaceId).OrderByDescending(c => c.UpdatedAt).FirstOrDefaultAsync();
         if (latestContext == null) return;
 
-        List<long> activeVariantIds = await db.UserMessageVariants
-            .Where(v => v.UserMessage.ContextId == latestContext.Id && v.IsActive)
-            .Select(v => v.Id)
-            .ToListAsync();
+        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
+        List<ActiveVariant> activePath = await chatService.GetActiveConversation(latestContext.Id);
+        List<long> activeVariantIds = activePath
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!.Id)
+            .ToList();
 
                     if (activeVariantIds.Count > 0)
         {
@@ -388,7 +369,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
         }
 
-        var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
         await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
         await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id);
 
