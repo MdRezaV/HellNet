@@ -287,9 +287,22 @@
 
 .md-file-apply.unapply.disabled,
 .md-file-apply.unapply:disabled {
-  @apply opacity-50 cursor-default;
-  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
-  border-color: color-mix(in srgb, var(--ctp-red) 30%, transparent);
+    @apply opacity-50 cursor-default;
+    background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+    border-color: color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-file-clear {
+    @apply inline-flex items-center justify-center p-1 rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0;
+    background-color: color-mix(in srgb, var(--ctp-overlay0) 10%, transparent);
+    color: var(--ctp-overlay1);
+    border: 1px solid color-mix(in srgb, var(--ctp-overlay0) 30%, transparent);
+}
+
+.md-file-clear:hover {
+    background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+    color: var(--ctp-red);
+    border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
 }
 
 .md-file-copy,

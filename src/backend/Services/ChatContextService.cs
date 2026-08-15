@@ -1433,6 +1433,21 @@ public class ChatContextService
         return true;
     }
 
+    public async Task<bool> ClearBlock(long blockId)
+    {
+        ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
+        if (block == null)
+        {
+            _logger.LogWarning("ClearBlock: block {BlockId} not found", blockId);
+            return false;
+        }
+
+        block.IsApplied = false;
+        await _db.SaveChangesAsync();
+        _ = _hub.BroadcastAsync(NotificationEvents.BlockCleared, new { blockId });
+        return true;
+    }
+
     public async Task BatchApplyBlocks(List<long> blockIds, long workspaceId, FileSystemService fs)
     {
         foreach (long id in blockIds)
