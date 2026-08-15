@@ -459,26 +459,6 @@ public static class WorkspaceController
 
         RouteGroupBuilder fsGroup = group.MapGroup("/fs");
 
-        fsGroup.MapPost("/read-file", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, ILoggerFactory loggerFactory) =>
-        {
-            try
-            {
-                var body = await MessagePackHelper.ReadAsync<ReadFileRequest>(request);
-                if (body.WorkspaceId <= 0 || string.IsNullOrWhiteSpace(body.RelativePath))
-                    return Results.BadRequest("Invalid workspaceId or relativePath");
-                string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
-                if (workspacePath == null) return Results.NotFound();
-                FileReadResult result = fs.ReadFileContent(workspacePath, body.RelativePath);
-                return MessagePackHelper.Result(new
-                    { exists = result.Exists, error = result.Error, content = result.Content });
-            }
-            catch (Exception ex)
-            {
-                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to read file");
-                return Results.StatusCode(500);
-            }
-        });
-
         fsGroup.MapPost("/read-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, ILoggerFactory loggerFactory) =>
         {
             try
@@ -518,48 +498,6 @@ public static class WorkspaceController
             catch (Exception ex)
             {
                 loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to read directory tree");
-                return Results.StatusCode(500);
-            }
-        });
-
-        fsGroup.MapPost("/create-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub, ILoggerFactory loggerFactory) =>
-        {
-            try
-            {
-                var body = await MessagePackHelper.ReadAsync<CreateDirectoryRequest>(request);
-                if (body.WorkspaceId <= 0 || string.IsNullOrWhiteSpace(body.RelativePath))
-                    return Results.BadRequest("Invalid workspaceId or relativePath");
-                string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
-                if (workspacePath == null) return Results.NotFound();
-                FileOperationResult result = fs.CreateDirectory(workspacePath, body.RelativePath);
-                if (result.Success)
-                    _ = hub.BroadcastAsync(NotificationEvents.DirectoryCreated, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
-                return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
-            }
-            catch (Exception ex)
-            {
-                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to create directory");
-                return Results.StatusCode(500);
-            }
-        });
-
-        fsGroup.MapPost("/delete-directory", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, NotificationHub hub, ILoggerFactory loggerFactory) =>
-        {
-            try
-            {
-                var body = await MessagePackHelper.ReadAsync<DeleteDirectoryRequest>(request);
-                if (body.WorkspaceId <= 0 || string.IsNullOrWhiteSpace(body.RelativePath))
-                    return Results.BadRequest("Invalid workspaceId or relativePath");
-                string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
-                if (workspacePath == null) return Results.NotFound();
-                FileOperationResult result = fs.DeleteDirectory(workspacePath, body.RelativePath);
-                if (result.Success)
-                    _ = hub.BroadcastAsync(NotificationEvents.DirectoryDeleted, new { workspaceId = body.WorkspaceId, relativePath = body.RelativePath });
-                return MessagePackHelper.Result(new { success = result.Success, error = result.Error });
-            }
-            catch (Exception ex)
-            {
-                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to delete directory");
                 return Results.StatusCode(500);
             }
         });
@@ -723,13 +661,7 @@ public static class WorkspaceController
 
     public record PruneWorkspaceStateRequest(long WorkspaceId, List<string> ValidFilePaths, List<string> ValidDirPaths);
 
-    public record ReadFileRequest(long WorkspaceId, string RelativePath);
-
     public record ReadDirectoryRequest(long WorkspaceId, string RelativeDir = "");
-
-    public record CreateDirectoryRequest(long WorkspaceId, string RelativePath);
-
-    public record DeleteDirectoryRequest(long WorkspaceId, string RelativePath);
 
     public record SearchFileContentRequest(long WorkspaceId, List<string> RelativePaths, string Query);
 
