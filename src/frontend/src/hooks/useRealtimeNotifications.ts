@@ -231,7 +231,7 @@ function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHa
   const originalVerifyHandler = handlers[BLOCK_VERIFY_STATE_CHANGED]
   handlers[BLOCK_VERIFY_STATE_CHANGED] = (data?: unknown) => {
     const msg = data as Record<string, unknown> | undefined
-    window.dispatchEvent(new CustomEvent('block-verify-state-changed', { detail: msg?.data }))
+    window.dispatchEvent(new CustomEvent('block-verify-state-changed', { detail: msg }))
     originalVerifyHandler?.(data)
   }
 
