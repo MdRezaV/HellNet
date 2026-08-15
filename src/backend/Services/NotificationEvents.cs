@@ -28,6 +28,7 @@ public static class NotificationEvents
     public const string BlockApplied = "block_applied";
     public const string BlockUnapplied = "block_unapplied";
     public const string BlockRun = "block_run";
+    public const string BlockVerifyStateChanged = "block_verify_state_changed";
     public const string BatchBlocksApplied = "batch_blocks_applied";
     public const string BatchBlocksUnapplied = "batch_blocks_unapplied";
     public const string BatchBlocksRun = "batch_blocks_run";
