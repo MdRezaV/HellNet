@@ -277,14 +277,14 @@ public class FileSystemService
         return result;
     }
 
-    private static bool IsBinaryFile(string filePath)
+    public static bool IsBinaryFile(string fullPath)
     {
-        string ext = Path.GetExtension(filePath).TrimStart('.').ToLowerInvariant();
+        string ext = Path.GetExtension(fullPath).TrimStart('.').ToLowerInvariant();
         if (!string.IsNullOrEmpty(ext) && TextExtensions.Contains(ext)) return false;
 
         try
         {
-            using var stream = new FileStream(filePath, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var stream = new FileStream(fullPath, FileMode.Open, FileAccess.Read, FileShare.Read);
             var buffer = new byte[8192];
             int bytesRead = stream.Read(buffer, 0, 8192);
             for (var i = 0; i < bytesRead; i++)
@@ -296,6 +296,29 @@ public class FileSystemService
         catch
         {
             return false;
+        }
+    }
+
+    public bool IsBinary(string workspace, string relativePath)
+    {
+        string fullPath = Path.Combine(workspace, relativePath);
+        return IsBinaryFile(fullPath);
+    }
+
+    public byte[]? ReadFileBytes(string workspace, string relativePath)
+    {
+        string fullPath = Path.Combine(workspace, relativePath);
+        try
+        {
+            return File.ReadAllBytes(fullPath);
+        }
+        catch (FileNotFoundException)
+        {
+            return null;
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return null;
         }
     }
 
