@@ -507,7 +507,8 @@ setWorkspaceFeatures(5)
                   return {
                     content: v.text || '',
                     timestamp: new Date(v.createdAt),
-                    blocks: undefined
+                    blocks: undefined,
+                    variantId: v.id
                   }
                 }
                 const blocks = v.blocks || []
@@ -515,7 +516,8 @@ setWorkspaceFeatures(5)
                 return {
                   content,
                   timestamp: new Date(v.createdAt),
-                  blocks
+                  blocks,
+                  variantId: v.id
                 }
               })
 

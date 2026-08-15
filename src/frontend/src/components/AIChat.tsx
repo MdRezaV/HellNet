@@ -17,6 +17,7 @@ export interface MessageVariant {
     content: string
     timestamp: Date
     blocks?: ContentBlock[]
+    variantId?: number
 }
 
 export interface ChatMessage {
@@ -969,6 +970,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
                     const wsId = workspaceRef.current.workspaceId
                     let blocks: ContentBlock[] | undefined = undefined
+                    let newVariantId: number | undefined = undefined
 
                     if (wsId) {
                         try {
@@ -992,6 +994,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     WorkspaceId: wsId,
                     RawText: text
                   })
+                  newVariantId = result.variantId
                   blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
                   verifyContextBlocks(contextId, wsId).catch(() => {})
                 }
@@ -1008,7 +1011,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                             const updatedLast = {...last}
                             updatedLast.variants = [
                                 ...updatedLast.variants,
-                                {content: text, timestamp: new Date(), blocks}
+                                {content: text, timestamp: new Date(), blocks, variantId: newVariantId}
                             ]
                             updatedLast.activeVariant = updatedLast.variants.length - 1
                             updated[updated.length - 1] = updatedLast
@@ -1017,7 +1020,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         const aiMessage: ChatMessage = {
                             id: generateId(),
                             role: 'assistant',
-                            variants: [{content: text, timestamp: new Date(), blocks}],
+                            variants: [{content: text, timestamp: new Date(), blocks, variantId: newVariantId}],
                             activeVariant: 0
                         }
                         return [...prev, aiMessage]
@@ -1093,9 +1096,11 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setEditingId(null)
 
         const parsedId = parseInt(messageId, 10)
+        let editedVariantId: number | undefined
         if (!Number.isNaN(parsedId)) {
             try {
-                await apiPost('/chat/message/edit', { MessageId: parsedId, Role: 0, Text: trimmed })
+                const editResult = await apiPost<{ variantId: number }>('/chat/message/edit', { MessageId: parsedId, Role: 0, Text: trimmed })
+                editedVariantId = editResult.variantId
             } catch (e) {
                 console.error('Failed to save edit to backend:', e)
             }
@@ -1107,7 +1112,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         if (idx === -1) return
         const updated = prev.slice(0, idx + 1)
         const msg = {...updated[idx]}
-        msg.variants = [...msg.variants, {content: trimmed, timestamp: new Date()}]
+        msg.variants = [...msg.variants, {content: trimmed, timestamp: new Date(), variantId: editedVariantId}]
         msg.activeVariant = msg.variants.length - 1
         updated[idx] = msg
         messagesRef.current = updated
@@ -1116,21 +1121,31 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     }, [])
 
     const handleVariantChange = useCallback((messageId: string, direction: 'prev' | 'next'): void => {
-        setMessages((prev) => {
-            const updated = [...prev]
-            const idx = updated.findIndex((m) => m.id === messageId)
-            if (idx === -1) return prev
-            const msg = {...updated[idx]}
-            if (direction === 'prev' && msg.activeVariant > 0) {
-                msg.activeVariant--
-            } else if (direction === 'next' && msg.activeVariant < msg.variants.length - 1) {
-                msg.activeVariant++
-            } else {
-                return prev
-            }
-            updated[idx] = msg
-            return updated
-        })
+        const prev = messagesRef.current
+        const idx = prev.findIndex((m) => m.id === messageId)
+        if (idx === -1) return
+        const msg = prev[idx]
+        let nextActive = msg.activeVariant
+        if (direction === 'prev' && msg.activeVariant > 0) {
+            nextActive--
+        } else if (direction === 'next' && msg.activeVariant < msg.variants.length - 1) {
+            nextActive++
+        } else {
+            return
+        }
+
+        const nextVariant = msg.variants[nextActive]
+        if (nextVariant?.variantId != null) {
+            const role = msg.role === 'user' ? 0 : 1
+            apiPost(`/chat/variant/${nextVariant.variantId}/set-active?role=${role}`, {}).catch((e) =>
+                console.error('Failed to set active variant:', e)
+            )
+        }
+
+        const updated = [...prev]
+        updated[idx] = {...msg, activeVariant: nextActive}
+        messagesRef.current = updated
+        setMessages(updated)
     }, [])
 
     const handleNewChat = useCallback((): void => {
