@@ -1555,7 +1555,9 @@ public class ChatContextService
             return false;
         }
 
-        if (data == null || string.IsNullOrEmpty(data.Path) || string.IsNullOrEmpty(data.Content)) return false;
+        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
+        if (data.IsBinary) return false;
+        if (string.IsNullOrEmpty(data.Content)) return false;
         FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
         return result.Success;
     }
@@ -2141,7 +2143,7 @@ public class ChatContextService
 
     private record FileReplaceData(string Path, string Search, string Replace);
 
-    private record FileDeleteData(string Path, string? Content = null);
+    private record FileDeleteData(string Path, bool IsBinary = false, string? Content = null);
 
     private record FileMoveData(string OldPath, string NewPath);
 
