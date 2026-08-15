@@ -227,7 +227,7 @@
 .md-command-run,
 .md-file-apply,
 .md-apply-all {
-  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
+  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
   background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
   color: var(--ctp-green);
   border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
@@ -275,6 +275,7 @@
 }
 
 .md-file-apply.unapply {
+  @apply p-1;
   background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
   color: var(--ctp-red);
   border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
@@ -293,15 +294,14 @@
 }
 
 .md-file-clear {
-    @apply inline-flex items-center justify-center p-1 rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0;
-    background-color: color-mix(in srgb, var(--ctp-overlay0) 10%, transparent);
-    color: var(--ctp-overlay1);
-    border: 1px solid color-mix(in srgb, var(--ctp-overlay0) 30%, transparent);
+    @apply inline-flex items-center justify-center p-1 rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 font-mono;
+    background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+    color: var(--ctp-red);
+    border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
 }
 
 .md-file-clear:hover {
   background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
-  color: var(--ctp-red);
   border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
 }
 
@@ -318,7 +318,7 @@
 
 .md-file-copy,
 .md-commit-copy {
-  @apply inline-flex items-center justify-center gap-1 p-1 text-[11px] font-semibold rounded-sm cursor-pointer flex-shrink-0 leading-snug transition-colors duration-fast;
+  @apply inline-flex items-center justify-center gap-1 p-1 text-[11px] font-mono font-semibold rounded-sm cursor-pointer flex-shrink-0 leading-snug transition-colors duration-fast;
   background-color: color-mix(in srgb, var(--ctp-blue) 10%, transparent);
   color: var(--ctp-blue);
   border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
@@ -558,7 +558,7 @@
 }
 
 .md-unapply-all {
-  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
+  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
   background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
   color: var(--ctp-red);
   border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
@@ -584,7 +584,7 @@
 }
 
 .md-file-include-add {
-  @apply inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-semibold leading-snug rounded-sm cursor-pointer transition-colors duration-fast;
+  @apply inline-flex items-center gap-1 px-1.5 py-0.5 text-[11px] font-mono font-semibold leading-snug rounded-sm cursor-pointer transition-colors duration-fast;
   background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
   color: var(--ctp-green);
   border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);

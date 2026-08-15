@@ -319,7 +319,6 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
             title={effectiveStatus === 'applied' ? 'Revert applied changes' : 'Apply changes first'}
           >
             <Undo2 size={12} />
-            <span>UnApply</span>
           </button>
           <button
             type="button"
@@ -550,7 +549,6 @@ export const FileMoveBlock = memo(function FileMoveBlock({
             title={effectiveStatus === 'applied' ? 'Revert move' : 'Apply move first'}
           >
             <Undo2 size={12} />
-            <span>UnApply</span>
           </button>
           <button
             type="button"
@@ -787,6 +785,17 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
           <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
                                 <div className="md-file-header-actions">
+          {!isBinary && (
+            <button
+              type="button"
+              className={`md-file-copy${copied ? ' copied' : ''}`}
+              onClick={handleCopy}
+              title={copied ? 'Copied' : 'Copy content'}
+              aria-label={copied ? 'Copied' : 'Copy content'}
+            >
+              {copied ? <Check size={12} /> : <Copy size={12} />}
+            </button>
+          )}
           {effectiveStatus === 'applied' ? (
             <button
               type="button"
@@ -814,7 +823,6 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
               title="Cannot restore binary files"
             >
               <Undo2 size={12} />
-              <span>UnApply</span>
             </button>
           ) : (
             <button
@@ -825,18 +833,6 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
               title={effectiveStatus === 'applied' ? 'Restore deleted file' : 'Apply deletion first'}
             >
               <Undo2 size={12} />
-              <span>UnApply</span>
-            </button>
-          )}
-                    {!isBinary && (
-            <button
-              type="button"
-              className={`md-file-copy${copied ? ' copied' : ''}`}
-              onClick={handleCopy}
-              title={copied ? 'Copied' : 'Copy content'}
-              aria-label={copied ? 'Copied' : 'Copy content'}
-            >
-              {copied ? <Check size={12} /> : <Copy size={12} />}
             </button>
           )}
           <button
@@ -1045,7 +1041,6 @@ export const FileBlock = memo(function FileBlock({
             title={effectiveStatus === 'applied' ? 'Delete created file' : 'Apply first'}
           >
             <Undo2 size={12} />
-            <span>UnApply</span>
           </button>
           <button
             type="button"
