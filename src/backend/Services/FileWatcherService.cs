@@ -2,6 +2,7 @@ namespace Hell.Backend.Services;
 
 public class FileWatcherService : IDisposable
 {
+    private readonly BlockVerificationService _blockVerificationService;
     private readonly int _debounceMs;
     private readonly NotificationHub _hub;
     private readonly IgnoreRuleService _ignoreRuleService;
@@ -14,10 +15,12 @@ public class FileWatcherService : IDisposable
     private string _workspacePath = "";
 
     public FileWatcherService(IConfiguration configuration, IgnoreRuleService ignoreRuleService,
-        NotificationHub hub, ILogger<FileWatcherService> logger)
+        NotificationHub hub, BlockVerificationService blockVerificationService,
+        ILogger<FileWatcherService> logger)
     {
         _hub = hub;
         _ignoreRuleService = ignoreRuleService;
+        _blockVerificationService = blockVerificationService;
         _logger = logger;
         _debounceMs = configuration.GetValue("FileWatching:DebounceMs", 200);
     }
@@ -149,8 +152,11 @@ public class FileWatcherService : IDisposable
         lock (_lock)
         {
             _debounceTimer?.Dispose();
-            _debounceTimer = new Timer(_ => _ = _hub.BroadcastAsync("file_changed", null), null, _debounceMs,
-                Timeout.Infinite);
+            _debounceTimer = new Timer(_ =>
+            {
+                _ = _hub.BroadcastAsync("file_changed", null);
+                _ = _blockVerificationService.VerifyBlocksForWorkspaceAsync(_workspacePath);
+            }, null, _debounceMs, Timeout.Infinite);
         }
     }
 }
