@@ -552,6 +552,9 @@ public class ChatContextService
         if (activeVariant != null)
             await ClaimSubsequentMessagesForFork(message.ContextId, message.OrderIndex, message.ForkVariantId, activeVariant.Id);
 
+        List<long> parentVariantIds = await GetUserVariantIdsForMessage(userMessageId);
+        await ReparentSubsequentMessages(message.ContextId, message.OrderIndex, newVariant.Id, parentVariantIds);
+
         if (newFiles != null)
             await AddFilesToUserVariant(newVariant.Id, newFiles);
         else if (activeVariant != null)
