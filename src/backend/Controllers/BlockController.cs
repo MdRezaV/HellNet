@@ -154,6 +154,34 @@ public static class BlockController
                 }
             });
 
+        group.MapPost("/verify",
+            async (HttpRequest request, ChatContextService chatService, BlockVerificationService verificationService,
+                ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BlockActionRequest>(request);
+                    if (body.BlockId <= 0 || body.WorkspaceId <= 0)
+                        return Results.BadRequest("Invalid blockId or workspaceId");
+
+                    await verificationService.VerifyBlockAsync(body.BlockId);
+
+                    ContentBlock? block = await chatService.GetBlock(body.BlockId);
+                    if (block == null) return Results.NotFound();
+
+                    return MessagePackHelper.Result(new
+                    {
+                        verifyState = (int)block.VerifyState,
+                        verifyMessage = block.VerifyMessage
+                    });
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("BlockController").LogError(ex, "Failed to verify block");
+                    return Results.StatusCode(500);
+                }
+            });
+
         // ── Batch Actions ─────────────────────────────────────────────
 
         group.MapPost("/batch-apply",
@@ -263,7 +291,9 @@ public static class BlockController
             data = b.Data,
             searchText = b.SearchText,
             isApplied = b.IsApplied,
-            isExecuted = b.IsExecuted
+            isExecuted = b.IsExecuted,
+            verifyState = (int)b.VerifyState,
+            verifyMessage = b.VerifyMessage
         };
     }
 
