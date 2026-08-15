@@ -318,13 +318,26 @@ public static class ChatContextController
         // ── Variant Operations ──────────────────────────────────────
 
         group.MapPost("/variant/{id}/set-active",
-            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long id, ChatRole? role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    bool success = await chatService.SetActiveUserVariant(id);
-                    if (!success)
+                    bool success;
+                    if (role == ChatRole.User)
+                    {
+                        success = await chatService.SetActiveUserVariant(id);
+                    }
+                    else if (role == ChatRole.Assistant)
+                    {
                         success = await chatService.SetActiveAssistantVariant(id);
+                    }
+                    else
+                    {
+                        success = await chatService.SetActiveUserVariant(id);
+                        if (!success)
+                            success = await chatService.SetActiveAssistantVariant(id);
+                    }
+
                     if (!success) return Results.NotFound();
                     return MessagePackHelper.Empty();
                 }

@@ -79,8 +79,8 @@ export async function fetchVariantSiblings(variantId: number, role: number): Pro
     return apiGet<ConversationVariant[]>(`/chat/variant/${variantId}/siblings?role=${role}`)
 }
 
-export async function setVariantActive(variantId: number): Promise<void> {
-    await apiPost(`/chat/variant/${variantId}/set-active`, {})
+export async function setVariantActive(variantId: number, role: number): Promise<void> {
+    await apiPost(`/chat/variant/${variantId}/set-active?role=${role}`, {})
 }
 
 export async function addAIVariant(
