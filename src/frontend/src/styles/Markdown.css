@@ -168,7 +168,7 @@
 .md-command-label,
 .md-file-replace-label,
 .md-file-status-label {
-  @apply inline-flex items-center gap-1 text-[11px] font-semibold uppercase tracking-wider px-2 py-0.5 rounded-sm leading-snug;
+  @apply inline-flex items-center gap-1 text-[11px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded-sm leading-snug;
 }
 
 .md-file-status-label {
@@ -196,6 +196,12 @@
   border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
 }
 
+.md-file-status-label.edit {
+  background-color: color-mix(in srgb, var(--ctp-yellow) 12%, transparent);
+  color: var(--ctp-yellow);
+  border: 1px solid color-mix(in srgb, var(--ctp-yellow) 30%, transparent);
+}
+
 .md-file-status-label.moved {
   background-color: color-mix(in srgb, var(--ctp-blue) 12%, transparent);
   color: var(--ctp-blue);
@@ -209,7 +215,7 @@
 }
 
 .md-verify-badge {
-  @apply inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm leading-snug whitespace-nowrap max-w-[200px] overflow-hidden text-ellipsis flex-shrink-0;
+  @apply inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded-sm leading-snug whitespace-nowrap max-w-[200px] overflow-hidden text-ellipsis flex-shrink-0;
 }
 
 .md-verify-badge.invalid {
@@ -445,7 +451,7 @@
 }
 
 .md-file-error {
-  @apply px-4 py-3 text-[12px] text-ctp-peach;
+  @apply px-4 py-3 text-[12px] font-mono uppercase text-ctp-peach;
   background-color: color-mix(in srgb, var(--ctp-peach) 5%, transparent);
 }
 
