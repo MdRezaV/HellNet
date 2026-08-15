@@ -654,7 +654,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const activeIdx = (msg.variants || []).findIndex((v) => v.isActive)
 
         return {
-          id: String(msg.id),
+          id: `${msg.role === 0 ? 'u' : 'a'}-${msg.id}`,
           role: isUser ? 'user' : 'assistant',
           variants,
           activeVariant: activeIdx >= 0 ? activeIdx : 0
@@ -948,7 +948,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         onContextResolvedRef.current?.(ctxIdStr)
 
                         const userMessage: ChatMessage = {
-                            id: String(result.messageId),
+                            id: `u-${result.messageId}`,
                             role: 'user',
                             variants: [{content: trimmed, timestamp: new Date()}],
                             activeVariant: 0
@@ -1000,7 +1000,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     onContextResolvedRef.current?.(ctxIdStr)
 
                     const userMessage: ChatMessage = {
-                        id: String(sent.messageId),
+                        id: `u-${sent.messageId}`,
                         role: 'user',
                         variants: [{content: description, timestamp: new Date()}],
                         activeVariant: 0
@@ -1119,7 +1119,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
 
         const userMessage: ChatMessage = {
-            id: String(resolvedMsgId),
+            id: `u-${resolvedMsgId}`,
             role: 'user',
             variants: [{content: trimmed, timestamp: new Date()}],
             activeVariant: 0
@@ -1150,7 +1150,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         if (!trimmed) return
         setEditingId(null)
 
-        const parsedId = parseInt(messageId, 10)
+        const parsedId = parseInt(messageId.replace(/^[ua]-/, ''), 10)
         let editedVariantId: number | undefined
         if (!Number.isNaN(parsedId)) {
             try {
@@ -1280,7 +1280,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     onContextResolvedRef.current?.(ctxIdStr)
 
     const userMessage: ChatMessage = {
-      id: String(resolvedMsgId),
+      id: `u-${resolvedMsgId}`,
       role: 'user',
       variants: [{ content: 'Continue', timestamp: new Date() }],
       activeVariant: 0

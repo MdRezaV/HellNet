@@ -524,7 +524,7 @@ setWorkspaceFeatures(5)
               const activeIdx = msg.variants.findIndex((v) => v.isActive)
 
               return {
-                id: String(msg.id),
+                id: `${msg.role === 0 ? 'u' : 'a'}-${msg.id}`,
                 role: isUser ? 'user' : 'assistant',
                 variants,
                 activeVariant: activeIdx >= 0 ? activeIdx : 0
