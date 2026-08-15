@@ -1125,7 +1125,7 @@ public class ChatContextService
         ShellCommandData? data;
         try
         {
-            data = JsonSerializer.Deserialize<ShellCommandData>(block.Data);
+            data = JsonSerializer.Deserialize<ShellCommandData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1141,7 +1141,7 @@ public class ChatContextService
         GrepData? data;
         try
         {
-            data = JsonSerializer.Deserialize<GrepData>(block.Data);
+            data = JsonSerializer.Deserialize<GrepData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1163,7 +1163,7 @@ public class ChatContextService
         FindData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FindData>(block.Data);
+            data = JsonSerializer.Deserialize<FindData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1187,7 +1187,7 @@ public class ChatContextService
         IncludeData? data;
         try
         {
-            data = JsonSerializer.Deserialize<IncludeData>(block.Data);
+            data = JsonSerializer.Deserialize<IncludeData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1231,7 +1231,7 @@ public class ChatContextService
         TaskData? data;
         try
         {
-            data = JsonSerializer.Deserialize<TaskData>(block.Data);
+            data = JsonSerializer.Deserialize<TaskData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1261,7 +1261,7 @@ public class ChatContextService
         ReviewData? data;
         try
         {
-            data = JsonSerializer.Deserialize<ReviewData>(block.Data);
+            data = JsonSerializer.Deserialize<ReviewData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1351,7 +1351,7 @@ public class ChatContextService
         FeatureRequestData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FeatureRequestData>(block.Data);
+            data = JsonSerializer.Deserialize<FeatureRequestData>(block.Data, BlockJsonOptions);
         }
         catch (Exception ex)
         {
@@ -1431,7 +1431,7 @@ public class ChatContextService
         FileCreateData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileCreateData>(block.Data);
+            data = JsonSerializer.Deserialize<FileCreateData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1448,7 +1448,7 @@ public class ChatContextService
         FileCreateData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileCreateData>(block.Data);
+            data = JsonSerializer.Deserialize<FileCreateData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1465,7 +1465,7 @@ public class ChatContextService
         FileReplaceData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data);
+            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1491,7 +1491,7 @@ public class ChatContextService
         FileReplaceData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data);
+            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1517,7 +1517,7 @@ public class ChatContextService
         FileDeleteData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data);
+            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1534,7 +1534,7 @@ public class ChatContextService
         FileDeleteData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data);
+            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1551,7 +1551,7 @@ public class ChatContextService
         FileMoveData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileMoveData>(block.Data);
+            data = JsonSerializer.Deserialize<FileMoveData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1568,7 +1568,7 @@ public class ChatContextService
         FileMoveData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileMoveData>(block.Data);
+            data = JsonSerializer.Deserialize<FileMoveData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1585,7 +1585,7 @@ public class ChatContextService
         FileCopyData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileCopyData>(block.Data);
+            data = JsonSerializer.Deserialize<FileCopyData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -1606,7 +1606,7 @@ public class ChatContextService
         FileCopyData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileCopyData>(block.Data);
+            data = JsonSerializer.Deserialize<FileCopyData>(block.Data, BlockJsonOptions);
         }
         catch
         {
@@ -2117,6 +2117,11 @@ public class ChatContextService
     }
 
     // ── JSON DTOs for block Data deserialization ─────────────────────
+
+    private static readonly JsonSerializerOptions BlockJsonOptions = new()
+    {
+        PropertyNameCaseInsensitive = true
+    };
 
     private record FileCreateData(string Path, string Content);
 
