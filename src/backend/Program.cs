@@ -119,7 +119,6 @@ app.Map("/api/ws", async (HttpContext context, NotificationHub hub, FileWatcherS
 app.MapWorkspaceEndpoints();
 app.MapChatContextEndpoints();
 app.MapBlockEndpoints();
-app.MapFileSystemEndpoints();
 app.MapSettingsEndpoints();
 app.MapClipboardEndpoints();
 app.MapPromptEndpoints();
