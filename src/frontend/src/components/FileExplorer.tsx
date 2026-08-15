@@ -424,7 +424,7 @@ const FileExplorer = forwardRef(function FileExplorer(
     }).catch((e) => console.error('Failed to prune workspace state:', e))
     }
 
-    apiPost<FileNode[]>('/fs/read-directory', { WorkspaceId: workspaceId, RelativeDir: '' })
+    apiPost<FileNode[]>('/workspace/fs/read-directory', { WorkspaceId: workspaceId, RelativeDir: '' })
       .then((files) => {
         if (cancelled) return
         processFiles(files)
@@ -447,7 +447,7 @@ const FileExplorer = forwardRef(function FileExplorer(
       path: string
       parent: string | null
       directories: Array<{ name: string; path: string }>
-    }>('/fs/browse', { Path: path ?? null })
+    }>('/workspace/fs/browse', { Path: path ?? null })
       setDirBrowserPath(result.path)
       setDirBrowserParent(result.parent)
       setDirBrowserDirs(result.directories)
@@ -544,7 +544,7 @@ const FileExplorer = forwardRef(function FileExplorer(
 
       debounceRef.current = setTimeout(async () => {
         try {
-                  const results: string[] = await apiPost('/fs/search-file-content', {
+                  const results: string[] = await apiPost('/workspace/fs/search-file-content', {
           WorkspaceId: workspaceId,
           RelativePaths: Array.from(filePathSet),
           Query: q

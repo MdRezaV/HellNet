@@ -58,7 +58,7 @@ export function useFileContent(path: string): FileState | null {
         if (!cancelled) setCache({ data: result, path, workspaceId })
       })
     } else {
-      const promise = apiPost<FileState>('/fs/read-file', { WorkspaceId: workspaceId, RelativePath: path }).catch(
+      const promise = apiPost<FileState>('/workspace/fs/read-file', { WorkspaceId: workspaceId, RelativePath: path }).catch(
         (e) => {
           console.error(`Failed to read file ${path}:`, e)
           return { exists: false, content: null }

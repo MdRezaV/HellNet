@@ -870,7 +870,7 @@ const handleFileStateUpdate = useCallback(async () => {
         return
       }
       try {
-        const result = await apiPost<{ lines: number; tokens: number }>('/fs/count-lines', {
+        const result = await apiPost<{ lines: number; tokens: number }>('/workspace/fs/count-lines', {
           WorkspaceId: workspaceId,
           RelativePaths: selectedAbsolute
         })
