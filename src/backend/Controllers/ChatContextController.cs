@@ -339,10 +339,10 @@ public static class ChatContextController
             {
                 try
                 {
-                    if (role == ChatRole.User)
-                        await chatService.SetActiveUserVariant(id);
-                    else
-                        await chatService.SetActiveAssistantVariant(id);
+                    bool success = role == ChatRole.User
+                        ? await chatService.SetActiveUserVariant(id)
+                        : await chatService.SetActiveAssistantVariant(id);
+                    if (!success) return Results.NotFound();
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)

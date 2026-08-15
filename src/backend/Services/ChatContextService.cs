@@ -796,12 +796,12 @@ public class ChatContextService
     /// <summary>
     ///     Switches the active variant for a user message.
     /// </summary>
-    public async Task SetActiveUserVariant(long variantId)
+    public async Task<bool> SetActiveUserVariant(long variantId)
     {
         UserMessageVariant? variant = await _db.UserMessageVariants
             .Include(v => v.UserMessage)
             .FirstOrDefaultAsync(v => v.Id == variantId);
-        if (variant == null) return;
+        if (variant == null) return false;
 
         await _db.UserMessageVariants
             .Where(v => v.UserMessageId == variant.UserMessageId && v.Id != variantId && v.IsActive)
@@ -826,17 +826,18 @@ public class ChatContextService
         }
 
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.UserMessageId });
+        return true;
     }
 
     /// <summary>
     ///     Switches the active variant for an assistant message.
     /// </summary>
-    public async Task SetActiveAssistantVariant(long variantId)
+    public async Task<bool> SetActiveAssistantVariant(long variantId)
     {
         AssistantMessageVariant? variant = await _db.AssistantMessageVariants
             .Include(v => v.AssistantMessage)
             .FirstOrDefaultAsync(v => v.Id == variantId);
-        if (variant == null) return;
+        if (variant == null) return false;
 
         await _db.AssistantMessageVariants
             .Where(v => v.AssistantMessageId == variant.AssistantMessageId && v.Id != variantId && v.IsActive)
@@ -850,6 +851,7 @@ public class ChatContextService
 
         await TouchContext(variant.AssistantMessage.ContextId);
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.AssistantMessageId });
+        return true;
     }
 
     // ── AI Response Processing ────────────────────────────────────────
