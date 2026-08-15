@@ -390,6 +390,12 @@ setWorkspaceFeatures(5)
           Features: workspaceFeaturesRef.current
         })
       }
+      const currentMode = chatRef.current?.getMode()
+      if (currentMode && workspaceId) {
+        const modeToInt: Record<string, number> = { Automatic: 0, Planning: 1, Coding: 2, Review: 3, Testing: 4, Initialize: 5, Docs: 6 }
+        const modeInt = modeToInt[currentMode] ?? 0
+        await apiPost('/workspace/update-mode', { WorkspaceId: workspaceId, Mode: modeInt })
+      }
       chatRef.current?.loadChat([])
       setActiveChatId(null)
       persistedMsgCountRef.current = 0
