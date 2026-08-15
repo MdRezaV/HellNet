@@ -607,7 +607,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         workspaceRef.current = {workspace, workspaceId}
     }, [workspace, workspaceId])
 
-    const MODE_TO_INT: Record<string, number> = {Coding: 0, Planning: 1, Initialize: 2}
+    const MODE_TO_INT: Record<string, number> = {Automatic: 0, Planning: 1, Coding: 2, Review: 3, Testing: 4, Initialize: 5, Docs: 6}
 
     const persistModeToWorkspace = useCallback((modeLabel: string): void => {
         const wsId = workspaceRef.current.workspaceId

@@ -90,7 +90,7 @@ function App(): React.JSX.Element {
       } = await apiGet(`/workspace/${wsId}/state`)
       const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number; mode: number }>(`/workspace/${wsId}`)
 const newFeatures = wsInfo.features
-      const modeMap = ['Coding', 'Planning', 'Initialize']
+      const modeMap = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
       const wsModeLabel = modeMap[wsInfo.mode] || 'Coding'
       chatRef.current?.setMode(wsModeLabel)
       setWorkspaceFeatures(newFeatures)
@@ -532,7 +532,7 @@ setWorkspaceFeatures(5)
             }).filter(Boolean) as ChatMessage[]
 
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            const modeMap = ['Coding', 'Planning', 'Initialize']
+            const modeMap = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
             const modeLabel = modeMap[context.mode] || 'Coding'
             persistedMsgCountRef.current = messages.length
             chatRef.current?.loadChat(
