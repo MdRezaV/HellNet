@@ -47,15 +47,14 @@ public class BlockVerificationService
 
         var block = await db.ContentBlocks
             .Include(cb => cb.AssistantMessageVariant)
-                .ThenInclude(amv => amv!.AssistantMessage)
-                .ThenInclude(am => am!.Context)
+                .ThenInclude(amv => amv!.Context)
                 .ThenInclude(c => c!.Workspace)
             .FirstOrDefaultAsync(cb => cb.Id == blockId);
 
         if (block == null || block.IsApplied) return;
         if (!ActionBlockTypes.Contains(block.BlockType)) return;
 
-        string? workspacePath = block.AssistantMessageVariant?.AssistantMessage?.Context?.Workspace?.Path;
+        string? workspacePath = block.AssistantMessageVariant?.Context?.Workspace?.Path;
         if (workspacePath == null) return;
 
         await VerifyAndUpdateBlockAsync(db, block, workspacePath);
@@ -82,7 +81,7 @@ public class BlockVerificationService
         var blocks = await db.ContentBlocks
             .Where(cb => ActionBlockTypes.Contains(cb.BlockType))
             .Where(cb => !cb.IsApplied)
-            .Where(cb => cb.AssistantMessageVariant!.AssistantMessage!.Context!.WorkspaceId == workspace.Id)
+            .Where(cb => cb.AssistantMessageVariant!.Context!.WorkspaceId == workspace.Id)
             .ToListAsync();
 
         foreach (var block in blocks)
@@ -97,7 +96,7 @@ public class BlockVerificationService
         var blocks = await db.ContentBlocks
             .Where(cb => ActionBlockTypes.Contains(cb.BlockType))
             .Where(cb => !cb.IsApplied)
-            .Where(cb => cb.AssistantMessageVariant!.AssistantMessage!.ContextId == contextId)
+            .Where(cb => cb.AssistantMessageVariant!.ContextId == contextId)
             .ToListAsync();
 
         foreach (var block in blocks)
