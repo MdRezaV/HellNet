@@ -7,6 +7,8 @@ export interface RawBlock {
   blockType: number
   data: string
   orderIndex: number
+  verifyState?: number
+  verifyMessage?: string | null
 }
 
 export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
@@ -27,9 +29,11 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
           parts.push(parsed.text)
         }
         break
-      case 1: // FileDelete
-        parts.push(`@@DELETE ${parsed.path ?? ''}`)
+      case 1: { // FileDelete
+        const isBinary = !!parsed.isBinary
+        parts.push(`@@DELETE ${parsed.path ?? ''}${isBinary ? ' (binary)' : ''}`)
         break
+      }
       case 2: // FileReplace
         parts.push(
           `@@EDIT ${parsed.path ?? ''}\n@@SEARCH\n${parsed.search ?? ''}\n@@REPLACE\n${parsed.replace ?? ''}\n@@END`
