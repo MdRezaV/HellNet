@@ -879,6 +879,7 @@ export const FileBlock = memo(function FileBlock({
   }, [copy, code])
 
   const isVerifyInvalid = effectiveVerifyState === 2
+  const isVerifiedValid = effectiveVerifyState === 1
 
   const handleApply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || (!fileState && !isVerifiedValid) || isVerifyInvalid) return
@@ -895,7 +896,7 @@ export const FileBlock = memo(function FileBlock({
       setApplyState('error')
       throw e
     }
-  }, [workspaceId, blockId, path, isVerifyInvalid])
+  }, [workspaceId, blockId, path, fileState, isVerifiedValid, isVerifyInvalid])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null) return
