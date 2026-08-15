@@ -507,8 +507,9 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
-  const isVerifyInvalid = effectiveVerifyState === 2
-
+      const isVerifyInvalid = effectiveVerifyState === 2
+      const isVerifiedValid = effectiveVerifyState === 1
+  const hasBlockContent = blockContent != null && blockContent !== ''
   const displayContent = blockContent ?? fileState?.content ?? ''
 
   const handleCopy = useCallback(async (): Promise<void> => {
@@ -516,8 +517,8 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
     await copy(displayContent)
   }, [copy, displayContent, isBinary])
 
-  const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null || !fileState || isVerifyInvalid) return
+      const handleApply = useCallback(async (): Promise<void> => {
+        if (!workspaceId || blockId == null || (!fileState && !isVerifiedValid) || isVerifyInvalid) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -531,7 +532,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
       setApplyState('error')
       throw e
     }
-  }, [workspaceId, blockId, path, fileState, isVerifyInvalid])
+      }, [workspaceId, blockId, path, fileState, isVerifyInvalid, isVerifiedValid])
 
   const handleUnapply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || isBinary) return
@@ -554,19 +555,19 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const stableKey = blockId != null ? `block:${blockId}` : `file-delete:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, isBinary ? undefined : handleUnapply, stableKey)
 
-  if (fileState === null) {
-    return (
-      <div className="md-file-block">
-        <div className="md-file-header">
-          <div className="md-file-header-left">
-            <FilePathDisplay path={path} />
-          </div>
-        </div>
-      </div>
-    )
-  }
+      if (fileState === null && !isVerifiedValid && !hasBlockContent) {
+        return (
+            <div className="md-file-block">
+                <div className="md-file-header">
+                    <div className="md-file-header-left">
+                        <FilePathDisplay path={path} />
+                    </div>
+                </div>
+            </div>
+        )
+    }
 
-  if (!fileState.exists) {
+    if (!isVerifiedValid && !hasBlockContent && fileState !== null && !fileState.exists) {
     const isMalformedPath = !path || !path.trim()
     if (isMalformedPath) {
       return (
