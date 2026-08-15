@@ -32,6 +32,33 @@ import { LinesDisplay, type LineHighlight } from './CodeBlocks'
 import { ApplyBlockStatus, useApplyRegistration } from '@renderer/hooks/useApplyAll'
 import { useFileIncludeContext } from './ApplyAll'
 
+function useBlockVerifyState(
+  blockId: number | undefined,
+  initialVerifyState?: number,
+  initialVerifyMessage?: string | null
+): { verifyState: number | undefined; verifyMessage: string | null | undefined } {
+  const [verifyState, setVerifyState] = useState(initialVerifyState)
+  const [verifyMessage, setVerifyMessage] = useState(initialVerifyMessage)
+
+  useEffect(() => {
+    if (blockId == null) return
+    const handler = (e: Event): void => {
+      const detail = (e as CustomEvent).detail as {
+        blockId?: number
+        verifyState?: number
+        verifyMessage?: string | null
+      } | undefined
+      if (!detail || detail.blockId !== blockId) return
+      setVerifyState(detail.verifyState)
+      setVerifyMessage(detail.verifyMessage ?? null)
+    }
+    window.addEventListener('block-verify-state-changed', handler)
+    return () => window.removeEventListener('block-verify-state-changed', handler)
+  }, [blockId])
+
+  return { verifyState, verifyMessage }
+}
+
 function computeLineDiff(
   oldCode: string,
   newCode: string
@@ -174,6 +201,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   const { leftRef, rightRef, handleLeftScroll, handleRightScroll } = useScrollSync()
   const { workspaceId } = useWorkspace()
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
+  const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const normalizedOldCode = useMemo(() => normalizeLineEndings(oldCode), [oldCode])
   const normalizedNewCode = useMemo(() => normalizeLineEndings(newCode), [newCode])
@@ -192,7 +220,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
     await copyNew(newCode)
   }, [copyNew, newCode])
 
-  const isVerifyInvalid = verifyState === 2
+  const isVerifyInvalid = effectiveVerifyState === 2
 
   const handleApply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || isVerifyInvalid) return
@@ -237,7 +265,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
       <div className="md-file-header">
         <div className="md-file-header-left">
           <FilePathDisplay path={path} />
-          <VerifyBadge verifyState={verifyState} verifyMessage={verifyMessage} />
+          <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
         <div className="md-file-header-actions">
           <button
@@ -257,7 +285,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
             disabled={effectiveStatus === 'applied' || isVerifyInvalid}
             title={
               isVerifyInvalid
-                ? verifyMessage || 'Verification failed'
+                ? effectiveVerifyMessage || 'Verification failed'
                 : effectiveStatus === 'applied'
                   ? 'Already applied'
                   : effectiveStatus === 'error'
@@ -362,6 +390,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   const oldFileState = useFileContent(oldPath)
   const newFileState = useFileContent(newPath)
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
+  const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const isMoveApplied = useMemo(
     () =>
@@ -378,7 +407,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
     }
   }
 
-  const isVerifyInvalid = verifyState === 2
+  const isVerifyInvalid = effectiveVerifyState === 2
 
   const handleApply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || isVerifyInvalid) return
@@ -412,7 +441,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
           <FilePathDisplay path={oldPath} />
           <ArrowRight size={16} className="md-file-move-arrow" />
           <FilePathDisplay path={newPath} />
-          <VerifyBadge verifyState={verifyState} verifyMessage={verifyMessage} />
+          <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
         <div className="md-file-header-actions">
           <button
@@ -422,7 +451,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
             disabled={effectiveStatus === 'applied' || isVerifyInvalid}
             title={
               isVerifyInvalid
-                ? verifyMessage || 'Verification failed'
+                ? effectiveVerifyMessage || 'Verification failed'
                 : effectiveStatus === 'applied'
                   ? 'Applied'
                   : effectiveStatus === 'error'
@@ -477,7 +506,8 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const { workspaceId } = useWorkspace()
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
-  const isVerifyInvalid = verifyState === 2
+  const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
+  const isVerifyInvalid = effectiveVerifyState === 2
 
   const displayContent = blockContent ?? fileState?.content ?? ''
 
@@ -599,7 +629,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
             DELETED
           </span>
           <FilePathDisplay path={path} />
-          <VerifyBadge verifyState={verifyState} verifyMessage={verifyMessage} />
+          <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
         <div className="md-file-header-actions">
           {isBinary ? (
@@ -642,7 +672,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
             disabled={effectiveStatus === 'applied' || isVerifyInvalid}
             title={
               isVerifyInvalid
-                ? verifyMessage || 'Verification failed'
+                ? effectiveVerifyMessage || 'Verification failed'
                 : effectiveStatus === 'applied'
                   ? 'Applied'
                   : effectiveStatus === 'error'
@@ -706,12 +736,13 @@ export const FileBlock = memo(function FileBlock({
   const { workspaceId } = useWorkspace()
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
+  const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const handleCopy = useCallback(async (): Promise<void> => {
     await copy(code)
   }, [copy, code])
 
-  const isVerifyInvalid = verifyState === 2
+  const isVerifyInvalid = effectiveVerifyState === 2
 
   const handleApply = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || isVerifyInvalid) return
@@ -764,7 +795,7 @@ export const FileBlock = memo(function FileBlock({
             </span>
           )}
           <FilePathDisplay path={path} />
-          <VerifyBadge verifyState={verifyState} verifyMessage={verifyMessage} />
+          <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
         <div className="md-file-header-actions">
           <button
@@ -783,7 +814,7 @@ export const FileBlock = memo(function FileBlock({
             disabled={effectiveStatus === 'applied' || isVerifyInvalid}
             title={
               isVerifyInvalid
-                ? verifyMessage || 'Verification failed'
+                ? effectiveVerifyMessage || 'Verification failed'
                 : effectiveStatus === 'applied'
                   ? 'Applied'
                   : effectiveStatus === 'error'
