@@ -1,4 +1,4 @@
-import React, { Children, isValidElement, memo, type ReactNode } from 'react'
+import React, { Children, isValidElement, memo, useCallback, useEffect, useState, type ReactNode } from 'react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -27,6 +27,8 @@ export interface ContentBlock {
   searchText: string
   isApplied: boolean
   isExecuted: boolean
+  verifyState: number
+  verifyMessage: string | null
 }
 
 interface MarkdownProps {
@@ -141,7 +143,11 @@ const MarkdownSegment = memo(function MarkdownSegment({
   )
 })
 
-function BlockRenderer({ block, isStreaming }: { block: ContentBlock; isStreaming: boolean }): React.JSX.Element | null {
+function BlockRenderer({ block, isStreaming, verifyOverride }: {
+  block: ContentBlock
+  isStreaming: boolean
+  verifyOverride?: { verifyState: number; verifyMessage: string | null }
+}): React.JSX.Element | null {
   let data: any = {}
   try {
     data = JSON.parse(block.data || '{}')
@@ -149,21 +155,65 @@ function BlockRenderer({ block, isStreaming }: { block: ContentBlock; isStreamin
     // ignore
   }
 
+  const verifyState = verifyOverride?.verifyState ?? block.verifyState ?? 0
+  const verifyMessage = verifyOverride?.verifyMessage ?? block.verifyMessage ?? null
+
   switch (block.blockType) {
     case 0: // Text
       return <MarkdownSegment content={data.text || ''} isStreaming={isStreaming} />
     case 1: // FileDelete
-      return <FileDeleteBlock blockId={block.id} path={data.path} isStreaming={isStreaming} initialApplied={block.isApplied} />
+      return (
+        <FileDeleteBlock
+          blockId={block.id}
+          path={data.path}
+          isStreaming={isStreaming}
+          initialApplied={block.isApplied}
+          isBinary={!!data.isBinary}
+          blockContent={typeof data.content === 'string' ? data.content : undefined}
+          verifyState={verifyState}
+          verifyMessage={verifyMessage}
+        />
+      )
     case 2: // FileReplace
-      return <FileReplaceBlock blockId={block.id} path={data.path} oldCode={data.search} newCode={data.replace} isStreaming={isStreaming} initialApplied={block.isApplied} />
+      return (
+        <FileReplaceBlock
+          blockId={block.id}
+          path={data.path}
+          oldCode={data.search}
+          newCode={data.replace}
+          isStreaming={isStreaming}
+          initialApplied={block.isApplied}
+          verifyState={verifyState}
+          verifyMessage={verifyMessage}
+        />
+      )
     case 3: // FileCreate
-      return <FileBlock blockId={block.id} path={data.path} code={data.content} isStreaming={isStreaming} initialApplied={block.isApplied} />
+      return (
+        <FileBlock
+          blockId={block.id}
+          path={data.path}
+          code={data.content}
+          isStreaming={isStreaming}
+          initialApplied={block.isApplied}
+          verifyState={verifyState}
+          verifyMessage={verifyMessage}
+        />
+      )
     case 4: // ShellCommand
       return <CommandBlock blockId={block.id} code={data.command} />
     case 5: // Commit
       return <CommitBlock blockId={block.id} code={data.message} />
     case 6: // FileMove
-      return <FileMoveBlock blockId={block.id} oldPath={data.oldPath} newPath={data.newPath} initialApplied={block.isApplied} />
+      return (
+        <FileMoveBlock
+          blockId={block.id}
+          oldPath={data.oldPath}
+          newPath={data.newPath}
+          initialApplied={block.isApplied}
+          verifyState={verifyState}
+          verifyMessage={verifyMessage}
+        />
+      )
     case 11: // Task
       return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
     default:
@@ -178,6 +228,22 @@ const Markdown = memo(function Markdown({
   deferHeavyRendering = false
 }: MarkdownProps): React.JSX.Element {
   const { workspace } = useWorkspace()
+  const [verifyOverrides, setVerifyOverrides] = useState<Map<number, { verifyState: number; verifyMessage: string | null }>>(new Map())
+
+  const handleVerifyEvent = useCallback((e: Event) => {
+    const detail = (e as CustomEvent).detail as { blockId?: number; verifyState?: number; verifyMessage?: string | null } | undefined
+    if (!detail || detail.blockId == null) return
+    setVerifyOverrides((prev) => {
+      const next = new Map(prev)
+      next.set(detail.blockId!, { verifyState: detail.verifyState ?? 0, verifyMessage: detail.verifyMessage ?? null })
+      return next
+    })
+  }, [])
+
+  useEffect(() => {
+    window.addEventListener('block-verify-state-changed', handleVerifyEvent)
+    return () => window.removeEventListener('block-verify-state-changed', handleVerifyEvent)
+  }, [handleVerifyEvent])
 
   if (blocks && blocks.length > 0) {
     const lastIndex = blocks.length - 1
@@ -187,7 +253,12 @@ const Markdown = memo(function Markdown({
           <FileIncludeProvider key={workspace ?? 'no-workspace'}>
             <div className="md-content">
               {blocks.map((block, i) => (
-                <BlockRenderer key={block.id} block={block} isStreaming={isStreaming && i === lastIndex} />
+                <BlockRenderer
+                  key={block.id}
+                  block={block}
+                  isStreaming={isStreaming && i === lastIndex}
+                  verifyOverride={verifyOverrides.get(block.id)}
+                />
               ))}
               <ApplyAllBar />
             </div>

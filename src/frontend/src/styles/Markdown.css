@@ -208,6 +208,16 @@
   border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
 }
 
+.md-verify-badge {
+  @apply inline-flex items-center gap-1 text-[10px] font-semibold px-1.5 py-0.5 rounded-sm leading-snug whitespace-nowrap max-w-[200px] overflow-hidden text-ellipsis flex-shrink-0;
+}
+
+.md-verify-badge.invalid {
+  background-color: color-mix(in srgb, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
+}
+
 .md-command-run,
 .md-file-apply,
 .md-apply-all {

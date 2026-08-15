@@ -87,6 +87,7 @@ const BLOCK_DELETED = 'block_deleted'
 const BLOCK_APPLIED = 'block_applied'
 const BLOCK_UNAPPLIED = 'block_unapplied'
 const BLOCK_RUN = 'block_run'
+const BLOCK_VERIFY_STATE_CHANGED = 'block_verify_state_changed'
 const BATCH_BLOCKS_APPLIED = 'batch_blocks_applied'
 const BATCH_BLOCKS_UNAPPLIED = 'batch_blocks_unapplied'
 const BATCH_BLOCKS_RUN = 'batch_blocks_run'
@@ -171,6 +172,7 @@ const CHAT_CONTENT_EVENTS: string[] = [
   BLOCK_APPLIED,
   BLOCK_UNAPPLIED,
   BLOCK_RUN,
+  BLOCK_VERIFY_STATE_CHANGED,
   BATCH_BLOCKS_APPLIED,
   BATCH_BLOCKS_UNAPPLIED,
   BATCH_BLOCKS_RUN,
@@ -224,6 +226,12 @@ function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHa
         }
       }
     }
+  }
+
+  const originalVerifyHandler = handlers[BLOCK_VERIFY_STATE_CHANGED]
+  handlers[BLOCK_VERIFY_STATE_CHANGED] = (data?: unknown) => {
+    window.dispatchEvent(new CustomEvent('block-verify-state-changed', { detail: data }))
+    originalVerifyHandler?.(data)
   }
 
   return handlers
