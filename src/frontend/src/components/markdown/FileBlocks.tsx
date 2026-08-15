@@ -431,8 +431,26 @@ export const FileMoveBlock = memo(function FileMoveBlock({
     }
   }, [workspaceId, blockId, oldPath, newPath, isVerifyInvalid])
 
+  const handleUnapply = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, oldPath)
+        invalidateFileContentCache(workspaceId, newPath)
+        setApplyState('idle')
+      } else {
+        setApplyState('error')
+        throw new Error('Unapply failed')
+      }
+    } catch (e) {
+      setApplyState('error')
+      throw e
+    }
+  }, [workspaceId, blockId, oldPath, newPath])
+
   const stableKey = blockId != null ? `block:${blockId}` : `file-move:${oldPath}->${newPath}`
-  const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
+  const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey)
 
   return (
     <div className="md-file-block">
@@ -448,6 +466,16 @@ export const FileMoveBlock = memo(function FileMoveBlock({
           <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
         <div className="md-file-header-actions">
+          <button
+            type="button"
+            className={`md-file-apply unapply${effectiveStatus === 'applied' ? '' : ' disabled'}`}
+            onClick={handleUnapply}
+            disabled={effectiveStatus !== 'applied'}
+            title={effectiveStatus === 'applied' ? 'Revert move' : 'Apply move first'}
+          >
+            <Undo2 size={12} />
+            <span>UnApply</span>
+          </button>
           <button
             type="button"
             className={`md-file-apply${effectiveStatus === 'applied' ? ' applied' : ''}${effectiveStatus === 'error' ? ' error' : ''}`}
@@ -791,6 +819,23 @@ export const FileBlock = memo(function FileBlock({
     }
   }, [workspaceId, blockId, path, isVerifyInvalid])
 
+  const handleUnapply = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, path)
+        setApplyState('idle')
+      } else {
+        setApplyState('error')
+        throw new Error('Unapply failed')
+      }
+    } catch (e) {
+      setApplyState('error')
+      throw e
+    }
+  }, [workspaceId, blockId, path])
+
   const isFileApplied = useMemo(
     () =>
       fileState !== null &&
@@ -810,7 +855,7 @@ export const FileBlock = memo(function FileBlock({
   }
 
   const stableKey = blockId != null ? `block:${blockId}` : `file-create:${path}`
-  const effectiveStatus = useApplyRegistration(handleApply, applyState, undefined, stableKey)
+  const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey)
 
   const isCreated = fileState !== null && !fileState.exists
 
@@ -836,6 +881,16 @@ export const FileBlock = memo(function FileBlock({
             aria-label={copied ? 'Copied' : 'Copy code'}
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+          <button
+            type="button"
+            className={`md-file-apply unapply${effectiveStatus === 'applied' ? '' : ' disabled'}`}
+            onClick={handleUnapply}
+            disabled={effectiveStatus !== 'applied'}
+            title={effectiveStatus === 'applied' ? 'Delete created file' : 'Apply first'}
+          >
+            <Undo2 size={12} />
+            <span>UnApply</span>
           </button>
           <button
             type="button"
