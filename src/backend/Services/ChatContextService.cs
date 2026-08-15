@@ -905,6 +905,10 @@ public class ChatContextService
         {
             assistantMessage.ForkVariantId = userActiveVariant.Id;
         }
+        else if (userMessage.ForkVariantId != null || userMessage.Variants.Count > 1)
+        {
+            assistantMessage.ForkVariantId = userActiveVariant.Id;
+        }
 
         // 3. Create a new variant with parsed blocks on the assistant message
         List<AssistantMessageVariant> assistantVariants = await _db.AssistantMessageVariants
