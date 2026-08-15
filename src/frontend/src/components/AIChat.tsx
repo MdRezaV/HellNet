@@ -1207,7 +1207,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
         if (nextVariant?.variantId != null) {
             try {
-                await setVariantActive(nextVariant.variantId, message.role === 'user' ? 0 : 1)
+                await setVariantActive(nextVariant.variantId, msg.role === 'user' ? 0 : 1)
                 await refreshMessagesFromBackend()
             } catch (e) {
                 console.error('Failed to set active variant:', e)
