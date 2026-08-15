@@ -11,7 +11,7 @@ import {buildPrompt, type ChatModeInfo, fetchChatModes, sendMessage, setPromptMo
 import {useWorkspace} from '../WorkspaceContext'
 import {useSettings} from '../SettingsContext'
 import {clipboardReadText, clipboardWriteText} from '../utils/clipboard'
-import {apiGet, apiPost} from '../utils/apiClient'
+import {apiGet, apiPost, verifyContextBlocks} from '../utils/apiClient'
 
 export interface MessageVariant {
     content: string
@@ -819,6 +819,10 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                 if (newChatId !== undefined) {
                     setChatId(newChatId)
                     chatIdRef.current = newChatId
+                    const wsId = workspaceRef.current.workspaceId
+                    if (wsId) {
+                        verifyContextBlocks(parseInt(newChatId, 10), wsId).catch(() => {})
+                    }
                 } else {
                     setChatId(undefined)
                     chatIdRef.current = undefined
@@ -989,6 +993,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     RawText: text
                   })
                   blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
+                  verifyContextBlocks(contextId, wsId).catch(() => {})
                 }
               }
                         } catch (e) {

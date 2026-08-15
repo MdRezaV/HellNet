@@ -22,7 +22,7 @@ export function useNotificationSocket(
     const checkBackend = (): Promise<boolean> => {
       return new Promise((resolve) => {
         const xhr = new XMLHttpRequest()
-        xhr.open('HEAD', '/api', true)
+        xhr.open('HEAD', '/api/hello', true)
         xhr.timeout = 2000
         xhr.onload = () => resolve(true)
         xhr.onerror = () => resolve(false)
