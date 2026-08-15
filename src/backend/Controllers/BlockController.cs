@@ -155,19 +155,38 @@ public static class BlockController
                 }
             });
 
-        group.MapPost("/clear",
+                group.MapPost("/clear",
             async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
                     var body = await MessagePackHelper.ReadAsync<BlockActionRequest>(request);
                     if (body.BlockId <= 0) return Results.BadRequest("Invalid blockId");
+
                     bool success = await chatService.ClearBlock(body.BlockId);
                     return MessagePackHelper.Result(new { success });
                 }
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("BlockController").LogError(ex, "Failed to clear block");
+                    return Results.StatusCode(500);
+                }
+            });
+
+        group.MapPost("/mark-applied",
+            async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<BlockActionRequest>(request);
+                    if (body.BlockId <= 0) return Results.BadRequest("Invalid blockId");
+
+                    bool success = await chatService.MarkBlockApplied(body.BlockId);
+                    return MessagePackHelper.Result(new { success });
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("BlockController").LogError(ex, "Failed to mark block applied");
                     return Results.StatusCode(500);
                 }
             });

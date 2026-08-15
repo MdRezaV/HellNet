@@ -300,9 +300,20 @@
 }
 
 .md-file-clear:hover {
-    background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
-    color: var(--ctp-red);
-    border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
+  background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+  color: var(--ctp-red);
+  border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
+}
+
+.md-file-clear.mark-applied {
+  background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
+  color: var(--ctp-green);
+  border-color: color-mix(in srgb, var(--ctp-green) 30%, transparent);
+}
+
+.md-file-clear.mark-applied:hover {
+  background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
 }
 
 .md-file-copy,
