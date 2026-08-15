@@ -98,92 +98,6 @@ public class FileSystemControllerTests : IAsyncLifetime
         return ws.Id;
     }
 
-    // ── POST /api/fs/read-file ───────────────────────────────────────────
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task ReadFile_InvalidWorkspaceId_ReturnsBadRequest(long workspaceId)
-    {
-        var request = new FileSystemController.ReadFileRequest(workspaceId, "test.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task ReadFile_EmptyRelativePath_ReturnsBadRequest(string relativePath)
-    {
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, relativePath);
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ReadFile_WorkspaceNotFound_ReturnsNotFound()
-    {
-        var request = new FileSystemController.ReadFileRequest(99999, "test.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task ReadFile_ExistingFile_ReturnsContent()
-    {
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "hello.txt"), "hello world");
-
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, "hello.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["exists"]);
-        Assert.Equal(false, result["error"]);
-        Assert.Equal("hello world", result["content"]);
-    }
-
-    [Fact]
-    public async Task ReadFile_NonExistingFile_ReturnsNotExists()
-    {
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, "nonexistent.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(false, result["exists"]);
-        Assert.Equal(false, result["error"]);
-    }
-
-    [Fact]
-    public async Task ReadFile_NestedPath_ReturnsContent()
-    {
-        Directory.CreateDirectory(Path.Combine(_tempDir, "sub", "dir"));
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "sub", "dir", "nested.txt"), "nested content");
-
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, "sub/dir/nested.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["exists"]);
-        Assert.Equal("nested content", result["content"]);
-    }
-
-    [Fact]
-    public async Task ReadFile_EmptyFile_ReturnsEmptyContent()
-    {
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "empty.txt"), "");
-
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, "empty.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["exists"]);
-        Assert.Equal("", result["content"]);
-    }
-
     // ── POST /api/fs/write-file ──────────────────────────────────────────
 
     [Theory]
@@ -623,129 +537,6 @@ public class FileSystemControllerTests : IAsyncLifetime
         Assert.Contains("    leaf.txt", text);
     }
 
-    // ── POST /api/fs/create-directory ────────────────────────────────────
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task CreateDirectory_InvalidWorkspaceId_ReturnsBadRequest(long workspaceId)
-    {
-        var request = new FileSystemController.CreateDirectoryRequest(workspaceId, "newdir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task CreateDirectory_EmptyRelativePath_ReturnsBadRequest(string relativePath)
-    {
-        var request = new FileSystemController.CreateDirectoryRequest(_workspaceId, relativePath);
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task CreateDirectory_WorkspaceNotFound_ReturnsNotFound()
-    {
-        var request = new FileSystemController.CreateDirectoryRequest(99999, "newdir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task CreateDirectory_ValidPath_CreatesDirectory()
-    {
-        var request = new FileSystemController.CreateDirectoryRequest(_workspaceId, "brand-new-dir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["success"]);
-        Assert.True(Directory.Exists(Path.Combine(_tempDir, "brand-new-dir")));
-    }
-
-    [Fact]
-    public async Task CreateDirectory_NestedPath_CreatesAllLevels()
-    {
-        var request = new FileSystemController.CreateDirectoryRequest(_workspaceId, "x/y/z");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["success"]);
-        Assert.True(Directory.Exists(Path.Combine(_tempDir, "x", "y", "z")));
-    }
-
-    [Fact]
-    public async Task CreateDirectory_AlreadyExists_ReturnsSuccess()
-    {
-        Directory.CreateDirectory(Path.Combine(_tempDir, "existing-dir"));
-
-        var request = new FileSystemController.CreateDirectoryRequest(_workspaceId, "existing-dir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/create-directory", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["success"]);
-    }
-
-    // ── POST /api/fs/delete-directory ────────────────────────────────────
-
-    [Theory]
-    [InlineData(0)]
-    [InlineData(-1)]
-    public async Task DeleteDirectory_InvalidWorkspaceId_ReturnsBadRequest(long workspaceId)
-    {
-        var request = new FileSystemController.DeleteDirectoryRequest(workspaceId, "dir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Theory]
-    [InlineData("")]
-    [InlineData("   ")]
-    public async Task DeleteDirectory_EmptyRelativePath_ReturnsBadRequest(string relativePath)
-    {
-        var request = new FileSystemController.DeleteDirectoryRequest(_workspaceId, relativePath);
-        HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
-        Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task DeleteDirectory_WorkspaceNotFound_ReturnsNotFound()
-    {
-        var request = new FileSystemController.DeleteDirectoryRequest(99999, "dir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
-        Assert.Equal(HttpStatusCode.NotFound, response.StatusCode);
-    }
-
-    [Fact]
-    public async Task DeleteDirectory_ExistingDir_RemovesDirectory()
-    {
-        Directory.CreateDirectory(Path.Combine(_tempDir, "removable"));
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "removable", "file.txt"), "data");
-
-        var request = new FileSystemController.DeleteDirectoryRequest(_workspaceId, "removable");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["success"]);
-        Assert.False(Directory.Exists(Path.Combine(_tempDir, "removable")));
-    }
-
-    [Fact]
-    public async Task DeleteDirectory_NonExistingDir_ReturnsSuccess()
-    {
-        var request = new FileSystemController.DeleteDirectoryRequest(_workspaceId, "ghost-dir");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/delete-directory", request);
-
-        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
-        Dictionary<string, object> result = await ReadMapResponse(response);
-        Assert.Equal(true, result["success"]);
-    }
-
     // ── POST /api/fs/search-file-content ─────────────────────────────────
 
     [Theory]
@@ -1178,17 +969,6 @@ public class FileSystemControllerTests : IAsyncLifetime
     // ── Response content-type verification ───────────────────────────────
 
     [Fact]
-    public async Task ReadFile_SuccessResponse_ReturnsMsgPackContentType()
-    {
-        await File.WriteAllTextAsync(Path.Combine(_tempDir, "ct.txt"), "data");
-
-        var request = new FileSystemController.ReadFileRequest(_workspaceId, "ct.txt");
-        HttpResponseMessage response = await PostMsgPack("/api/fs/read-file", request);
-
-        Assert.Equal("application/x-msgpack", response.Content.Headers.ContentType?.MediaType);
-    }
-
-    [Fact]
     public async Task Browse_SuccessResponse_ReturnsMsgPackContentType()
     {
         var request = new FileSystemController.BrowseRequest(_tempDir);
@@ -1200,7 +980,7 @@ public class FileSystemControllerTests : IAsyncLifetime
     // ── Integration: multi-step file workflow ────────────────────────────
 
     [Fact]
-    public async Task FileWorkflow_CreateWriteReadMoveDelete()
+    public async Task FileWorkflow_WriteMoveDelete()
     {
         var fileName = "workflow.txt";
 
@@ -1209,13 +989,6 @@ public class FileSystemControllerTests : IAsyncLifetime
         Assert.Equal(HttpStatusCode.OK, writeResp.StatusCode);
         Dictionary<string, object> writeResult = await ReadMapResponse(writeResp);
         Assert.Equal(true, writeResult["success"]);
-
-        var readReq = new FileSystemController.ReadFileRequest(_workspaceId, fileName);
-        HttpResponseMessage readResp = await PostMsgPack("/api/fs/read-file", readReq);
-        Assert.Equal(HttpStatusCode.OK, readResp.StatusCode);
-        Dictionary<string, object> readResult = await ReadMapResponse(readResp);
-        Assert.Equal(true, readResult["exists"]);
-        Assert.Equal("step 1", readResult["content"]);
 
         var existsReq = new FileSystemController.FileExistsRequest(_workspaceId, fileName);
         HttpResponseMessage existsResp = await PostMsgPack("/api/fs/file-exists", existsReq);
@@ -1236,30 +1009,6 @@ public class FileSystemControllerTests : IAsyncLifetime
         HttpResponseMessage finalExistsResp = await PostMsgPack("/api/fs/file-exists", finalExistsReq);
         Dictionary<string, object> finalExistsResult = await ReadMapResponse(finalExistsResp);
         Assert.Equal(false, finalExistsResult["exists"]);
-    }
-
-    [Fact]
-    public async Task DirectoryWorkflow_CreateWriteListDelete()
-    {
-        var createReq = new FileSystemController.CreateDirectoryRequest(_workspaceId, "workflow-dir");
-        HttpResponseMessage createResp = await PostMsgPack("/api/fs/create-directory", createReq);
-        Dictionary<string, object> createResult = await ReadMapResponse(createResp);
-        Assert.Equal(true, createResult["success"]);
-
-        var writeReq = new FileSystemController.WriteFileRequest(_workspaceId, "workflow-dir/inner.txt", "inner");
-        await PostMsgPack("/api/fs/write-file", writeReq);
-
-        var readDirReq = new FileSystemController.ReadDirectoryRequest(_workspaceId, "workflow-dir");
-        HttpResponseMessage readDirResp = await PostMsgPack("/api/fs/read-directory", readDirReq);
-        var tree = await ReadResponse<List<FileNode>>(readDirResp);
-        Assert.Single(tree);
-        Assert.Equal("inner.txt", tree[0].Name);
-
-        var deleteReq = new FileSystemController.DeleteDirectoryRequest(_workspaceId, "workflow-dir");
-        HttpResponseMessage deleteResp = await PostMsgPack("/api/fs/delete-directory", deleteReq);
-        Dictionary<string, object> deleteResult = await ReadMapResponse(deleteResp);
-        Assert.Equal(true, deleteResult["success"]);
-        Assert.False(Directory.Exists(Path.Combine(_tempDir, "workflow-dir")));
     }
 
     // ── Ignore rules integration ─────────────────────────────────────────
