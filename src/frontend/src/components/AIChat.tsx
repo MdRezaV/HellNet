@@ -7,7 +7,19 @@ import ContextMenu from './ContextMenu'
 import '../styles/AIChat.css'
 import {useClickOutside} from '../hooks/useClickOutside'
 import {useAutoResizeTextarea} from '../hooks/useAutoResizeTextarea'
-import {buildPrompt, type ChatModeInfo, fetchChatModes, sendMessage, setPromptMode} from '../utils/PromptEngine'
+import {
+  addAIVariant,
+  buildPrompt,
+  editUserVariantText,
+  fetchActiveConversation,
+  type ChatModeInfo,
+  type ConversationVariant,
+  fetchChatModes,
+  fetchVariantSiblings,
+  sendMessage,
+  setPromptMode,
+  setVariantActive
+} from '../utils/PromptEngine'
 import {buildRawTextFromBlocks} from '../utils/markdownParser'
 import {useWorkspace} from '../WorkspaceContext'
 import {useSettings} from '../SettingsContext'
@@ -37,6 +49,60 @@ function generateId(): string {
 const NEAR_BOTTOM_THRESHOLD = 100
 
 const HAS_INCLUDE_RE = /\[INCLUDE\s+[^\]]+]|@@INCLUDE\s+\S/
+
+export async function conversationToMessages(conversation: ConversationVariant[]): Promise<ChatMessage[]> {
+  const siblingLists = await Promise.all(
+    conversation.map(async (node) => {
+      try {
+        return await fetchVariantSiblings(node.id, node.role)
+      } catch {
+        return [node]
+      }
+    })
+  )
+
+  return conversation.map((node, index) => {
+    const siblings = siblingLists[index]
+    const isUser = node.role === 0
+    const variants: MessageVariant[] = siblings.map((sibling) => {
+      if ('text' in sibling) {
+        return {
+          content: sibling.text,
+          timestamp: new Date(sibling.createdAt),
+          variantId: sibling.id
+        }
+      }
+
+      const blocks: ContentBlock[] = (sibling.blocks ?? []).map((block) => ({
+        id: block.id,
+        blockType: block.blockType,
+        orderIndex: block.orderIndex,
+        data: block.data,
+        searchText: block.searchText,
+        isApplied: block.isApplied,
+        isExecuted: block.isExecuted,
+        verifyState: block.verifyState ?? 0,
+        verifyMessage: block.verifyMessage ?? null
+      }))
+
+      return {
+        content: buildRawTextFromBlocks(blocks),
+        timestamp: new Date(sibling.createdAt),
+        blocks,
+        variantId: sibling.id
+      }
+    })
+
+    const activeIdx = siblings.findIndex((sibling) => sibling.isActive)
+
+    return {
+      id: `${isUser ? 'u' : 'a'}-${node.id}`,
+      role: isUser ? 'user' : 'assistant',
+      variants,
+      activeVariant: activeIdx >= 0 ? activeIdx : 0
+    }
+  })
+}
 
 type ChatMode = string
 
@@ -617,49 +683,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
       const contextId = parseInt(currentChatId, 10)
       if (Number.isNaN(contextId)) return
 
-      type BackendMessage = {
-        id: number
-        role: number
-        createdAt: number
-        variants: Array<{
-          id: number
-          isActive: boolean
-          createdAt: number
-          text?: string
-          blocks?: ContentBlock[]
-        }>
-      }
-
-      const backendMessages = await apiGet<BackendMessage[]>(`/chat/context/${contextId}/messages`)
-
-      const mapped: ChatMessage[] = backendMessages.map((msg) => {
-        const isUser = msg.role === 0
-        const variants = (msg.variants || []).map((v): MessageVariant => {
-          if (isUser) {
-            return {
-              content: v.text || '',
-              timestamp: new Date(v.createdAt),
-              blocks: undefined,
-              variantId: v.id
-            }
-          }
-          const blocks = v.blocks || []
-          return {
-            content: buildRawTextFromBlocks(blocks),
-            timestamp: new Date(v.createdAt),
-            blocks,
-            variantId: v.id
-          }
-        })
-        const activeIdx = (msg.variants || []).findIndex((v) => v.isActive)
-
-        return {
-          id: `${msg.role === 0 ? 'u' : 'a'}-${msg.id}`,
-          role: isUser ? 'user' : 'assistant',
-          variants,
-          activeVariant: activeIdx >= 0 ? activeIdx : 0
-        }
-      })
+      const conversation = await fetchActiveConversation(contextId)
+      const mapped = await conversationToMessages(conversation)
 
       messagesRef.current = mapped
       setMessages(mapped)
@@ -948,7 +973,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         onContextResolvedRef.current?.(ctxIdStr)
 
                         const userMessage: ChatMessage = {
-                            id: `u-${result.messageId}`,
+                            id: `u-${result.variantId}`,
                             role: 'user',
                             variants: [{content: trimmed, timestamp: new Date()}],
                             activeVariant: 0
@@ -1000,7 +1025,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     onContextResolvedRef.current?.(ctxIdStr)
 
                     const userMessage: ChatMessage = {
-                        id: `u-${sent.messageId}`,
+                        id: `u-${sent.variantId}`,
                         role: 'user',
                         variants: [{content: description, timestamp: new Date()}],
                         activeVariant: 0
@@ -1034,26 +1059,16 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                             if (currentChatId) {
                                 contextId = parseInt(currentChatId, 10)
                             }
-                                          if (contextId !== null) {
-                const messages = await apiGet<Array<{
-                  id: number;
-                  orderIndex: number;
-                  role: number
-                }>>(`/chat/context/${contextId}/messages`)
-                const lastUserMessage = [...messages].reverse().find((m) => m.role === 0)
-                if (lastUserMessage) {
-                  const result = await apiPost<{
-                    variantId: number
-                  }>('/chat/message/add-ai-variant', {
-                    UserMessageId: lastUserMessage.id,
-                    WorkspaceId: wsId,
-                    RawText: text
-                  })
-                  newVariantId = result.variantId
-                  blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
-                  verifyContextBlocks(contextId, wsId).catch(() => {})
-                }
-              }
+                            if (contextId !== null) {
+                                const conversation = await fetchActiveConversation(contextId)
+                                const lastUserVariant = [...conversation].reverse().find((v) => v.role === 0)
+                                if (lastUserVariant) {
+                                    const result = await addAIVariant(lastUserVariant.id, wsId, text)
+                                    newVariantId = result.variantId
+                                    blocks = await apiGet<ContentBlock[]>(`/block/variant/${result.variantId}`)
+                                    verifyContextBlocks(contextId, wsId).catch(() => {})
+                                }
+                            }
                         } catch (e) {
                             console.error('Failed to process AI variant on backend, falling back to raw text', e)
                         }
@@ -1099,11 +1114,11 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
 
         let resolvedCtxId: number
-        let resolvedMsgId: number
+        let resolvedVariantId: number
         try {
             const result = await sendMessage(wsId, trimmed, currentCtxId)
             resolvedCtxId = result.contextId
-            resolvedMsgId = result.messageId
+            resolvedVariantId = result.variantId
         } catch (e) {
             console.error('Failed to send message:', e)
             return
@@ -1119,7 +1134,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
 
         const userMessage: ChatMessage = {
-            id: `u-${resolvedMsgId}`,
+            id: `u-${resolvedVariantId}`,
             role: 'user',
             variants: [{content: trimmed, timestamp: new Date()}],
             activeVariant: 0
@@ -1151,29 +1166,23 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setEditingId(null)
 
         const parsedId = parseInt(messageId.replace(/^[ua]-/, ''), 10)
-        let editedVariantId: number | undefined
         if (!Number.isNaN(parsedId)) {
             try {
-                const editResult = await apiPost<{ variantId: number }>('/chat/message/edit', { MessageId: parsedId, Role: 0, Text: trimmed })
-                editedVariantId = editResult.variantId
+                await editUserVariantText(parsedId, trimmed)
             } catch (e) {
                 console.error('Failed to save edit to backend:', e)
+                return
             }
         }
 
         setIsAwaitingResponse(true)
-        const prev = messagesRef.current
-        const idx = prev.findIndex((m) => m.id === messageId)
-        if (idx === -1) return
-        const updated = prev.slice(0, idx + 1)
-        const msg = {...updated[idx]}
-        msg.variants = [...msg.variants, {content: trimmed, timestamp: new Date(), variantId: editedVariantId}]
-        msg.activeVariant = msg.variants.length - 1
-        updated[idx] = msg
-        messagesRef.current = updated
-        setMessages(updated)
+        try {
+            await refreshMessagesFromBackend()
+        } catch (e) {
+            console.error('Failed to refresh conversation after edit:', e)
+        }
         setTimeout(() => onUserSendRef.current?.(), 0)
-    }, [])
+    }, [refreshMessagesFromBackend])
 
     const handleVariantChange = useCallback(async (messageId: string, direction: 'prev' | 'next'): Promise<void> => {
         const prev = messagesRef.current
@@ -1198,8 +1207,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
         if (nextVariant?.variantId != null) {
             try {
-                const role = msg.role === 'user' ? 0 : 1
-                await apiPost(`/chat/variant/${nextVariant.variantId}/set-active?role=${role}`, {})
+                await setVariantActive(nextVariant.variantId)
                 await refreshMessagesFromBackend()
             } catch (e) {
                 console.error('Failed to set active variant:', e)

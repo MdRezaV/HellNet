@@ -1,14 +1,14 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react'
 import FileExplorer, { type FileExplorerHandle, type FileTag } from './components/FileExplorer'
-import AIChat, { type AIChatHandle, type ChatMessage } from './components/AIChat'
+import AIChat, { type AIChatHandle, type ChatMessage, conversationToMessages } from './components/AIChat'
 import StatusBar from './components/StatusBar'
 import Settings from './components/Settings'
 import { WorkspaceContext } from './WorkspaceContext'
 import { useLoading } from './LoadingContext'
 import { useResizableLayout } from './hooks/useResizableLayout'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
-import { fetchChatModes, acknowledgePaste, resetPromptSession, type ChatModeInfo } from './utils/PromptEngine'
-import { buildRawTextFromBlocks } from './utils/markdownParser'
+import { fetchChatModes, acknowledgePaste, resetPromptSession, type ChatModeInfo, type ConversationVariant } from './utils/PromptEngine'
+
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { useSettings } from './SettingsContext'
 import ChatHistory, { type ChatHistoryHandle } from './components/ChatHistory'
@@ -428,7 +428,7 @@ setWorkspaceFeatures(5)
             mode: number
             subContextId: string | null
             subContextType: number
-            features: number
+            conversation: ConversationVariant[]
           }>(`/chat/context/${contextId}`)
 
                   if (context) {
@@ -466,70 +466,7 @@ setWorkspaceFeatures(5)
                 setFeatureTags(ftMap)
                 setWorkspaceFeatures(aggFeatures)
 
-                            const activePath = await apiGet<Array<{
-                  id: number
-                  contextId: number
-                  orderIndex: number
-                  role: number
-                  createdAt: number
-                  variants: Array<{
-                    id: number
-                    messageId: number
-                    variantIndex: number
-                    isActive: boolean
-                    createdAt: number
-                    addedFeatures?: number
-                    removedFeatures?: number
-                    text?: string
-                    blocks?: Array<{
-                      id: number
-                      blockType: number
-                      orderIndex: number
-                      data: string
-                      searchText: string
-                      isApplied: boolean
-                      isExecuted: boolean
-                    }>
-                    files?: Array<{
-                      id: number
-                      relativePath: string
-                    }>
-                  }>
-                }>>(`/chat/context/${contextId}/messages`)
-
-            const messages: ChatMessage[] = activePath.map((msg) => {
-              if (!msg.variants || msg.variants.length === 0) return null
-
-              const isUser = msg.role === 0
-
-              const variants = msg.variants.map((v) => {
-                if (isUser) {
-                  return {
-                    content: v.text || '',
-                    timestamp: new Date(v.createdAt),
-                    blocks: undefined,
-                    variantId: v.id
-                  }
-                }
-                const blocks = v.blocks || []
-                const content = buildRawTextFromBlocks(blocks)
-                return {
-                  content,
-                  timestamp: new Date(v.createdAt),
-                  blocks,
-                  variantId: v.id
-                }
-              })
-
-              const activeIdx = msg.variants.findIndex((v) => v.isActive)
-
-              return {
-                id: `${msg.role === 0 ? 'u' : 'a'}-${msg.id}`,
-                role: isUser ? 'user' : 'assistant',
-                variants,
-                activeVariant: activeIdx >= 0 ? activeIdx : 0
-              }
-            }).filter(Boolean) as ChatMessage[]
+            const messages: ChatMessage[] = await conversationToMessages(context.conversation)
 
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
             const modeMap = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
