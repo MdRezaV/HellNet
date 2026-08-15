@@ -1663,14 +1663,24 @@ public class ChatContextService
         FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
         if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
 
-        int index = readResult.Content.IndexOf(data.Search, StringComparison.Ordinal);
-        if (index < 0) return false;
+        string content = readResult.Content;
+        int index = content.IndexOf(data.Search, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            string newContent = content[..index] + data.Replace + content[(index + data.Search.Length)..];
+            FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
+            return result.Success;
+        }
 
-        string newContent = readResult.Content[..index] + data.Replace +
-                            readResult.Content[(index + data.Search.Length)..];
+        string normalizedContent = NormalizeLineEndings(content);
+        string normalizedSearch = NormalizeLineEndings(data.Search);
+        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedSearch);
+        if (match == null) return false;
 
-        FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
-        return result.Success;
+        string newContent2 = normalizedContent[..match.Start] + NormalizeLineEndings(data.Replace) +
+                             normalizedContent[match.End..];
+        FileOperationResult result2 = fs.WriteFile(workspace, data.Path, newContent2);
+        return result2.Success;
     }
 
     private static bool UnApplyFileReplace(ContentBlock block, string workspace, FileSystemService fs)
@@ -1690,14 +1700,24 @@ public class ChatContextService
         FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
         if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
 
-        int index = readResult.Content.IndexOf(data.Replace, StringComparison.Ordinal);
-        if (index < 0) return false;
+        string content = readResult.Content;
+        int index = content.IndexOf(data.Replace, StringComparison.Ordinal);
+        if (index >= 0)
+        {
+            string newContent = content[..index] + data.Search + content[(index + data.Replace.Length)..];
+            FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
+            return result.Success;
+        }
 
-        string newContent = readResult.Content[..index] + data.Search +
-                            readResult.Content[(index + data.Replace.Length)..];
+        string normalizedContent = NormalizeLineEndings(content);
+        string normalizedReplace = NormalizeLineEndings(data.Replace);
+        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedReplace);
+        if (match == null) return false;
 
-        FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
-        return result.Success;
+        string newContent2 = normalizedContent[..match.Start] + NormalizeLineEndings(data.Search) +
+                             normalizedContent[match.End..];
+        FileOperationResult result2 = fs.WriteFile(workspace, data.Path, newContent2);
+        return result2.Success;
     }
 
     private static bool ApplyFileDelete(ContentBlock block, string workspace, FileSystemService fs)
@@ -1808,6 +1828,9 @@ public class ChatContextService
         FileOperationResult result = fs.DeleteFile(workspace, data.DestPath);
         return result.Success;
     }
+
+    private static string NormalizeLineEndings(string text) =>
+        text.Replace("\r\n", "\n").Replace("\r", "\n");
 
     // ── Context File States ──────────────────────────────────────────
 
