@@ -374,6 +374,7 @@ setWorkspaceFeatures(5)
 
   const handleNewChat = useCallback(async (): Promise<void> => {
     isNewChatRef.current = true
+    fileStateFetchGeneration.current++
     try {
       const ctxId = activeChatIdRef.current
       if (ctxId && workspaceId) {
@@ -398,6 +399,7 @@ setWorkspaceFeatures(5)
       }
       chatRef.current?.loadChat([])
       setActiveChatId(null)
+      activeChatIdRef.current = null
       persistedMsgCountRef.current = 0
       if (workspaceId) {
         resetPromptSession(workspaceId).catch((e) =>
@@ -417,6 +419,7 @@ setWorkspaceFeatures(5)
     async (id: string): Promise<void> => {
       await withLoading(async () => {
         isSwitchingChatRef.current = true
+        fileStateFetchGeneration.current++
         try {
           chatRef.current?.loadChat([])
           setActiveChatId(null)
@@ -646,7 +649,7 @@ setWorkspaceFeatures(5)
   const fileStateFetchGeneration = useRef(0)
 const handleFileStateUpdate = useCallback(async () => {
   if (!workspaceId) return
-  if (isSwitchingChatRef.current) return
+  if (isSwitchingChatRef.current || isNewChatRef.current) return
   const generation = ++fileStateFetchGeneration.current
   try {
     const ctxId = activeChatIdRef.current
