@@ -79,6 +79,21 @@ public class BlockVerificationService
             await VerifyAndUpdateBlockAsync(db, block, workspacePath);
     }
 
+    public async Task VerifyBlocksForContextAsync(long contextId, string workspacePath)
+    {
+        using var scope = _scopeFactory.CreateScope();
+        var db = scope.ServiceProvider.GetRequiredService<HellDbContext>();
+
+        var blocks = await db.ContentBlocks
+            .Where(cb => ActionBlockTypes.Contains(cb.BlockType))
+            .Where(cb => !cb.IsApplied)
+            .Where(cb => cb.AssistantMessageVariant!.AssistantMessage!.ContextId == contextId)
+            .ToListAsync();
+
+        foreach (var block in blocks)
+            await VerifyAndUpdateBlockAsync(db, block, workspacePath);
+    }
+
     public async Task VerifyBlocksOnCreationAsync(List<long> blockIds, string workspacePath)
     {
         using var scope = _scopeFactory.CreateScope();
