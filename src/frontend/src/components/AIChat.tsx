@@ -8,6 +8,7 @@ import '../styles/AIChat.css'
 import {useClickOutside} from '../hooks/useClickOutside'
 import {useAutoResizeTextarea} from '../hooks/useAutoResizeTextarea'
 import {buildPrompt, type ChatModeInfo, fetchChatModes, sendMessage, setPromptMode} from '../utils/PromptEngine'
+import {buildRawTextFromBlocks} from '../utils/markdownParser'
 import {useWorkspace} from '../WorkspaceContext'
 import {useSettings} from '../SettingsContext'
 import {clipboardReadText, clipboardWriteText} from '../utils/clipboard'
@@ -610,6 +611,60 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
     const MODE_TO_INT: Record<string, number> = {Automatic: 0, Planning: 1, Coding: 2, Review: 3, Testing: 4, Initialize: 5, Docs: 6}
 
+    const refreshMessagesFromBackend = useCallback(async (): Promise<void> => {
+      const currentChatId = chatIdRef.current
+      if (!currentChatId) return
+      const contextId = parseInt(currentChatId, 10)
+      if (Number.isNaN(contextId)) return
+
+      type BackendMessage = {
+        id: number
+        role: number
+        createdAt: number
+        variants: Array<{
+          id: number
+          isActive: boolean
+          createdAt: number
+          text?: string
+          blocks?: ContentBlock[]
+        }>
+      }
+
+      const backendMessages = await apiGet<BackendMessage[]>(`/chat/context/${contextId}/messages`)
+
+      const mapped: ChatMessage[] = backendMessages.map((msg) => {
+        const isUser = msg.role === 0
+        const variants = (msg.variants || []).map((v): MessageVariant => {
+          if (isUser) {
+            return {
+              content: v.text || '',
+              timestamp: new Date(v.createdAt),
+              blocks: undefined,
+              variantId: v.id
+            }
+          }
+          const blocks = v.blocks || []
+          return {
+            content: buildRawTextFromBlocks(blocks),
+            timestamp: new Date(v.createdAt),
+            blocks,
+            variantId: v.id
+          }
+        })
+        const activeIdx = (msg.variants || []).findIndex((v) => v.isActive)
+
+        return {
+          id: String(msg.id),
+          role: isUser ? 'user' : 'assistant',
+          variants,
+          activeVariant: activeIdx >= 0 ? activeIdx : 0
+        }
+      })
+
+      messagesRef.current = mapped
+      setMessages(mapped)
+    }, [])
+
     const persistModeToWorkspace = useCallback((modeLabel: string): void => {
         const wsId = workspaceRef.current.workspaceId
         if (wsId) {
@@ -1120,7 +1175,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setTimeout(() => onUserSendRef.current?.(), 0)
     }, [])
 
-    const handleVariantChange = useCallback((messageId: string, direction: 'prev' | 'next'): void => {
+    const handleVariantChange = useCallback(async (messageId: string, direction: 'prev' | 'next'): Promise<void> => {
         const prev = messagesRef.current
         const idx = prev.findIndex((m) => m.id === messageId)
         if (idx === -1) return
@@ -1135,18 +1190,22 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         }
 
         const nextVariant = msg.variants[nextActive]
-        if (nextVariant?.variantId != null) {
-            const role = msg.role === 'user' ? 0 : 1
-            apiPost(`/chat/variant/${nextVariant.variantId}/set-active?role=${role}`, {}).catch((e) =>
-                console.error('Failed to set active variant:', e)
-            )
-        }
 
         const updated = [...prev]
         updated[idx] = {...msg, activeVariant: nextActive}
         messagesRef.current = updated
         setMessages(updated)
-    }, [])
+
+        if (nextVariant?.variantId != null) {
+            try {
+                const role = msg.role === 'user' ? 0 : 1
+                await apiPost(`/chat/variant/${nextVariant.variantId}/set-active?role=${role}`, {})
+                await refreshMessagesFromBackend()
+            } catch (e) {
+                console.error('Failed to set active variant:', e)
+            }
+        }
+    }, [refreshMessagesFromBackend])
 
     const handleNewChat = useCallback((): void => {
         if (copyTimeoutRef.current) {

@@ -807,6 +807,8 @@ public class ChatContextService
         variant.IsActive = true;
         await _db.SaveChangesAsync();
 
+        await ReparentSubsequentMessages(variant.UserMessage.ContextId, variant.UserMessage.OrderIndex, variantId);
+
         await TouchContext(variant.UserMessage.ContextId);
 
         long workspaceId = await _db.ChatContexts
@@ -838,6 +840,9 @@ public class ChatContextService
 
         variant.IsActive = true;
         await _db.SaveChangesAsync();
+
+        await ReparentSubsequentMessages(variant.AssistantMessage.ContextId, variant.AssistantMessage.OrderIndex, variantId);
+
         await TouchContext(variant.AssistantMessage.ContextId);
         _ = _hub.BroadcastAsync(NotificationEvents.VariantSetActive, new { variantId, messageId = variant.AssistantMessageId });
     }
@@ -895,6 +900,10 @@ public class ChatContextService
 
             _db.AssistantMessages.Add(assistantMessage);
             await _db.SaveChangesAsync();
+        }
+        else if (userMessage.ForkVariantId != null || userMessage.Variants.Count > 1)
+        {
+            assistantMessage.ForkVariantId = userActiveVariant.Id;
         }
 
         // 3. Create a new variant with parsed blocks on the assistant message
@@ -2113,6 +2122,20 @@ public class ChatContextService
 
         if (subsequentUserMsgs.Count > 0 || subsequentAssistantMsgs.Count > 0)
             await _db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    ///     Reparents all messages after <paramref name="orderIndex" /> to the selected variant branch.
+    /// </summary>
+    private async Task ReparentSubsequentMessages(long contextId, int orderIndex, long newForkVariantId)
+    {
+        await _db.UserMessages
+            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ForkVariantId, newForkVariantId));
+
+        await _db.AssistantMessages
+            .Where(m => m.ContextId == contextId && m.OrderIndex > orderIndex)
+            .ExecuteUpdateAsync(s => s.SetProperty(m => m.ForkVariantId, newForkVariantId));
     }
 
     /// <summary>
