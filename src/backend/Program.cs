@@ -22,6 +22,7 @@ builder.Services.AddSingleton<SettingsService>();
 builder.Services.AddSingleton<PromptEngineService>();
 builder.Services.AddSingleton<OutputParserService>();
 builder.Services.AddSingleton<NotificationHub>();
+builder.Services.AddSingleton<BlockVerificationService>();
 
 WebApplication app = builder.Build();
 

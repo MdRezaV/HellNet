@@ -27,13 +27,15 @@ public class ChatContextService
     private readonly ILogger<ChatContextService> _logger;
     private readonly OutputParserService _parser;
     private readonly NotificationHub _hub;
+    private readonly BlockVerificationService _blockVerification;
 
-    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger, OutputParserService parser, NotificationHub hub)
+    public ChatContextService(HellDbContext db, ILogger<ChatContextService> logger, OutputParserService parser, NotificationHub hub, BlockVerificationService blockVerification)
     {
         _db = db;
         _logger = logger;
         _parser = parser;
         _hub = hub;
+        _blockVerification = blockVerification;
     }
 
     // ── Context CRUD ──────────────────────────────────────────────────
@@ -439,19 +441,25 @@ public class ChatContextService
         return Math.Max(maxUserOrder, maxAssistantOrder) + 1;
     }
 
-    private async Task AddBlocksToAssistantVariant(long variantId, List<ContentBlockInput> blocks)
+        private async Task<List<long>> AddBlocksToAssistantVariant(long variantId, List<ContentBlockInput> blocks)
     {
+        var blockIds = new List<long>(blocks.Count);
         for (var i = 0; i < blocks.Count; i++)
-            _db.ContentBlocks.Add(new ContentBlock
+        {
+            var block = new ContentBlock
             {
                 AssistantMessageVariantId = variantId,
                 BlockType = blocks[i].BlockType,
                 OrderIndex = i,
                 Data = blocks[i].Data,
                 SearchText = blocks[i].SearchText
-            });
+            };
+            _db.ContentBlocks.Add(block);
+            blockIds.Add(block.Id);
+        }
 
         await _db.SaveChangesAsync();
+        return blockIds;
     }
 
     private async Task AddFilesToUserVariant(long variantId, List<MessageFileInput>? files)
@@ -914,7 +922,12 @@ public class ChatContextService
         _db.AssistantMessageVariants.Add(newVariant);
         await _db.SaveChangesAsync();
 
-        await AddBlocksToAssistantVariant(newVariant.Id, parseResult.Blocks);
+        List<long> createdBlockIds = await AddBlocksToAssistantVariant(newVariant.Id, parseResult.Blocks);
+
+        // 3b. Verify newly created action blocks against the workspace
+        string? workspacePath = await GetWorkspacePath(workspaceId);
+        if (workspacePath != null)
+            await _blockVerification.VerifyBlocksOnCreationAsync(createdBlockIds, workspacePath);
 
         // 4. Transition InQueue MessageFile entries to Added on the active user variant
         List<MessageFile> inQueueFiles = await _db.MessageFiles
@@ -987,6 +1000,7 @@ public class ChatContextService
         };
         _db.ContentBlocks.Add(block);
         await _db.SaveChangesAsync();
+        await _blockVerification.VerifyBlockAsync(block.Id);
         _ = _hub.BroadcastAsync(NotificationEvents.BlockAdded, new { blockId = block.Id, variantId });
         return block.Id;
     }
