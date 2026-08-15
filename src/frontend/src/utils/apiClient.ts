@@ -49,3 +49,7 @@ export async function apiDelete<T>(endpoint: string): Promise<T> {
   const buffer = await response.arrayBuffer()
   return deepCamelCase(decode(buffer)) as T
 }
+
+export async function verifyContextBlocks(contextId: number, workspaceId: number): Promise<void> {
+  await apiPost('/block/verify-context', { ContextId: contextId, WorkspaceId: workspaceId })
+}
