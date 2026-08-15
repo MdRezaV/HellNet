@@ -1060,21 +1060,24 @@ public class ChatContextService
         return success;
     }
 
-    public async Task<bool> UnApplyBlock(long blockId, long workspaceId, FileSystemService fs)
+    public async Task<(bool Success, string? Reason)> UnApplyBlock(long blockId, long workspaceId, FileSystemService fs)
     {
         ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
         if (block == null || !block.IsApplied)
         {
             _logger.LogWarning("UnApplyBlock: block {BlockId} not found or not applied", blockId);
-            return false;
+            return (false, "Block not found or not applied");
         }
 
         string? workspace = await GetWorkspacePath(workspaceId);
         if (workspace == null)
         {
             _logger.LogWarning("UnApplyBlock: workspace {WorkspaceId} not found", workspaceId);
-            return false;
+            return (false, "Workspace not found");
         }
+
+        if (block.BlockType == ContentBlockType.FileDelete && IsBinaryDeleteBlock(block))
+            return (false, "Cannot unapply binary file deletion");
 
         bool success = block.BlockType switch
         {
@@ -1093,7 +1096,20 @@ public class ChatContextService
             _ = _hub.BroadcastAsync(NotificationEvents.BlockUnapplied, new { blockId });
         }
 
-        return success;
+        return (success, null);
+    }
+
+    private static bool IsBinaryDeleteBlock(ContentBlock block)
+    {
+        try
+        {
+            FileDeleteData? data = JsonSerializer.Deserialize<FileDeleteData>(block.Data, BlockJsonOptions);
+            return data?.IsBinary == true;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public async Task<bool> RunBlock(long blockId, long workspaceId, FileSystemService fs)

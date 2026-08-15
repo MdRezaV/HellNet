@@ -116,7 +116,7 @@ public static class BlockController
                 }
             });
 
-        group.MapPost("/unapply",
+                group.MapPost("/unapply",
             async (HttpRequest request, ChatContextService chatService, FileSystemService fs,
                 ILoggerFactory loggerFactory) =>
             {
@@ -125,8 +125,9 @@ public static class BlockController
                     var body = await MessagePackHelper.ReadAsync<BlockActionRequest>(request);
                     if (body.BlockId <= 0 || body.WorkspaceId <= 0)
                         return Results.BadRequest("Invalid blockId or workspaceId");
-                    bool success = await chatService.UnApplyBlock(body.BlockId, body.WorkspaceId, fs);
-                    return MessagePackHelper.Result(new { success });
+
+                    (bool success, string? reason) = await chatService.UnApplyBlock(body.BlockId, body.WorkspaceId, fs);
+                    return MessagePackHelper.Result(new { success, reason });
                 }
                 catch (Exception ex)
                 {
