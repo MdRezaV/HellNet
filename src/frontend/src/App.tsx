@@ -7,12 +7,8 @@ import { WorkspaceContext } from './WorkspaceContext'
 import { useLoading } from './LoadingContext'
 import { useResizableLayout } from './hooks/useResizableLayout'
 import { invalidateWorkspaceFileCache } from './utils/fileApply'
-import {
-  fetchChatModes,
-  acknowledgePaste,
-  resetPromptSession,
-  type ChatModeInfo
-} from './utils/PromptEngine'
+import { fetchChatModes, acknowledgePaste, resetPromptSession, type ChatModeInfo } from './utils/PromptEngine'
+import { buildRawTextFromBlocks } from './utils/markdownParser'
 import { useGlobalShortcuts } from './hooks/useGlobalShortcuts'
 import { useSettings } from './SettingsContext'
 import ChatHistory, { type ChatHistoryHandle } from './components/ChatHistory'
@@ -515,14 +511,7 @@ setWorkspaceFeatures(5)
                   }
                 }
                 const blocks = v.blocks || []
-                const textBlocks = blocks.filter((b) => b.blockType === 0)
-                const content = textBlocks.map((b) => {
-                  try {
-                    return JSON.parse(b.data).text || ''
-                  } catch {
-                    return ''
-                  }
-                }).join('\n')
+                const content = buildRawTextFromBlocks(blocks)
                 return {
                   content,
                   timestamp: new Date(v.createdAt),
