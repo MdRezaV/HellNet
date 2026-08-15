@@ -157,9 +157,9 @@ public static class ChatContextController
                     var body = await MessagePackHelper.ReadAsync<SendMessageRequest>(request);
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
                     if (string.IsNullOrWhiteSpace(body.UserMessage)) return Results.BadRequest("UserMessage is required");
-                    (long contextId, long messageId) = await chatService.SendMessage(
+                    (long contextId, long variantId) = await chatService.SendMessage(
                         body.WorkspaceId, body.UserMessage, body.ContextId);
-                    return MessagePackHelper.Result(new { contextId, messageId });
+                    return MessagePackHelper.Result(new { contextId, variantId });
                 }
                 catch (InvalidOperationException ex)
                 {
@@ -173,49 +173,58 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/message/add",
+        group.MapPost("/variant/add",
             async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    var body = await MessagePackHelper.ReadAsync<AddMessageRequest>(request);
+                    var body = await MessagePackHelper.ReadAsync<AddVariantRequest>(request);
                     if (body.ContextId <= 0) return Results.BadRequest("Invalid contextId");
                     List<MessageFileInput>? files = body.Files?
                         .Select(f => new MessageFileInput(f.RelativePath, f.Tag))
                         .ToList();
 
-                    long messageId;
+                    long variantId;
                     if (body.Role == ChatRole.User)
                     {
                         if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
-                        messageId = await chatService.AddUserMessage(body.ContextId, body.Text, files);
+                        variantId = body.ParentVariantId.HasValue
+                            ? await chatService.AddUserVariant(body.ParentVariantId.Value, body.Text, files)
+                            : await chatService.AddUserMessage(body.ContextId, body.Text, files);
                     }
                     else
                     {
                         if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
                         List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
-                        messageId = await chatService.AddAssistantMessage(body.ContextId, blocks);
+                        variantId = body.ParentVariantId.HasValue
+                            ? await chatService.AddAssistantVariant(body.ParentVariantId.Value, blocks)
+                            : await chatService.AddAssistantMessage(body.ContextId, blocks);
                     }
 
-                    return MessagePackHelper.Result(new { messageId });
+                    return MessagePackHelper.Result(new { variantId });
+                }
+                catch (InvalidOperationException ex)
+                {
+                    loggerFactory.CreateLogger("ChatContextController").LogWarning(ex, "Add variant failed");
+                    return Results.NotFound(ex.Message);
                 }
                 catch (Exception ex)
                 {
-                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to add message");
+                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to add variant");
                     return Results.StatusCode(500);
                 }
             });
 
-        group.MapPost("/message/add-ai-variant",
+        group.MapPost("/variant/add-ai",
             async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
                     var body = await MessagePackHelper.ReadAsync<AddAIVariantRequest>(request);
-                    if (body.UserMessageId <= 0) return Results.BadRequest("Invalid userMessageId");
+                    if (body.UserVariantId <= 0) return Results.BadRequest("Invalid userVariantId");
                     if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
                     if (string.IsNullOrWhiteSpace(body.RawText)) return Results.BadRequest("RawText is required");
-                    long variantId = await chatService.ProcessAIResponse(body.UserMessageId, body.WorkspaceId, body.RawText);
+                    long variantId = await chatService.ProcessAIResponse(body.UserVariantId, body.WorkspaceId, body.RawText);
                     return MessagePackHelper.Result(new { variantId });
                 }
                 catch (InvalidOperationException ex)
@@ -230,13 +239,13 @@ public static class ChatContextController
                 }
             });
 
-        group.MapPost("/message/edit",
+        group.MapPost("/variant/edit",
             async (HttpRequest request, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    var body = await MessagePackHelper.ReadAsync<EditMessageRequest>(request);
-                    if (body.MessageId <= 0) return Results.BadRequest("Invalid messageId");
+                    var body = await MessagePackHelper.ReadAsync<EditVariantRequest>(request);
+                    if (body.VariantId <= 0) return Results.BadRequest("Invalid variantId");
                     List<MessageFileInput>? files = body.Files?
                         .Select(f => new MessageFileInput(f.RelativePath, f.Tag))
                         .ToList();
@@ -248,86 +257,60 @@ public static class ChatContextController
                     if (body.Role == ChatRole.User)
                     {
                         if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
-                        newVariantId = await chatService.EditUserMessage(body.MessageId, body.Text, files, features);
+                        newVariantId = await chatService.EditUserVariant(body.VariantId, body.Text, files, features);
                     }
                     else
                     {
                         if (body.Blocks == null || body.Blocks.Count == 0) return Results.BadRequest("Blocks are required");
                         List<ContentBlockInput> blocks = [.. body.Blocks.Select(b => new ContentBlockInput(b.BlockType, b.Data, b.SearchText))];
-                        newVariantId = await chatService.EditAssistantMessage(body.MessageId, blocks);
+                        newVariantId = await chatService.EditAssistantVariant(body.VariantId, blocks);
                     }
 
                     return MessagePackHelper.Result(new { variantId = newVariantId });
                 }
                 catch (InvalidOperationException ex)
                 {
-                    loggerFactory.CreateLogger("ChatContextController").LogWarning(ex, "Message edit failed");
+                    loggerFactory.CreateLogger("ChatContextController").LogWarning(ex, "Variant edit failed");
                     return Results.NotFound(ex.Message);
                 }
                 catch (Exception ex)
                 {
-                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to edit message");
+                    loggerFactory.CreateLogger("ChatContextController").LogError(ex, "Failed to edit variant");
                     return Results.StatusCode(500);
                 }
             });
 
-        group.MapDelete("/message/{id}",
+        group.MapDelete("/variant/{id}",
             async (long id, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
                     if (role == ChatRole.User)
-                        await chatService.DeleteUserMessage(id);
+                        await chatService.DeleteUserVariant(id);
                     else
-                        await chatService.DeleteAssistantMessage(id);
+                        await chatService.DeleteAssistantVariant(id);
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to delete message {MessageId}", id);
+                        .LogError(ex, "Failed to delete variant {VariantId}", id);
                     return Results.StatusCode(500);
                 }
             });
 
-        group.MapGet("/message/{id}",
-            async (long id, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
-            {
-                try
-                {
-                    if (role == ChatRole.User)
-                    {
-                        UserMessage? userMsg = await chatService.GetUserMessage(id);
-                        if (userMsg == null) return Results.NotFound();
-                        return MessagePackHelper.Result(MapUserMessage(userMsg));
-                    }
-                    else
-                    {
-                        AssistantMessage? assistantMsg = await chatService.GetAssistantMessage(id);
-                        if (assistantMsg == null) return Results.NotFound();
-                        return MessagePackHelper.Result(MapAssistantMessage(assistantMsg));
-                    }
-                }
-                catch (Exception ex)
-                {
-                    loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to get message {MessageId}", id);
-                    return Results.StatusCode(500);
-                }
-            });
-
-        group.MapGet("/context/{id}/messages",
+        group.MapGet("/context/{id}/conversation",
             async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    List<OrderedMessage> messages = await chatService.GetOrderedMessages(id);
-                    return MessagePackHelper.Result(messages.Select(MapOrderedMessage).ToList());
+                    List<ActiveVariant> conversation = await chatService.GetActiveConversation(id);
+                    return MessagePackHelper.Result(conversation.Select(MapActiveVariant).ToList());
                 }
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to get messages for context {ContextId}", id);
+                        .LogError(ex, "Failed to get conversation for context {ContextId}", id);
                     return Results.StatusCode(500);
                 }
             });
@@ -335,13 +318,13 @@ public static class ChatContextController
         // ── Variant Operations ──────────────────────────────────────
 
         group.MapPost("/variant/{id}/set-active",
-            async (long id, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
+            async (long id, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
-                    bool success = role == ChatRole.User
-                        ? await chatService.SetActiveUserVariant(id)
-                        : await chatService.SetActiveAssistantVariant(id);
+                    bool success = await chatService.SetActiveUserVariant(id);
+                    if (!success)
+                        success = await chatService.SetActiveAssistantVariant(id);
                     if (!success) return Results.NotFound();
                     return MessagePackHelper.Empty();
                 }
@@ -362,13 +345,13 @@ public static class ChatContextController
                     {
                         UserMessageVariant? variant = await chatService.GetUserVariant(id);
                         if (variant == null) return Results.NotFound();
-                        return MessagePackHelper.Result(MapUserVariant(variant));
+                        return MessagePackHelper.Result(MapUserVariant(variant, 0));
                     }
                     else
                     {
                         AssistantMessageVariant? variant = await chatService.GetAssistantVariant(id);
                         if (variant == null) return Results.NotFound();
-                        return MessagePackHelper.Result(MapAssistantVariant(variant));
+                        return MessagePackHelper.Result(MapAssistantVariant(variant, 0));
                     }
                 }
                 catch (Exception ex)
@@ -379,33 +362,33 @@ public static class ChatContextController
                 }
             });
 
-        group.MapGet("/message/{id}/variants",
+        group.MapGet("/variant/{id}/siblings",
             async (long id, ChatRole role, ChatContextService chatService, ILoggerFactory loggerFactory) =>
             {
                 try
                 {
                     if (role == ChatRole.User)
                     {
-                        List<UserMessageVariant> variants = await chatService.GetUserVariantsForMessage(id);
-                        return MessagePackHelper.Result(variants.Select(MapUserVariant).ToList());
+                        List<UserMessageVariant> variants = await chatService.GetUserVariantSiblings(id);
+                        return MessagePackHelper.Result(variants.Select(v => MapUserVariant(v, 0)).ToList());
                     }
                     else
                     {
-                        List<AssistantMessageVariant> variants = await chatService.GetAssistantVariantsForMessage(id);
-                        return MessagePackHelper.Result(variants.Select(MapAssistantVariant).ToList());
+                        List<AssistantMessageVariant> variants = await chatService.GetAssistantVariantSiblings(id);
+                        return MessagePackHelper.Result(variants.Select(v => MapAssistantVariant(v, 0)).ToList());
                     }
                 }
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to get variants for message {MessageId}", id);
+                        .LogError(ex, "Failed to get siblings for variant {VariantId}", id);
                     return Results.StatusCode(500);
                 }
             });
 
         // ── File Operations on Messages ─────────────────────────────
 
-        group.MapPost("/message/{id}/files/add",
+        group.MapPost("/variant/{id}/files/add",
             async (long id, HttpRequest request, ChatContextService chatService,
                 ILoggerFactory loggerFactory) =>
             {
@@ -415,14 +398,14 @@ public static class ChatContextController
                     if (body.Files == null || body.Files.Count == 0) return Results.BadRequest("Files are required");
                     List<MessageFileInput> files = [.. body.Files.Select(f => new MessageFileInput(f.RelativePath, f.Tag))];
 
-                    await chatService.AddFilesToUserMessage(id, files);
+                    await chatService.AddFilesToUserVariant(id, files);
 
                     return MessagePackHelper.Empty();
                 }
                 catch (Exception ex)
                 {
                     loggerFactory.CreateLogger("ChatContextController")
-                        .LogError(ex, "Failed to add files to message {MessageId}", id);
+                        .LogError(ex, "Failed to add files to variant {VariantId}", id);
                     return Results.StatusCode(500);
                 }
             });
@@ -626,12 +609,9 @@ public static class ChatContextController
 
     private static object MapContextFull(ChatContext c)
     {
-        var orderedMessages = c.UserMessages
-            .Select(m => new { OrderIndex = m.OrderIndex, Data = (object)MapUserMessage(m) })
-            .Concat(c.AssistantMessages.Select(m => new { OrderIndex = m.OrderIndex, Data = (object)MapAssistantMessage(m) }))
-            .OrderBy(x => x.OrderIndex)
-            .Select(x => x.Data)
-            .ToList();
+        var userVariants = c.UserMessageVariants.ToList();
+        var assistantVariants = c.AssistantMessageVariants.ToList();
+        var conversation = BuildActivePath(userVariants, assistantVariants);
 
         return new
         {
@@ -646,52 +626,61 @@ public static class ChatContextController
             subContextType = (int)c.SubContextType,
             parentContextId = c.ParentContextId,
             messagesPreview = c.MessagesPreview,
-            messages = orderedMessages
+            conversation
         };
     }
 
-    private static object MapOrderedMessage(OrderedMessage m)
+    private static List<object> BuildActivePath(
+        List<UserMessageVariant> userVariants,
+        List<AssistantMessageVariant> assistantVariants)
     {
-        if (m.IsUser)
-            return MapUserMessage(m.UserMessage!);
-        return MapAssistantMessage(m.AssistantMessage!);
-    }
+        var result = new List<object>();
+        UserMessageVariant? root = userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null);
+        if (root == null) return result;
 
-    private static object MapUserMessage(UserMessage m)
-    {
-        return new
+        result.Add(MapUserVariant(root, assistantVariants.Count(a => a.ParentUserVariantId == root.Id)));
+
+        object current = root;
+        while (true)
         {
-            id = m.Id,
-            contextId = m.ContextId,
-            orderIndex = m.OrderIndex,
-            role = (int)ChatRole.User,
-            createdAt = m.CreatedAt,
-            forkVariantId = m.ForkVariantId,
-            variants = m.Variants.Select(MapUserVariant).ToList()
-        };
+            if (current is UserMessageVariant userVar)
+            {
+                AssistantMessageVariant? activeChild = assistantVariants
+                    .FirstOrDefault(a => a.ParentUserVariantId == userVar.Id && a.IsActive);
+                if (activeChild == null) break;
+                result.Add(MapAssistantVariant(activeChild, userVariants.Count(u => u.ParentAssistantVariantId == activeChild.Id)));
+                current = activeChild;
+            }
+            else if (current is AssistantMessageVariant assistantVar)
+            {
+                UserMessageVariant? activeChild = userVariants
+                    .FirstOrDefault(u => u.ParentAssistantVariantId == assistantVar.Id && u.IsActive);
+                if (activeChild == null) break;
+                result.Add(MapUserVariant(activeChild, assistantVariants.Count(a => a.ParentUserVariantId == activeChild.Id)));
+                current = activeChild;
+            }
+            else break;
+        }
+
+        return result;
     }
 
-    private static object MapAssistantMessage(AssistantMessage m)
+    private static object MapActiveVariant(ActiveVariant av)
     {
-        return new
-        {
-            id = m.Id,
-            contextId = m.ContextId,
-            orderIndex = m.OrderIndex,
-            role = (int)ChatRole.Assistant,
-            createdAt = m.CreatedAt,
-            forkVariantId = m.ForkVariantId,
-            variants = m.Variants.Select(MapAssistantVariant).ToList()
-        };
+        if (av.IsUser)
+            return MapUserVariant(av.UserVariant!, 0);
+        return MapAssistantVariant(av.AssistantVariant!, 0);
     }
 
-    private static object MapUserVariant(UserMessageVariant v)
+    private static object MapUserVariant(UserMessageVariant v, int childCount)
     {
         return new
         {
             id = v.Id,
-            messageId = v.UserMessageId,
-            variantIndex = v.VariantIndex,
+            role = (int)ChatRole.User,
+            parentAssistantVariantId = v.ParentAssistantVariantId,
+            siblingIndex = v.SiblingIndex,
+            childCount,
             isActive = v.IsActive,
             createdAt = v.CreatedAt,
             text = v.Text,
@@ -709,13 +698,15 @@ public static class ChatContextController
         };
     }
 
-    private static object MapAssistantVariant(AssistantMessageVariant v)
+    private static object MapAssistantVariant(AssistantMessageVariant v, int childCount)
     {
         return new
         {
             id = v.Id,
-            messageId = v.AssistantMessageId,
-            variantIndex = v.VariantIndex,
+            role = (int)ChatRole.Assistant,
+            parentUserVariantId = v.ParentUserVariantId,
+            siblingIndex = v.SiblingIndex,
+            childCount,
             isActive = v.IsActive,
             createdAt = v.CreatedAt,
             blocks = v.ContentBlocks.Select(b => new
@@ -751,16 +742,16 @@ public static class ChatContextController
         FileStateTag DirStructureTag = FileStateTag.Pending,
         string? MessagesPreview = null);
 
-
-    public record AddMessageRequest(
+    public record AddVariantRequest(
         long ContextId,
+        long? ParentVariantId,
         ChatRole Role,
         List<ContentBlockDto>? Blocks = null,
         string? Text = null,
         List<MessageFileDto>? Files = null);
 
-    public record EditMessageRequest(
-        long MessageId,
+    public record EditVariantRequest(
+        long VariantId,
         ChatRole Role,
         List<ContentBlockDto>? Blocks = null,
         string? Text = null,
@@ -769,15 +760,13 @@ public static class ChatContextController
 
     public record AddMessageFilesRequest(List<MessageFileDto> Files);
 
-    public record AddAIVariantRequest(long UserMessageId, long WorkspaceId, string RawText);
+    public record AddAIVariantRequest(long UserVariantId, long WorkspaceId, string RawText);
 
     public record SendMessageRequest(long WorkspaceId, string UserMessage, long? ContextId = null);
 
     public record ContentBlockDto(ContentBlockType BlockType, string Data, string SearchText);
 
     public record MessageFileDto(string RelativePath, FileStateTag Tag = FileStateTag.Pending);
-
-
 
     public record BatchSetContextFileStatesRequest(List<ContextFileStateDto> States);
 
