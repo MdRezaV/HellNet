@@ -550,11 +550,54 @@
 }
 
 .md-apply-all-bar {
-  @apply flex justify-end mt-3 pt-2 border-t border-border-subtle gap-2;
+  @apply flex justify-between items-center mt-3 pt-2 border-t border-border-subtle gap-2;
+}
+
+.md-apply-all-bar-left {
+  @apply flex items-center gap-2;
+}
+
+.md-apply-all-bar-right {
+  @apply flex items-center gap-2;
 }
 
 .md-apply-all-bar + .md-apply-all-bar {
   @apply mt-0 pt-0 border-t-0;
+}
+
+.md-clear-all,
+.md-unclear-all {
+  @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
+}
+
+.md-clear-all {
+  background-color: color-mix(in srgb, var(--ctp-red) 10%, transparent);
+  color: var(--ctp-red);
+  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
+.md-clear-all:hover {
+  background-color: color-mix(in srgb, var(--ctp-red) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-red) 50%, transparent);
+}
+
+.md-clear-all:disabled {
+  @apply opacity-60 cursor-default;
+}
+
+.md-unclear-all {
+  background-color: color-mix(in srgb, var(--ctp-green) 10%, transparent);
+  color: var(--ctp-green);
+  border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
+}
+
+.md-unclear-all:hover {
+  background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
+  border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
+}
+
+.md-unclear-all:disabled {
+  @apply opacity-60 cursor-default;
 }
 
 .md-unapply-all {

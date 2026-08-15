@@ -1,5 +1,5 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Check, Plus, Undo2 } from 'lucide-react'
+import { Check, Eraser, Plus, Stamp, Undo2 } from 'lucide-react'
 import {
   ApplyAllContext,
   type ApplyBlockInfo,
@@ -77,13 +77,15 @@ export function ApplyAllProvider({ children }: { children: ReactNode }): React.J
   const [blocks, setBlocks] = useState<Map<string, ApplyBlockInfo>>(new Map())
 
   const register = useCallback(
-    (id: string, apply: () => Promise<void>, unapply?: () => Promise<void>) => {
+    (id: string, apply: () => Promise<void>, unapply?: () => Promise<void>, clear?: () => Promise<void>, markApplied?: () => Promise<void>) => {
       setBlocks((prev) => {
         const next = new Map(prev)
         const existing = prev.get(id)
         next.set(id, {
           apply,
           unapply: unapply ?? existing?.unapply,
+          clear: clear ?? existing?.clear,
+          markApplied: markApplied ?? existing?.markApplied,
           status: existing?.status ?? 'idle'
         })
         return next
@@ -200,6 +202,35 @@ export function ApplyAllBar(): React.JSX.Element | null {
     }
   }
 
+  const clearableBlocks = blockArr.filter((b) => b.status === 'applied' && b.clear)
+  const clearableCount = clearableBlocks.length
+  const markableBlocks = blockArr.filter((b) => b.status === 'idle' && b.markApplied)
+  const markableCount = markableBlocks.length
+
+  const handleClearAll = async (): Promise<void> => {
+    if (busy !== 'idle' || clearableCount === 0) return
+    setBusy('applying')
+    try {
+      for (const b of clearableBlocks) {
+        await b.clear!()
+      }
+    } finally {
+      setBusy('idle')
+    }
+  }
+
+  const handleUnClearAll = async (): Promise<void> => {
+    if (busy !== 'idle' || markableCount === 0) return
+    setBusy('applying')
+    try {
+      for (const b of markableBlocks) {
+        await b.markApplied!()
+      }
+    } finally {
+      setBusy('idle')
+    }
+  }
+
 
 
   let variantClass = ''
@@ -255,39 +286,65 @@ export function ApplyAllBar(): React.JSX.Element | null {
 
   return (
     <div className="md-apply-all-bar">
-      {hasApplyBlocks && (
-        <button
-          type="button"
-          className="md-unapply-all"
-          onClick={handleUnapplyAll}
-          disabled={unapplyDisabled}
-        >
-          <Undo2 size={12} />
-          <span>{unapplyLabel}</span>
-        </button>
-      )}
-      {hasIncludePaths && (
-        <button
-          type="button"
-          className={`md-apply-all${addVariantClass}`}
-          onClick={handleAddAll}
-          disabled={addDisabled}
-        >
-          <Plus size={12} />
-          <span>{addLabel}</span>
-        </button>
-      )}
-      {hasApplyBlocks && (
-        <button
-          type="button"
-          className={`md-apply-all${variantClass}`}
-          onClick={handleApplyAll}
-          disabled={applyDisabled}
-        >
-          <Check size={12} />
-          <span>{label}</span>
-        </button>
-      )}
+      <div className="md-apply-all-bar-left">
+        {hasApplyBlocks && clearableCount > 0 && (
+          <button
+            type="button"
+            className="md-clear-all"
+            onClick={handleClearAll}
+            disabled={busy !== 'idle'}
+          >
+            <Eraser size={12} />
+            <span>Clear All ({clearableCount})</span>
+          </button>
+        )}
+        {hasApplyBlocks && markableCount > 0 && (
+          <button
+            type="button"
+            className="md-unclear-all"
+            onClick={handleUnClearAll}
+            disabled={busy !== 'idle'}
+          >
+            <Stamp size={12} />
+            <span>Mark All Applied ({markableCount})</span>
+          </button>
+        )}
+      </div>
+      <div className="md-apply-all-bar-right">
+        {hasApplyBlocks && (
+          <button
+            type="button"
+            className="md-unapply-all"
+            onClick={handleUnapplyAll}
+            disabled={unapplyDisabled}
+          >
+            <Undo2 size={12} />
+            <span>{unapplyLabel}</span>
+          </button>
+        )}
+        {hasIncludePaths && (
+          <button
+            type="button"
+            className={`md-apply-all${addVariantClass}`}
+            onClick={handleAddAll}
+            disabled={addDisabled}
+          >
+            <Plus size={12} />
+            <span>{addLabel}</span>
+          </button>
+        )}
+        {hasApplyBlocks && (
+          <button
+            type="button"
+            className={`md-apply-all${variantClass}`}
+            onClick={handleApplyAll}
+            disabled={applyDisabled}
+          >
+            <Check size={12} />
+            <span>{label}</span>
+          </button>
+        )}
+      </div>
     </div>
   )
 }

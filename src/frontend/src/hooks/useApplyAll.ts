@@ -5,6 +5,8 @@ export type ApplyBlockStatus = 'idle' | 'applied' | 'error' | 'notFound'
 export interface ApplyBlockInfo {
   apply: () => Promise<void>
   unapply?: () => Promise<void>
+  clear?: () => Promise<void>
+  markApplied?: () => Promise<void>
   status: ApplyBlockStatus
 }
 
@@ -19,7 +21,7 @@ function hashString(str: string): string {
 }
 
 export interface ApplyAllContextValue {
-  register: (id: string, apply: () => Promise<void>, unapply?: () => Promise<void>) => void
+  register: (id: string, apply: () => Promise<void>, unapply?: () => Promise<void>, clear?: () => Promise<void>, markApplied?: () => Promise<void>) => void
   unregister: (id: string) => void
   setStatus: (id: string, status: ApplyBlockStatus) => void
   blocks: Map<string, ApplyBlockInfo>
@@ -37,7 +39,9 @@ export function useApplyRegistration(
   applyFn: () => Promise<void>,
   status: ApplyBlockStatus,
   unapplyFn?: () => Promise<void>,
-  stableKey?: string
+  stableKey?: string,
+  clearFn?: () => Promise<void>,
+  markAppliedFn?: () => Promise<void>
 ): ApplyBlockStatus {
   const ctx = useApplyAllContext()
   const [stableId] = useState(() =>
@@ -45,6 +49,8 @@ export function useApplyRegistration(
   )
   const applyRef = useRef(applyFn)
   const unapplyRef = useRef(unapplyFn)
+  const clearRef = useRef(clearFn)
+  const markAppliedRef = useRef(markAppliedFn)
   const ctxRef = useRef(ctx)
 
   useEffect(() => {
@@ -54,6 +60,14 @@ export function useApplyRegistration(
   useEffect(() => {
     unapplyRef.current = unapplyFn
   }, [unapplyFn])
+
+  useEffect(() => {
+    clearRef.current = clearFn
+  }, [clearFn])
+
+  useEffect(() => {
+    markAppliedRef.current = markAppliedFn
+  }, [markAppliedFn])
 
   useEffect(() => {
     ctxRef.current = ctx
@@ -81,7 +95,27 @@ export function useApplyRegistration(
           }
         }
       : undefined
-    currentCtx.register(id, wrappedApply, wrappedUnapply)
+    const wrappedClear = clearRef.current
+      ? async (): Promise<void> => {
+          try {
+            await clearRef.current!()
+            currentCtx.setStatus(id, 'idle')
+          } catch {
+            currentCtx.setStatus(id, 'error')
+          }
+        }
+      : undefined
+    const wrappedMarkApplied = markAppliedRef.current
+      ? async (): Promise<void> => {
+          try {
+            await markAppliedRef.current!()
+            currentCtx.setStatus(id, 'applied')
+          } catch {
+            currentCtx.setStatus(id, 'error')
+          }
+        }
+      : undefined
+    currentCtx.register(id, wrappedApply, wrappedUnapply, wrappedClear, wrappedMarkApplied)
     // Don't unregister on unmount — registrations persist so ApplyAllBar
     // can track off-screen blocks. Remounting with the same stableKey
     // updates the functions without creating duplicates.

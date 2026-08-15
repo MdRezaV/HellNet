@@ -278,7 +278,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
 
     const applyStatus: ApplyBlockStatus = applyState
     const stableKey = blockId != null ? `block:${blockId}` : `file-replace:${path}`
-    const effectiveStatus = useApplyRegistration(handleApply, applyStatus, handleUnapply, stableKey)
+    const effectiveStatus = useApplyRegistration(handleApply, applyStatus, handleUnapply, stableKey, handleClear, handleMarkApplied)
 
   return (
     <div className="md-file-block md-file-replace-block">
@@ -506,7 +506,7 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   }, [workspaceId, blockId])
 
     const stableKey = blockId != null ? `block:${blockId}` : `file-move:${oldPath}->${newPath}`
-    const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey)
+    const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey, handleClear, handleMarkApplied)
 
     return (
         <div className="md-file-block">
@@ -680,7 +680,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
 
     const deleteStatus: ApplyBlockStatus = applyState
     const stableKey = blockId != null ? `block:${blockId}` : `file-delete:${path}`
-    const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, isBinary ? undefined : handleUnapply, stableKey)
+    const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, isBinary ? undefined : handleUnapply, stableKey, handleClear, handleMarkApplied)
 
       if (fileState === null && !isVerifiedValid && !hasBlockContent) {
         return (
@@ -987,7 +987,7 @@ export const FileBlock = memo(function FileBlock({
   }
 
   const stableKey = blockId != null ? `block:${blockId}` : `file-create:${path}`
-  const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey)
+  const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey, handleClear, handleMarkApplied)
 
   const isCreated = fileState !== null && !fileState.exists
 
