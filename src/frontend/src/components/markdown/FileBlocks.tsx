@@ -517,7 +517,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   }, [copy, displayContent, isBinary])
 
   const handleApply = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null || !fileState?.exists || isVerifyInvalid) return
+    if (!workspaceId || blockId == null || !fileState || isVerifyInvalid) return
     try {
       const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
       if (result.success) {
@@ -550,22 +550,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
     }
   }, [workspaceId, blockId, path, isBinary])
 
-  const isDeleteApplied = useMemo(() => fileState !== null && !fileState.exists, [fileState])
-
-  const [prevIsDeleteApplied, setPrevIsDeleteApplied] = useState(isDeleteApplied)
-
-  if (isDeleteApplied !== prevIsDeleteApplied) {
-    setPrevIsDeleteApplied(isDeleteApplied)
-    if (isDeleteApplied && applyState === 'idle') {
-      setApplyState('applied')
-    }
-  }
-
-  const deleteStatus: ApplyBlockStatus = !fileState
-    ? 'idle'
-    : !fileState.exists
-      ? 'applied'
-      : applyState
+  const deleteStatus: ApplyBlockStatus = applyState
   const stableKey = blockId != null ? `block:${blockId}` : `file-delete:${path}`
   const effectiveStatus = useApplyRegistration(handleApply, deleteStatus, isBinary ? undefined : handleUnapply, stableKey)
 
@@ -599,23 +584,63 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
         </div>
       )
     }
+
+    if (applyState === 'applied') {
+      return (
+        <div className="md-file-block">
+          <div className="md-file-header">
+            <div className="md-file-header-left">
+              <span className="md-file-status-label deleted">
+                <Trash2 size={12} />
+                DELETED
+              </span>
+              <FilePathDisplay path={path} />
+            </div>
+            <div className="md-file-header-actions">
+              <button type="button" className="md-file-apply applied" disabled title="Applied">
+                <Check size={12} />
+                <span>Applied</span>
+              </button>
+            </div>
+          </div>
+        </div>
+      )
+    }
+
     return (
       <div className="md-file-block">
         <div className="md-file-header">
           <div className="md-file-header-left">
             <span className="md-file-status-label deleted">
               <Trash2 size={12} />
-              DELETED
+              DELETE
             </span>
             <FilePathDisplay path={path} />
+            <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
           </div>
           <div className="md-file-header-actions">
-            <button type="button" className="md-file-apply applied" disabled title="Applied">
-              <Check size={12} />
-              <span>Applied</span>
+            <button
+              type="button"
+              className={`md-file-apply${effectiveStatus === 'error' ? ' error' : ''}`}
+              onClick={handleApply}
+              disabled={isVerifyInvalid}
+              title={isVerifyInvalid ? (effectiveVerifyMessage || 'Verification failed') : 'File not found — nothing to delete'}
+            >
+              {effectiveStatus === 'error' ? (
+                <>
+                  <X size={12} />
+                  <span>Error</span>
+                </>
+              ) : (
+                <>
+                  <Check size={12} />
+                  <span>Apply</span>
+                </>
+              )}
             </button>
           </div>
         </div>
+        <div className="md-file-error">File not found in workspace</div>
       </div>
     )
   }
