@@ -219,6 +219,29 @@ public static class BlockController
                 }
             });
 
+        group.MapPost("/verify-context",
+            async (HttpRequest request, WorkspaceService workspaceService,
+                BlockVerificationService verificationService, ILoggerFactory loggerFactory) =>
+            {
+                try
+                {
+                    var body = await MessagePackHelper.ReadAsync<VerifyContextRequest>(request);
+                    if (body.ContextId <= 0 || body.WorkspaceId <= 0)
+                        return Results.BadRequest("Invalid contextId or workspaceId");
+
+                    string? workspacePath = await workspaceService.GetWorkspacePath(body.WorkspaceId);
+                    if (workspacePath == null) return Results.NotFound("Workspace not found");
+
+                    await verificationService.VerifyBlocksForContextAsync(body.ContextId, workspacePath);
+                    return MessagePackHelper.Empty();
+                }
+                catch (Exception ex)
+                {
+                    loggerFactory.CreateLogger("BlockController").LogError(ex, "Failed to verify blocks for context");
+                    return Results.StatusCode(500);
+                }
+            });
+
         // ── Batch Actions ─────────────────────────────────────────────
 
         group.MapPost("/batch-apply",
@@ -347,4 +370,6 @@ public static class BlockController
     public record BlockActionRequest(long BlockId, long WorkspaceId);
 
     public record BatchBlockActionRequest(List<long> BlockIds, long WorkspaceId);
+
+    public record VerifyContextRequest(long ContextId, long WorkspaceId);
 }
