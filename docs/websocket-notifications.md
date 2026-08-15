@@ -209,12 +209,25 @@ if (type && handlers[type]) {
 
 | Event Type | Data Payload | Trigger |
 |---|---|---|
-| `context_file_state_toggled` | `{ contextId: number, relativePath: string }` | A file/directory checkbox was toggled in context |
-| `context_file_states_batch_set` | `{ contextId: number }` | Multiple context file states were set at once |
+| `context_file_states_batch_set` | `{ contextId: number }` | Multiple context file states were set (also emitted after message edits) |
+| `context_file_states_copied_to_workspace` | `{ contextId: number, workspaceId: number }` | Context file states were copied to workspace state |
 
 **Frontend reactions:**
-- `context_file_state_toggled` — Update checkbox state in file explorer for that context.
 - `context_file_states_batch_set` — Refetch all file states for the context.
+- `context_file_states_copied_to_workspace` — Refetch workspace file states.
+
+---
+
+### Context Feature State Events
+
+**Emitted by:** `ChatContextService`
+
+| Event Type | Data Payload | Trigger |
+|---|---|---|
+| `context_feature_states_copied_to_workspace` | `{ contextId: number, workspaceId: number }` | Context feature states were copied to workspace state |
+
+**Frontend reactions:**
+- Refetch workspace feature states.
 
 ---
 
@@ -254,6 +267,20 @@ if (type && handlers[type]) {
 
 ---
 
+### Workspace Feature State Events
+
+**Emitted by:** `WorkspaceService`
+
+| Event Type | Data Payload | Trigger |
+|---|---|---|
+| `feature_states_batch_set` | `{ workspaceId: number }` | Multiple workspace feature states were set |
+| `feature_states_batch_removed` | `{ workspaceId: number }` | Multiple workspace feature states were removed |
+
+**Frontend reactions:**
+- Refetch all feature states for the workspace.
+
+---
+
 ### Directory Expanded Events
 
 **Emitted by:** `WorkspaceService`
@@ -286,7 +313,9 @@ if (type && handlers[type]) {
 
 ### File System Events
 
-**Emitted by:** `FileSystemController`
+**Emitted by:** file-system operations
+
+> The `FileSystemController` referenced in older documentation no longer exists. These events are emitted by backend file-system mutations; confirm the exact emitter against `FileSystemService`.
 
 | Event Type | Data Payload | Trigger |
 |---|---|---|
@@ -468,24 +497,33 @@ ws.onmessage = (event: MessageEvent) => {
 
 | Service / Controller | Events Emitted |
 |---|---|
-| `ChatContextService` | `chat_context_created`, `chat_context_updated`, `chat_context_deleted`, `chat_context_features_updated`, `message_added`, `message_edited`, `message_deleted`, `variant_set_active`, `ai_variant_created`, `files_added_to_message`, `message_file_deleted`, `block_added`, `block_updated`, `block_deleted`, `block_applied`, `block_unapplied`, `block_run`, `batch_blocks_applied`, `batch_blocks_unapplied`, `batch_blocks_run`, `context_file_state_toggled`, `context_file_states_batch_set`, `all_data_cleared` |
-| `WorkspaceService` | `workspace_touched`, `workspace_deleted`, `workspace_features_updated`, `file_state_set`, `file_state_removed`, `file_states_batch_set`, `file_states_batch_removed`, `file_state_toggled`, `file_states_cleared`, `dir_expanded_set`, `dir_expanded_batch_set`, `dir_expanded_cleared`, `workspace_state_pruned` |
+| `ChatContextService` | `chat_context_created`, `chat_context_updated`, `chat_context_deleted`, `message_added`, `message_edited`, `message_deleted`, `variant_set_active`, `ai_variant_created`, `files_added_to_message`, `message_file_deleted`, `block_added`, `block_updated`, `block_deleted`, `block_applied`, `block_unapplied`, `block_run`, `batch_blocks_applied`, `batch_blocks_unapplied`, `batch_blocks_run`, `context_file_states_batch_set`, `context_file_states_copied_to_workspace`, `context_feature_states_copied_to_workspace`, `all_data_cleared` |
+| `WorkspaceService` | `workspace_touched`, `workspace_deleted`, `workspace_features_updated`, `file_state_set`, `file_state_removed`, `file_states_batch_set`, `file_states_batch_removed`, `feature_states_batch_set`, `feature_states_batch_removed`, `file_state_toggled`, `file_states_cleared`, `dir_expanded_set`, `dir_expanded_batch_set`, `dir_expanded_cleared`, `workspace_state_pruned` |
 | `PromptEngineService` | `prompt_mode_set`, `prompt_session_reset`, `paste_acknowledged` |
 | `FileWatcherService` | `file_changed` |
-| `FileSystemController` | `file_written`, `file_deleted`, `file_moved`, `file_copied`, `directory_created`, `directory_deleted` |
 | `SettingsController` | `settings_saved` |
 | `ClipboardController` | `clipboard_written` |
 
-**Total: 46 event constants** defined in `NotificationEvents.cs`.
+**Total: 57 event constants** defined in `NotificationEvents.cs`.
 
 ---
 
 ## Known Gaps
 
-| Method | Current Behavior | Recommendation |
+The following event constants are defined in `NotificationEvents.cs` but are not broadcast in the provided controller/service sources:
+
+| Event Constant | Wire Value | Notes |
 |---|---|---|
-| `ChatContextService.SetContextFileState` | Does **not** broadcast. Called internally by `RunInclude` and `CopyWorkspaceFileStatesToContext`. | Add a `context_file_state_set` broadcast if the frontend needs granular updates for Include-triggered state changes. |
-| `ChatContextService.CopyWorkspaceFileStatesToContext` | Does **not** broadcast. Called during context creation. | The `chat_context_created` event is likely sufficient; frontend can refetch states on that event. |
+| `ContextFeaturesUpdated` | `chat_context_features_updated` | No `context/update-features` endpoint or context-feature update method exists in the provided sources. |
+| `ContextFileStateToggled` | `context_file_state_toggled` | The context `file-state/toggle` endpoint was removed. |
+| `ContextFileStatesBatchRemoved` | `context_file_states_batch_removed` | `BatchRemoveVariantFileStates` does not broadcast this event. |
+| `WorkspaceFileStatesCopiedToContext` | `workspace_file_states_copied_to_context` | Workspace file states are moved during `SendMessage` without this broadcast. |
+| `ContextFeatureStatesBatchSet` | `context_feature_states_batch_set` | `BatchSetVariantFeatureStates` does not broadcast this event. |
+| `ContextFeatureStatesBatchRemoved` | `context_feature_states_batch_removed` | `BatchRemoveVariantFeatureStates` does not broadcast this event. |
+| `WorkspaceFeatureStatesCopiedToContext` | `workspace_feature_states_copied_to_context` | No copy-from-workspace method exists. |
+| `BlockVerifyStateChanged` | `block_verify_state_changed` | Not observed in provided sources; may be emitted by `BlockVerificationService`. |
+
+File-system event constants (`file_written`, `file_deleted`, `file_moved`, `file_copied`, `directory_created`, `directory_deleted`) are also defined, but their emitter is outside the provided controller/service sources.
 
 ---
 
@@ -499,8 +537,8 @@ ws.onmessage = (event: MessageEvent) => {
 
 ## Summary
 
-- **46 events** cover all backend mutations.
+- **57 events** cover all backend mutations.
 - All events are **fire-and-forget** with no delivery guarantee.
 - The frontend should treat events as **hints to refresh** specific UI slices, not as authoritative data payloads (except for simple ID-based events).
 - For batch or clear events, prefer a full refetch of the relevant state rather than incremental updates.
-- The `file_changed` event from `FileWatcherService` covers OS-level changes; the `FileSystemController` events cover API-driven changes. Both may fire for the same logical operation.
+- The `file_changed` event from `FileWatcherService` covers OS-level changes; file-system events (`file_written`, `file_deleted`, etc.) cover backend-driven mutations. Both may fire for the same logical operation.

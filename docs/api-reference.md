@@ -17,7 +17,7 @@ The Hell backend is an ASP.NET Minimal API. All endpoints are grouped under `/ap
 - [Workspace API — `/api/workspace`](#workspace-api)
 - [Chat Context API — `/api/chat`](#chat-context-api)
 - [Block API — `/api/block`](#block-api)
-- [File System API — `/api/fs`](#file-system-api)
+- [File System API — `/api/workspace/fs`](#file-system-api)
 - [Prompt API — `/api/prompt`](#prompt-api)
 - [Settings API — `/api/settings`](#settings-api)
 - [Clipboard API — `/api/clipboard`](#clipboard-api)
@@ -192,7 +192,6 @@ Base path: `/api/chat`
 |--------|------|-------------|
 | POST | `/api/chat/context/create` | Create a new chat context |
 | POST | `/api/chat/context/update` | Update context metadata |
-| POST | `/api/chat/context/update-features` | Update context feature flags |
 | GET | `/api/chat/contexts?workspaceId=...` | List contexts (optionally filtered by workspace) |
 | GET | `/api/chat/contexts/search?workspaceId=...&query=...` | Search contexts by title |
 | GET | `/api/chat/context/{id}` | Get full context (includes messages) |
@@ -211,16 +210,13 @@ Base path: `/api/chat`
 | POST | `/api/chat/message/{id}/files/add` | Attach files to a message |
 | DELETE | `/api/chat/message-file/{id}` | Remove a file attachment |
 | GET | `/api/chat/context/{id}/file-states` | Get file states tracked by a context |
-| POST | `/api/chat/context/{id}/file-state/toggle` | Toggle a file's checked state in context |
 | POST | `/api/chat/context/{id}/file-state/batch-set` | Batch-set context file states |
 | POST | `/api/chat/context/{id}/file-state/batch-remove` | Batch-remove context file states |
 | POST | `/api/chat/context/{id}/file-states/copy-to-workspace` | Copy context file states to workspace |
-| POST | `/api/chat/context/{id}/file-states/copy-from-workspace` | Copy workspace file states to context |
 | GET | `/api/chat/context/{id}/feature-states` | Get feature states tracked by a context |
 | POST | `/api/chat/context/{id}/feature-state/batch-set` | Batch-set context feature states |
 | POST | `/api/chat/context/{id}/feature-state/batch-remove` | Batch-remove context feature states |
 | POST | `/api/chat/context/{id}/feature-states/copy-to-workspace` | Copy context feature states to workspace |
-| POST | `/api/chat/context/{id}/feature-states/copy-from-workspace` | Copy workspace feature states to context |
 
 ### Request/Response Shapes
 
@@ -254,12 +250,6 @@ Body: {
 }
 ```
 
-#### `POST /api/chat/context/update-features`
-
-```
-Body: { id: long, features: int }
-```
-
 #### `GET /api/chat/contexts?workspaceId={id}`
 
 `workspaceId` is optional; omit to list all contexts.
@@ -268,7 +258,7 @@ Body: { id: long, features: int }
 Response: ContextSummary[]
 ```
 
-**ContextSummary fields:** `id`, `workspaceId`, `title`, `createdAt`, `updatedAt`, `dirStructureTag`, `mode`, `subContextId`, `subContextType`, `parentContextId`, `messagesPreview`, `features`.
+**ContextSummary fields:** `id`, `workspaceId`, `title`, `createdAt`, `updatedAt`, `dirStructureTag`, `mode`, `subContextId`, `subContextType`, `parentContextId`, `messagesPreview`.
 
 #### `GET /api/chat/context/{id}`
 
@@ -301,7 +291,7 @@ Body: {
   role: int,              // 0=User, 1=Assistant
   text?: string,          // required when role is User
   blocks?: [{ blockType: int, data: string, searchText: string }], // required when role is Assistant
-  files?: [{ relativePath: string }]  // optional user message file attachments
+  files?: [{ relativePath: string, tag?: int }]  // optional user message file attachments
 }
 Response: { messageId: long }
 ```
@@ -342,7 +332,8 @@ Body: {
   role: int,              // 0=User, 1=Assistant
   text?: string,          // required when role is User
   blocks?: [{ blockType: int, data: string, searchText: string }], // required when role is Assistant
-  files?: [{ relativePath: string }]  // optional user message file attachments
+  files?: [{ relativePath: string, tag?: int }],  // optional user message file attachments
+  features?: [{ feature: int, tag?: int }]  // optional user message feature attachments
 }
 Response: { variantId: long }
 ```
@@ -368,6 +359,7 @@ Each item is either a user message or an assistant message, indicated by `role` 
 | orderIndex | int |
 | role | int |
 | createdAt | DateTime |
+| forkVariantId | long? |
 | variants | UserVariant[] |
 
 **UserVariant shape:**
@@ -380,8 +372,8 @@ Each item is either a user message or an assistant message, indicated by `role` 
 | isActive | bool |
 | createdAt | DateTime |
 | text | string |
-| addedFeatures | int |
-| files | [{ id: long, relativePath: string }] |
+| featureStates | [{ feature: int, tag: int }] |
+| files | [{ id: long, relativePath: string, tag: int }] |
 
 **Assistant message shape:**
 
@@ -392,6 +384,7 @@ Each item is either a user message or an assistant message, indicated by `role` 
 | orderIndex | int |
 | role | int |
 | createdAt | DateTime |
+| forkVariantId | long? |
 | variants | AssistantVariant[] |
 
 **AssistantVariant shape:**
@@ -417,13 +410,6 @@ Each item is either a user message or an assistant message, indicated by `role` 
 | isApplied | bool |
 | isExecuted | bool |
 
-#### `POST /api/chat/context/{id}/file-state/toggle`
-
-```
-Body: { relativePath: string, isDirectory: bool, isChecked: bool }
-Response: 200 empty | 409 { error: string }
-```
-
 #### `POST /api/chat/context/{id}/file-state/batch-set`
 
 ```
@@ -439,10 +425,6 @@ Body: { relativePaths: string[] }
 #### `POST /api/chat/context/{id}/file-states/copy-to-workspace`
 
 No body. Copies the context's file states into the workspace state.
-
-#### `POST /api/chat/context/{id}/file-states/copy-from-workspace`
-
-No body. Copies the workspace's file states into the context. Returns `404` if the context does not exist.
 
 #### `GET /api/chat/context/{id}/feature-states`
 
@@ -468,10 +450,6 @@ Body: { features: int[] }
 
 No body. Copies the context's feature states into the workspace state.
 
-#### `POST /api/chat/context/{id}/feature-states/copy-from-workspace`
-
-No body. Copies the workspace's feature states into the context. Returns `404` if the context does not exist.
-
 ---
 
 ## Block API
@@ -490,6 +468,7 @@ Base path: `/api/block`
 | POST | `/api/block/apply` | Apply a block's file operation to disk |
 | POST | `/api/block/unapply` | Revert a previously applied block |
 | POST | `/api/block/run` | Execute a block (e.g. shell command) |
+| POST | `/api/block/verify` | Re-verify a block against the workspace |
 | POST | `/api/block/batch-apply` | Apply multiple blocks at once |
 | POST | `/api/block/batch-unapply` | Revert multiple blocks |
 | POST | `/api/block/batch-run` | Run multiple blocks |
@@ -502,7 +481,8 @@ Base path: `/api/block`
 
 ```
 Response: {
-  id, assistantMessageVariantId, blockType, orderIndex, data, searchText, isApplied, isExecuted
+  id, assistantMessageVariantId, blockType, orderIndex, data, searchText,
+  isApplied, isExecuted, verifyState, verifyMessage
 }
 ```
 
@@ -525,12 +505,37 @@ Response: { id: long }
 Body: { id: long, data: string, searchText?: string }
 ```
 
-#### `POST /api/block/apply` / `/unapply` / `/run`
+#### `POST /api/block/apply`
 
 ```
 Body: { blockId: long, workspaceId: long }
 Response: { success: bool }
 ```
+
+#### `POST /api/block/unapply`
+
+```
+Body: { blockId: long, workspaceId: long }
+Response: { success: bool, reason: string? }
+```
+
+Returns `reason` when the block cannot be unapplied (e.g. binary file deletion).
+
+#### `POST /api/block/run`
+
+```
+Body: { blockId: long, workspaceId: long }
+Response: { success: bool }
+```
+
+#### `POST /api/block/verify`
+
+```
+Body: { blockId: long, workspaceId: long }
+Response: { verifyState: int, verifyMessage: string? }
+```
+
+Re-verifies the block against the live workspace and returns the new verify state.
 
 #### `POST /api/block/batch-apply` / `/batch-unapply` / `/batch-run`
 
@@ -544,76 +549,28 @@ Response: empty on success.
 
 ## File System API
 
-Base path: `/api/fs`
+Base path: `/api/workspace/fs`
 
 All file/directory paths are **relative to the workspace root**. The workspace is resolved from `workspaceId`.
+
+> **Note:** File mutation endpoints (`read-file`, `write-file`, `delete-file`, `move-file`, `copy-file`, `create-directory`, `delete-directory`) are no longer exposed as HTTP endpoints. File mutations are performed through block apply/unapply operations and the internal `FileSystemService`.
 
 ### Endpoints
 
 | Method | Path | Description |
 |--------|------|-------------|
-| POST | `/api/fs/read-file` | Read file content |
-| POST | `/api/fs/write-file` | Write/create a file |
-| POST | `/api/fs/delete-file` | Delete a file |
-| POST | `/api/fs/move-file` | Move/rename a file |
-| POST | `/api/fs/copy-file` | Copy a file |
-| POST | `/api/fs/read-directory` | Read directory tree (structured) |
-| POST | `/api/fs/read-directory-tree` | Read directory tree (formatted text) |
-| POST | `/api/fs/create-directory` | Create a directory |
-| POST | `/api/fs/delete-directory` | Delete a directory recursively |
-| POST | `/api/fs/search-file-content` | Search for text within files |
-| POST | `/api/fs/search-files-by-name` | Find files matching a glob pattern |
-| POST | `/api/fs/count-lines` | Count lines/tokens for files |
-| POST | `/api/fs/file-exists` | Check if a file exists |
-| POST | `/api/fs/browse` | Browse directories (absolute paths) |
-| POST | `/api/fs/open-folder-dialog` | Open native OS folder picker |
+| POST | `/api/workspace/fs/read-directory` | Read directory tree (structured) |
+| POST | `/api/workspace/fs/read-directory-tree` | Read directory tree (formatted text) |
+| POST | `/api/workspace/fs/search-file-content` | Search for text within files |
+| POST | `/api/workspace/fs/search-files-by-name` | Find files matching a glob pattern |
+| POST | `/api/workspace/fs/count-lines` | Count lines/tokens for files |
+| POST | `/api/workspace/fs/file-exists` | Check if a file exists |
+| POST | `/api/workspace/fs/browse` | Browse directories (absolute paths) |
+| POST | `/api/workspace/fs/open-folder-dialog` | Open native OS folder picker |
 
 ### Request/Response Shapes
 
-#### `POST /api/fs/read-file`
-
-```
-Body: { workspaceId: long, relativePath: string }
-Response: { exists: bool, error: string?, content: string? }
-```
-
-#### `POST /api/fs/write-file`
-
-```
-Body: { workspaceId: long, relativePath: string, content: string }
-Response: { success: bool, error: string? }
-```
-
-Emits a `FileWritten` WebSocket notification on success.
-
-#### `POST /api/fs/delete-file`
-
-```
-Body: { workspaceId: long, relativePath: string }
-Response: { success: bool, error: string? }
-```
-
-Emits a `FileDeleted` notification on success.
-
-#### `POST /api/fs/move-file`
-
-```
-Body: { workspaceId: long, oldRelativePath: string, newRelativePath: string }
-Response: { success: bool, error: string? }
-```
-
-Emits a `FileMoved` notification on success.
-
-#### `POST /api/fs/copy-file`
-
-```
-Body: { workspaceId: long, sourceRelativePath: string, destRelativePath: string }
-Response: { success: bool, error: string? }
-```
-
-Emits a `FileCopied` notification on success.
-
-#### `POST /api/fs/read-directory`
+#### `POST /api/workspace/fs/read-directory`
 
 ```
 Body: { workspaceId: long, relativeDir?: string }
@@ -622,7 +579,7 @@ Response: FileNode[]
 
 `FileNode` is a recursive tree structure representing directory entries.
 
-#### `POST /api/fs/read-directory-tree`
+#### `POST /api/workspace/fs/read-directory-tree`
 
 ```
 Body: { workspaceId: long, relativeDir?: string }
@@ -631,28 +588,14 @@ Response: { text: string }
 
 Returns a human-readable tree string.
 
-#### `POST /api/fs/create-directory`
-
-```
-Body: { workspaceId: long, relativePath: string }
-Response: { success: bool, error: string? }
-```
-
-#### `POST /api/fs/delete-directory`
-
-```
-Body: { workspaceId: long, relativePath: string }
-Response: { success: bool, error: string? }
-```
-
-#### `POST /api/fs/search-file-content`
+#### `POST /api/workspace/fs/search-file-content`
 
 ```
 Body: { workspaceId: long, relativePaths: string[], query: string }
 Response: string[]  // relative paths of files containing the query
 ```
 
-#### `POST /api/fs/search-files-by-name`
+#### `POST /api/workspace/fs/search-files-by-name`
 
 ```
 Body: { workspaceId: long, pattern?: string }
@@ -661,21 +604,21 @@ Response: string[]  // matching file paths
 
 `pattern` defaults to `"*"` (all files).
 
-#### `POST /api/fs/count-lines`
+#### `POST /api/workspace/fs/count-lines`
 
 ```
 Body: { workspaceId: long, relativePaths: string[] }
 Response: { lines: int, tokens: int }
 ```
 
-#### `POST /api/fs/file-exists`
+#### `POST /api/workspace/fs/file-exists`
 
 ```
 Body: { workspaceId: long, relativePath: string }
 Response: { exists: bool }
 ```
 
-#### `POST /api/fs/browse`
+#### `POST /api/workspace/fs/browse`
 
 ```
 Body: { path?: string }  // defaults to user home directory
@@ -684,7 +627,7 @@ Response: { path: string, parent: string?, directories: [{ name: string, path: s
 
 Uses absolute paths; not workspace-scoped.
 
-#### `POST /api/fs/open-folder-dialog`
+#### `POST /api/workspace/fs/open-folder-dialog`
 
 No body. Opens a native OS folder-selection dialog.
 
@@ -886,11 +829,7 @@ Key events emitted by API endpoints:
 
 | Event | Triggered By |
 |-------|-------------|
-| `FileWritten` | `POST /api/fs/write-file` |
-| `FileDeleted` | `POST /api/fs/delete-file` |
-| `FileMoved` | `POST /api/fs/move-file` |
-| `FileCopied` | `POST /api/fs/copy-file` |
-| `DirectoryCreated` | `POST /api/fs/create-directory` |
-| `DirectoryDeleted` | `POST /api/fs/delete-directory` |
-| `SettingsSaved` | `POST /api/settings/save` |
-| `ClipboardWritten` | `POST /api/clipboard/write-text` |
+| `settings_saved` | `POST /api/settings/save` |
+| `clipboard_written` | `POST /api/clipboard/write-text` |
+
+File-system mutation events (`file_written`, `file_deleted`, `file_moved`, `file_copied`, `directory_created`, `directory_deleted`) are no longer emitted by direct HTTP endpoints. They are emitted by backend file-system operations; see [WebSocket Notifications](websocket-notifications.md).
