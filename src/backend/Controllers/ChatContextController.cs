@@ -635,7 +635,8 @@ public static class ChatContextController
         List<AssistantMessageVariant> assistantVariants)
     {
         var result = new List<object>();
-        UserMessageVariant? root = userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null);
+        UserMessageVariant? root = userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null && v.IsActive)
+            ?? userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null);
         if (root == null) return result;
 
         result.Add(MapUserVariant(root, assistantVariants.Count(a => a.ParentUserVariantId == root.Id)));

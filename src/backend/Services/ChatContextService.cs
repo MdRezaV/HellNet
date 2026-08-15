@@ -280,7 +280,9 @@ public class ChatContextService
         return await _db.UserMessageVariants
             .Include(v => v.Files)
             .Include(v => v.FeatureStates)
-            .FirstOrDefaultAsync(v => v.ContextId == contextId && v.ParentAssistantVariantId == null);
+            .Where(v => v.ContextId == contextId && v.ParentAssistantVariantId == null)
+            .OrderByDescending(v => v.IsActive)
+            .FirstOrDefaultAsync();
     }
 
     /// <summary>
@@ -304,7 +306,8 @@ public class ChatContextService
     {
         var result = new List<ActiveVariant>();
 
-        UserMessageVariant? root = userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null);
+        UserMessageVariant? root = userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null && v.IsActive)
+            ?? userVariants.FirstOrDefault(v => v.ParentAssistantVariantId == null);
         if (root == null) return result;
 
         result.Add(new ActiveVariant(root, null));
