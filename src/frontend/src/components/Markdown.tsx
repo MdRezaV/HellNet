@@ -23,6 +23,7 @@ import { StreamingContext, useIsStreaming } from './markdown/StreamingContext'
 export interface ContentBlock {
   id: number
   blockType: number
+  orderIndex: number
   data: string
   searchText: string
   isApplied: boolean

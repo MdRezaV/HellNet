@@ -1276,7 +1276,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     try {
       const result = await sendMessage(wsId, 'Continue', currentCtxId)
       resolvedCtxId = result.contextId
-      resolvedMsgId = result.messageId
+      resolvedMsgId = result.variantId
     } catch (e) {
       console.error('Failed to send continue message:', e)
       return
