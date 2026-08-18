@@ -37,6 +37,9 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
       case 3: // FileCreate
         parts.push(`@@FILE ${parsed.path ?? ''}\n${parsed.content ?? ''}\n@@END`)
         break
+      case 4: // ShellCommand
+        parts.push(`@@SHELL ${parsed.number ?? ''}\n${parsed.command ?? ''}\n@@END`)
+        break
       case 5: // Commit
         parts.push(`@@COMMIT ${parsed.message ?? ''}`)
         break
