@@ -1239,22 +1239,34 @@ public class ChatContextService
 
         public async Task<bool> RunBlock(long blockId, long workspaceId, FileSystemService fs)
     {
+        (bool success, _) = await RunBlockWithResult(blockId, workspaceId, fs);
+        return success;
+    }
+
+    /// <summary>
+    ///     Runs a runnable block and returns the sub-context ID when the block
+    ///     creates one (TASK / REVIEW).
+    /// </summary>
+    public async Task<(bool Success, long? SubContextId)> RunBlockWithResult(long blockId, long workspaceId, FileSystemService fs)
+    {
         ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
         if (block == null)
         {
             _logger.LogWarning("RunBlock: block {BlockId} not found", blockId);
-            return false;
+            return (false, null);
         }
 
         string? workspace = await GetWorkspacePath(workspaceId);
         if (workspace == null)
         {
             _logger.LogWarning("RunBlock: workspace {WorkspaceId} not found", workspaceId);
-            return false;
+            return (false, null);
         }
 
         IRunnableBlock? runnable = DeserializeRunnableBlock(block.BlockType, block.Data);
-        if (runnable == null) return false;
+        if (runnable == null) return (false, null);
+
+        long? createdSubContextId = null;
 
         var runContext = new BlockRunContext
         {
@@ -1271,8 +1283,13 @@ public class ChatContextService
                 return v?.Id ?? 0;
             },
             CreateSubContext = async (title, subContextId, subContextType, parentContextId) =>
-                await CreateChatContext(workspaceId, title, ChatMode.Coding, subContextId, subContextType,
-                    FileStateTag.Pending, "", parentContextId)
+            {
+                ChatMode mode = subContextType == SubContextType.Review ? ChatMode.Review : ChatMode.Coding;
+                long id = await CreateChatContext(workspaceId, title, mode, subContextId, subContextType,
+                    FileStateTag.Pending, "", parentContextId);
+                createdSubContextId = id;
+                return id;
+            }
         };
 
         bool success = await runnable.Run(runContext);
@@ -1283,7 +1300,7 @@ public class ChatContextService
             _ = _hub.BroadcastAsync(NotificationEvents.BlockRun, new { blockId });
         }
 
-        return success;
+        return (success, createdSubContextId);
     }
 
     private async Task<string?> GetWorkspacePath(long workspaceId)

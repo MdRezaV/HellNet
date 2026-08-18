@@ -626,7 +626,13 @@ export interface AIChatHandle {
 
     loadChat(messages: ChatMessage[], mode?: string, chatId?: string, taskId?: string): void
 
-    runTask(description: string, taskId?: string): Promise<boolean>
+    runTask(
+      description: string,
+      taskId?: string,
+      contextId?: number,
+      files?: string[],
+      mode?: string
+    ): Promise<boolean>
 }
 
 interface AIChatProps {
@@ -1007,9 +1013,16 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     return false
                 }
             },
-            async runTask(description: string, newTaskId?: string): Promise<boolean> {
-                setMode('Coding')
-                modeRef.current = 'Coding'
+            async runTask(
+              description: string,
+              newTaskId?: string,
+              contextId?: number,
+              files?: string[],
+              modeLabel?: string
+            ): Promise<boolean> {
+                const targetMode = modeLabel || 'Coding'
+                setMode(targetMode)
+                modeRef.current = targetMode
                 setTaskId(newTaskId || '')
                 taskIdRef.current = newTaskId || ''
 
@@ -1017,12 +1030,19 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                 if (!wsId) return false
 
                 try {
-                    const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
+                    const currentCtxId = contextId ?? (chatIdRef.current ? parseInt(chatIdRef.current, 10) : null)
                     const sent = await sendMessage(wsId, description, currentCtxId)
                     const ctxIdStr = String(sent.contextId)
                     setChatId(ctxIdStr)
                     chatIdRef.current = ctxIdStr
                     onContextResolvedRef.current?.(ctxIdStr)
+
+                    if (files && files.length > 0) {
+                        await apiPost(`/chat/context/${sent.contextId}/file-state/batch-set`, {
+                            ContextId: sent.contextId,
+                            States: files.map((p) => ({ RelativePath: p, Tag: 0 }))
+                        })
+                    }
 
                     const userMessage: ChatMessage = {
                         id: `u-${sent.variantId}`,

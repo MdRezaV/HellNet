@@ -1106,9 +1106,20 @@ export const TaskBlock = memo(function TaskBlock({
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null) return
     try {
-      await apiPost('/block/run', { blockId, workspaceId })
+      const result = await apiPost<{ success: boolean; subContextId?: number | null }>(
+        '/block/run',
+        { BlockId: blockId, WorkspaceId: workspaceId }
+      )
       window.dispatchEvent(
-        new CustomEvent('task-run', { detail: { files, description: buildMessage(), taskId } })
+        new CustomEvent('task-run', {
+          detail: {
+            files,
+            description: buildMessage(),
+            taskId,
+            subContextId: result.subContextId ?? null,
+            mode: 'Coding'
+          }
+        })
       )
     } catch (e) {
       console.error('Failed to run task:', e)
@@ -1159,6 +1170,120 @@ export const TaskBlock = memo(function TaskBlock({
       </div>
       <div className="md-task-description">
         {description.split('\n').map((line, i) => (
+          <p key={i} className="md-task-paragraph">
+            {line || '\u00A0'}
+          </p>
+        ))}
+      </div>
+    </div>
+  )
+})
+
+export const ReviewBlock = memo(function ReviewBlock({
+  blockId,
+  reviewId,
+  files,
+  criteria
+}: {
+  blockId?: number
+  reviewId: string
+  files: string[]
+  criteria: string
+}): React.JSX.Element {
+  const { copied, copy } = useCopyToClipboard()
+  const { workspaceId } = useWorkspace()
+  const [fileExistsMap, setFileExistsMap] = useState<Map<string, boolean | null>>(new Map())
+
+  const handleStatus = useCallback((path: string, exists: boolean | null) => {
+    setFileExistsMap((prev) => {
+      if (prev.get(path) === exists) return prev
+      const next = new Map(prev)
+      next.set(path, exists)
+      return next
+    })
+  }, [])
+
+  const missingFiles = useMemo(
+    () => files.filter((f) => fileExistsMap.get(f) === false),
+    [files, fileExistsMap]
+  )
+
+  const buildMessage = useCallback((): string => {
+    if (missingFiles.length === 0) return criteria
+    return `Files: ${missingFiles.join(', ')}\n${criteria}`
+  }, [missingFiles, criteria])
+
+  const handleCopy = useCallback(async (): Promise<void> => {
+    await copy(buildMessage())
+  }, [copy, buildMessage])
+
+  const handleRun = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null) return
+    try {
+      const result = await apiPost<{ success: boolean; subContextId?: number | null }>(
+        '/block/run',
+        { BlockId: blockId, WorkspaceId: workspaceId }
+      )
+      window.dispatchEvent(
+        new CustomEvent('review-run', {
+          detail: {
+            files,
+            description: buildMessage(),
+            taskId: reviewId,
+            subContextId: result.subContextId ?? null,
+            mode: 'Review'
+          }
+        })
+      )
+    } catch (e) {
+      console.error('Failed to run review:', e)
+    }
+  }, [workspaceId, blockId, files, buildMessage, reviewId])
+
+  return (
+    <div className="md-file-block md-review-block">
+      {files.map((f) => (
+        <FileExistenceChecker key={f} path={f} onStatus={handleStatus} />
+      ))}
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label review">
+            <ListChecks size={12} />
+            REVIEW {reviewId}
+          </span>
+          <span className="md-task-file-count" title={files.join(', ')}>
+            {files.length} file{files.length !== 1 ? 's' : ''}
+          </span>
+        </div>
+        <div className="md-file-header-actions">
+          <button
+            type="button"
+            className={`md-file-copy${copied ? ' copied' : ''}`}
+            onClick={handleCopy}
+            title={copied ? 'Copied' : 'Copy criteria'}
+            aria-label={copied ? 'Copied' : 'Copy criteria'}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+          <button type="button" className="md-file-apply review" onClick={handleRun} title="Run review">
+            <Play size={12} />
+            <span>Run</span>
+          </button>
+        </div>
+      </div>
+      <div className="md-task-files-list">
+        {files.length > 0 ? (
+          files.map((f, i) => (
+            <span key={i} className="md-task-file-chip" title={f}>
+              <FilePathDisplay path={f} />
+            </span>
+          ))
+        ) : (
+          <span className="md-task-no-files">No files</span>
+        )}
+      </div>
+      <div className="md-task-description">
+        {criteria.split('\n').map((line, i) => (
           <p key={i} className="md-task-paragraph">
             {line || '\u00A0'}
           </p>

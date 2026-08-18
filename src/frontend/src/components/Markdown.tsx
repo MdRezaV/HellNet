@@ -13,6 +13,7 @@ import {
   FileMoveBlock,
   FilePathDisplay,
   FileReplaceBlock,
+  ReviewBlock,
   TaskBlock
 } from './markdown/FileBlocks'
 
@@ -238,6 +239,8 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
       )
     case 11: // Task
       return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
+    case 13: // Review
+      return <ReviewBlock blockId={block.id} reviewId={String(data.number)} files={data.files ?? []} criteria={data.criteria ?? ''} />
     default:
       return null
   }

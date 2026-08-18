@@ -705,14 +705,21 @@ const handleFileStateUpdate = useCallback(async () => {
   })
 
   useEffect(() => {
-    const handleTaskRun = async (e: Event): Promise<void> => {
+    const handleRunBlockEvent = async (
+      e: Event,
+      fallbackMode: 'Coding' | 'Review'
+    ): Promise<void> => {
       const detail = (e as CustomEvent).detail as {
         files: string[]
         description: string
         taskId: string
+        subContextId?: number | null
+        mode?: 'Coding' | 'Review'
       }
       if (!detail || !workspaceId) return
-      const { files: taskFiles, description } = detail
+      const { files: taskFiles, description, subContextId } = detail
+      const runMode = detail.mode ?? fallbackMode
+
       // 1. Match files
       const matchedPaths: string[] = []
       for (const tf of taskFiles) {
@@ -730,14 +737,24 @@ const handleFileStateUpdate = useCallback(async () => {
         }
         if (bestMatch) matchedPaths.push(bestMatch)
       }
-      // 2. Reset chat & states
+
+      // 2. Reset chat and move to the new sub-context
       isNewChatRef.current = true
       try {
-        chatRef.current?.loadChat([])
+        const targetContextId = subContextId ?? null
+        if (targetContextId != null) {
+          chatRef.current?.loadChat([], runMode, String(targetContextId), detail.taskId)
+          setActiveChatId(String(targetContextId))
+          activeChatIdRef.current = String(targetContextId)
+        } else {
+          chatRef.current?.loadChat([])
+          setActiveChatId(null)
+          activeChatIdRef.current = null
+        }
         setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
-        setActiveChatId(null)
         setChatHistoryKey((k) => k + 1)
-        // 3. Reset prompt session and set file states
+
+        // 3. Reset prompt session and clear prior workspace file states
         await resetPromptSession(workspaceId)
         if (filePaths.size > 0) {
           await apiPost('/workspace/file-state/batch-remove', {
@@ -750,23 +767,34 @@ const handleFileStateUpdate = useCallback(async () => {
           nextFileStates.set(p, 'PND')
         }
         setFileStates(nextFileStates)
-        if (matchedPaths.length > 0) {
-          await apiPost('/workspace/file-state/batch-set', {
-            WorkspaceId: workspaceId,
-            States: matchedPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-          })
-        }
-        // 4. Run task (backend resolves files, dir structure, HELL.md)
-        await chatRef.current?.runTask(description, detail.taskId)
+
+        // 4. Run task/review in the new sub-context and attach the matched files
+        await chatRef.current?.runTask(
+          description,
+          detail.taskId,
+          targetContextId ?? undefined,
+          matchedPaths,
+          runMode
+        )
       } catch (err) {
-        console.error('Failed to run task:', err)
+        console.error(`Failed to run ${runMode.toLowerCase()} block:`, err)
       } finally {
         isNewChatRef.current = false
       }
     }
+
+    const handleTaskRun = (e: Event): void => {
+      handleRunBlockEvent(e, 'Coding').catch(() => {})
+    }
+    const handleReviewRun = (e: Event): void => {
+      handleRunBlockEvent(e, 'Review').catch(() => {})
+    }
+
     window.addEventListener('task-run', handleTaskRun)
+    window.addEventListener('review-run', handleReviewRun)
     return () => {
       window.removeEventListener('task-run', handleTaskRun)
+      window.removeEventListener('review-run', handleReviewRun)
     }
   }, [workspaceId, filePaths])
 
