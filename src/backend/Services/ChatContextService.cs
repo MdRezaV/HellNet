@@ -3,6 +3,7 @@ using System.IO;
 using System.Text.Json;
 using Hell.Backend.Database;
 using Hell.Backend.Models;
+using Hell.Backend.Models.Actions;
 using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Services;
@@ -1174,15 +1175,10 @@ public class ChatContextService
             return false;
         }
 
-        bool success = block.BlockType switch
-        {
-            ContentBlockType.FileCreate => ApplyFileCreate(block, workspace, fs),
-            ContentBlockType.FileReplace => ApplyFileReplace(block, workspace, fs),
-            ContentBlockType.FileDelete => ApplyFileDelete(block, workspace, fs),
-            ContentBlockType.FileMove => ApplyFileMove(block, workspace, fs),
-            ContentBlockType.FileCopy => ApplyFileCopy(block, workspace, fs),
-            _ => false
-        };
+        IActionBlock? actionBlock = DeserializeActionBlock(block.BlockType, block.Data);
+        if (actionBlock == null) return false;
+        await actionBlock.Apply(workspace, fs);
+        bool success = actionBlock.IsApplied;
 
         if (success)
         {
@@ -1213,15 +1209,11 @@ public class ChatContextService
         if (block.BlockType == ContentBlockType.FileDelete && IsBinaryDeleteBlock(block))
             return (false, "Cannot unapply binary file deletion");
 
-        bool success = block.BlockType switch
-        {
-            ContentBlockType.FileCreate => UnApplyFileCreate(block, workspace, fs),
-            ContentBlockType.FileReplace => UnApplyFileReplace(block, workspace, fs),
-            ContentBlockType.FileDelete => UnApplyFileDelete(block, workspace, fs),
-            ContentBlockType.FileMove => UnApplyFileMove(block, workspace, fs),
-            ContentBlockType.FileCopy => UnApplyFileCopy(block, workspace, fs),
-            _ => false
-        };
+        IActionBlock? actionBlock = DeserializeActionBlock(block.BlockType, block.Data);
+        if (actionBlock == null) return (false, "Could not parse block data");
+        actionBlock.IsApplied = true;
+        await actionBlock.UnApply(workspace, fs);
+        bool success = !actionBlock.IsApplied;
 
         if (success)
         {
@@ -1561,227 +1553,27 @@ public class ChatContextService
         _ = _hub.BroadcastAsync(NotificationEvents.BatchBlocksRun, new { blockIds });
     }
 
-    // ── Block action implementations ───────────────────────────────
+        // ── Block action helpers ─────────────────────────────────────
 
-    private static bool ApplyFileCreate(ContentBlock block, string workspace, FileSystemService fs)
+    private static IActionBlock? DeserializeActionBlock(ContentBlockType blockType, string data)
     {
-        FileCreateData? data;
         try
         {
-            data = JsonSerializer.Deserialize<FileCreateData>(block.Data, BlockJsonOptions);
+            return blockType switch
+            {
+                ContentBlockType.FileCreate => JsonSerializer.Deserialize<FileCreateBlock>(data, BlockJsonOptions),
+                ContentBlockType.FileReplace => JsonSerializer.Deserialize<FileReplaceBlock>(data, BlockJsonOptions),
+                ContentBlockType.FileDelete => JsonSerializer.Deserialize<FileDeleteBlock>(data, BlockJsonOptions),
+                ContentBlockType.FileMove => JsonSerializer.Deserialize<FileMoveBlock>(data, BlockJsonOptions),
+                ContentBlockType.FileCopy => JsonSerializer.Deserialize<FileCopyBlock>(data, BlockJsonOptions),
+                _ => null
+            };
         }
         catch
         {
-            return false;
+            return null;
         }
-
-        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
-        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content ?? "");
-        return result.Success;
     }
-
-    private static bool UnApplyFileCreate(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileCreateData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileCreateData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
-        FileOperationResult result = fs.DeleteFile(workspace, data.Path);
-        return result.Success;
-    }
-
-    private static bool ApplyFileReplace(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileReplaceData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.Path) || data.Search == null) return false;
-
-        FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
-        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
-
-        string content = readResult.Content;
-        int index = content.IndexOf(data.Search, StringComparison.Ordinal);
-        if (index >= 0)
-        {
-            string newContent = content[..index] + data.Replace + content[(index + data.Search.Length)..];
-            FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
-            return result.Success;
-        }
-
-        string normalizedContent = NormalizeLineEndings(content);
-        string normalizedSearch = NormalizeLineEndings(data.Search);
-        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedSearch);
-        if (match == null) return false;
-
-        string newContent2 = normalizedContent[..match.Start] + NormalizeLineEndings(data.Replace) +
-                             normalizedContent[match.End..];
-        FileOperationResult result2 = fs.WriteFile(workspace, data.Path, newContent2);
-        return result2.Success;
-    }
-
-    private static bool UnApplyFileReplace(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileReplaceData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileReplaceData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.Path) || data.Replace == null) return false;
-
-        FileReadResult readResult = fs.ReadFileContent(workspace, data.Path);
-        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
-
-        string content = readResult.Content;
-        int index = content.IndexOf(data.Replace, StringComparison.Ordinal);
-        if (index >= 0)
-        {
-            string newContent = content[..index] + data.Search + content[(index + data.Replace.Length)..];
-            FileOperationResult result = fs.WriteFile(workspace, data.Path, newContent);
-            return result.Success;
-        }
-
-        string normalizedContent = NormalizeLineEndings(content);
-        string normalizedReplace = NormalizeLineEndings(data.Replace);
-        LooseMatchResult? match = LooseMatchService.FindLooseMatch(normalizedContent, normalizedReplace);
-        if (match == null) return false;
-
-        string newContent2 = normalizedContent[..match.Start] + NormalizeLineEndings(data.Search) +
-                             normalizedContent[match.End..];
-        FileOperationResult result2 = fs.WriteFile(workspace, data.Path, newContent2);
-        return result2.Success;
-    }
-
-    private static bool ApplyFileDelete(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileDeleteData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
-        FileOperationResult result = fs.DeleteFile(workspace, data.Path);
-        return result.Success;
-    }
-
-    private static bool UnApplyFileDelete(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileDeleteData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileDeleteData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.Path)) return false;
-        if (data.IsBinary) return false;
-        if (string.IsNullOrEmpty(data.Content)) return false;
-
-        FileOperationResult result = fs.WriteFile(workspace, data.Path, data.Content);
-        return result.Success;
-    }
-
-    private static bool ApplyFileMove(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileMoveData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileMoveData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.OldPath) || string.IsNullOrEmpty(data.NewPath)) return false;
-        FileOperationResult result = fs.MoveFile(workspace, data.OldPath, data.NewPath);
-        return result.Success;
-    }
-
-    private static bool UnApplyFileMove(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileMoveData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileMoveData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.OldPath) || string.IsNullOrEmpty(data.NewPath)) return false;
-        FileOperationResult result = fs.MoveFile(workspace, data.NewPath, data.OldPath);
-        return result.Success;
-    }
-
-    private static bool ApplyFileCopy(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileCopyData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileCopyData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.SourcePath) || string.IsNullOrEmpty(data.DestPath)) return false;
-
-        FileReadResult readResult = fs.ReadFileContent(workspace, data.SourcePath);
-        if (!readResult.Exists || readResult.Error || readResult.Content == null) return false;
-
-        FileOperationResult result = fs.WriteFile(workspace, data.DestPath, readResult.Content);
-        return result.Success;
-    }
-
-    private static bool UnApplyFileCopy(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        FileCopyData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FileCopyData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrEmpty(data.DestPath)) return false;
-        FileOperationResult result = fs.DeleteFile(workspace, data.DestPath);
-        return result.Success;
-    }
-
-    private static string NormalizeLineEndings(string text) =>
-        text.Replace("\r\n", "\n").Replace("\r", "\n");
 
     // ── Context File States ──────────────────────────────────────────
 
@@ -2146,11 +1938,7 @@ public class ChatContextService
         PropertyNameCaseInsensitive = true
     };
 
-    private record FileCreateData(string Path, string Content);
-    private record FileReplaceData(string Path, string Search, string Replace);
     private record FileDeleteData(string Path, bool IsBinary = false, string? Content = null);
-    private record FileMoveData(string OldPath, string NewPath);
-    private record FileCopyData(string SourcePath, string DestPath);
     private record FeatureRequestData(string Feature);
     private record ShellCommandData(string Command);
 
