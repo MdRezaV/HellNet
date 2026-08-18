@@ -18,7 +18,7 @@ The backend parser lives in `src/backend/Services/OutputParserService.cs`. The f
 4. Match candidate lines against:
 
    ```text
-   ^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|GREP|FIND|SEARCH|REPLACE|END)\b(.*)$
+   ^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|SEARCH|REPLACE|END)\b(.*)$
    ```
 
    Tags are **case-sensitive** and must appear at column 0 after optional decorator
@@ -56,7 +56,6 @@ the block kind, and denormalized `SearchText`.
 | `@@COPY` | `FileCopy` (7) | `{ "sourcePath": "...", "destPath": "..." }` | `"source -> dest"` |
 | `@@TASK` | `Task` (11) | `{ "number": N, "files": [], "description": "..." }` | description |
 | `@@REVIEW` | `Review` (13) | `{ "number": N, "files": [], "criteria": "..." }` | criteria |
-| `@@GREP` | `Grep` (8) | `{ "path": "...", "pattern": "..." }` | `"path: pattern"` |
 | `@@COMMIT` | `Commit` (5) | `{ "message": "..." }` | message |
 | `@@INCLUDE` | `Include` (10) | `{ "path": "..." }` | normalized path |
 | `@@FEATURE` | `FeatureRequest` (12) | `{ "feature": "...", "isAdd": true }` | feature name |
@@ -64,7 +63,7 @@ the block kind, and denormalized `SearchText`.
 Notes:
 
 - A `Text` block is created only for non-whitespace trimmed text.
-- The backend parser does not currently emit `ShellCommand` (4) or `Find` (9) blocks.
+- The backend parser does not currently emit `ShellCommand` (4) blocks.
 - `@@FEATURE` always emits `isAdd: true`; the parser has no remove-feature form.
 
 ---
@@ -144,17 +143,6 @@ Criteria: Verify parsing of all block kinds and error paths.
 ```
 
 Payload keys are `number`, `files`, and `criteria`.
-
-### `@@GREP path`
-
-The body is the literal search pattern, trimmed and stored under `pattern`.
-
-```text
-@@GREP src/backend
-All @@FILE blocks must be closed before the next top-level tag.
-```
-
-Payload keys are `path` and `pattern`.
 
 ---
 
@@ -248,7 +236,6 @@ Parsing does not stop when an error is found. The following errors are defined:
 
 | Condition | Message |
 | --- | --- |
-| `@@FIND` tag | `Unimplemented operation: @@FIND` |
 | `@@SEARCH`, `@@REPLACE`, or `@@END` outside a valid block context | `Unexpected @@<TAG> outside of a valid block context` |
 | Unknown tag | `Unknown tag: @@<TAG>` |
 | Invalid `@@MOVE` syntax | `Invalid @@MOVE syntax, expected 'old -> new': <argument>` |
@@ -295,8 +282,7 @@ persisted parsed blocks, the rendered block receives a `blockId` and calls the
 
 Frontend preprocess coverage is a subset of the backend parser. The preprocessor
 currently has dedicated handling for `@@FILE`, `@@REPLACE` (as a top-level alias),
-`@@DELETE`, `@@MOVE`, `@@TASK`, `@@COMMIT`, and inline `@@INCLUDE`. It does not
-specially transform `@@EDIT`, `@@COPY`, `@@FEATURE`, `@@GREP`, or `@@REVIEW`; those are
+`@@DELETE`, `@@MOVE`, `@@TASK`, `@@COMMIT`, and inline `@@INCLUDE`. It does not specially transform `@@EDIT`, `@@COPY`, `@@FEATURE`, or `@@REVIEW`; those are
 still parsed by the backend for persisted blocks and execution, but may appear as
 ordinary text during streaming unless rendered from the persisted model.
 
@@ -310,7 +296,7 @@ each segment can re-render independently without repeating the full document par
 
 - The backend accepts uppercase `@@` tags at column 0, optionally after list decorators.
 - Path-based tags normalize backslashes to forward slashes.
-- `@@FILE`, `@@EDIT`, `@@TASK`, `@@REVIEW`, and `@@GREP` are multi-line and are closed
+- `@@FILE`, `@@EDIT`, `@@TASK`, and `@@REVIEW` are multi-line and are closed
   by `@@END` or the next top-level tag.
 - `@@EDIT` supports multiple `@@SEARCH`/`@@REPLACE` pairs, producing one
   `FileReplace` block per pair.

@@ -18,9 +18,9 @@
 - Workspace folder selection, file tree with checkboxes, file tagging (PND → INQ → ADD lifecycle)
 - Multi-turn chat with message variants, edit/re-roll, fork-aware variant selection, and per-session mode + sub-context (Task/Review) association
 - Prompt construction from selected files, directory tree, `PROJECT.md`, environment info, and feature flags (Stubble templates)
-- Server-side parsing of AI output (`@@FILE`, `@@EDIT`, `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW`, `@@GREP`, `@@FIND`)
+- Server-side parsing of AI output (`@@FILE`, `@@EDIT`, `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW`)
 - Block verification (`BlockVerificationService`) before apply — flags valid/invalid file actions and enriches delete blocks for unapply
-- Apply/unapply file blocks, batch apply/unapply/run, runnable shell/grep/find/include/task/review/feature blocks
+- Apply/unapply file blocks, batch apply/unapply/run, runnable include/task/review/feature blocks
 - Server-side loose token-based search (`LooseMatchService`) for fuzzy code replacements
 - Chat session persistence with a structured message tree (Message → Variants → ContentBlocks + MessageFiles + MessageFeatures)
 - WebSocket notifications from `NotificationHub` at `/api/ws`, plus debounced OS-level file watching (`FileWatcherService`) that re-verifies blocks after file changes
@@ -55,7 +55,7 @@ src/
       ClipboardController.cs   # /api/clipboard read/write text (server-side clipboard)
     Database/
       HellDbContext.cs # EF Core DbContext and entity configuration
-      DbInitializer.cs # Schema versioning via PRAGMA user_version (currently 24)
+      DbInitializer.cs # Schema versioning via PRAGMA user_version (currently 25)
     Models/
       Enums.cs         # ChatRole, ChatMode, ContentBlockType, BlockVerifyState, FileStateTag, FeatureFlags, SubContextType
       Workspace.cs, ChatContext.cs, UserMessage.cs, UserMessageVariant.cs
@@ -110,7 +110,7 @@ docs/
 - **Workspace identified by numeric ID.** Frontend resolves path → ID via `POST /api/workspace/touch`; all subsequent calls use `WorkspaceId`.
 - **Relative paths in API.** Frontend strips the workspace root before sending paths; the backend resolves against the workspace root.
 - **Structured, fork-aware message tree.** ChatContext → UserMessage/AssistantMessage (each with `OrderIndex`, `ForkVariantId`) → Variants (with `VariantIndex`, `IsActive`) → ContentBlocks, MessageFiles, MessageFeatures. `FilterVisibleMessages` hides non-active forks.
-- **Server-side output parsing.** `OutputParserService.Parse()` handles `@@FILE`, `@@EDIT` (with `@@SEARCH`/`@@REPLACE`), `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW`, `@@GREP`, `@@FIND` and reports unknown/unexpected tags as parse errors.
+- **Server-side output parsing.** `OutputParserService.Parse()` handles `@@FILE`, `@@EDIT` (with `@@SEARCH`/`@@REPLACE`), `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW` and reports unknown/unexpected tags as parse errors.
 - **Block verification.** `BlockVerificationService` checks FileCreate/Replace/Delete/Move/Copy blocks against the live workspace before apply, writing `VerifyState` (`Unknown`/`Valid`/`Invalid`) + `VerifyMessage` onto `ContentBlock`; FileDelete blocks are enriched with file content (or `isBinary`) so they can be unapplied.
 - **Server-side loose matching.** `LooseMatchService` tokenizes code (strings, comments, identifiers, numbers, symbols) and finds whitespace-insensitive matches; used by block verification and file replacement.
 - **Prompt templates via Stubble (Mustache).** `PromptEngineService` loads mode templates from `Prompts/*.txt`, substitutes `{{{Shared}}}`, and renders a single `{{{Context}}}` placeholder built from environment info, `PROJECT.md`, directory tree, selected file contents, and the user message.
@@ -134,7 +134,7 @@ docs/
 - **DTOs as records.** Request/response types are defined as `record` at the bottom of controller files.
 - **DI registration in `Program.cs`.** Scoped: `WorkspaceService`, `ChatContextService`. Singleton: `IgnoreRuleService`, `FileSystemService`, `FileWatcherService`, `SettingsService`, `PromptEngineService`, `OutputParserService`, `NotificationHub`, `BlockVerificationService`.
 - **EF Core async.** DB access uses `async`/`await`; bulk updates use `ExecuteUpdateAsync`/`ExecuteDeleteAsync` where applicable.
-- **Schema versioning:** `DbInitializer.SchemaVersion` (currently 24). Mismatch wipes and recreates the database. Increment on incompatible schema changes.
+- **Schema versioning:** `DbInitializer.SchemaVersion` (currently 25). Mismatch wipes and recreates the database. Increment on incompatible schema changes.
 - **WAL mode, foreign_keys ON, and busy_timeout 5000** set in `DbInitializer.EnsureCreated`.
 - **MessagePack options** centralized in `MessagePackHelper.Options`.
 - **Response helpers:** `MessagePackHelper.Result(obj)`, `MessagePackHelper.Empty()`.
