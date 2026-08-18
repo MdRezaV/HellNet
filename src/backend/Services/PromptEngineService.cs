@@ -78,7 +78,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
         {
-            FileReadResult projectMdResult = fileSystemService.ReadFileContent(workspace, "PROJECT.md");
+            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspace, "PROJECT.md");
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
@@ -153,13 +153,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         var files = new List<FileContextDto>();
-        foreach (string relPath in pathsToInclude)
+                foreach (string relPath in pathsToInclude)
         {
-            FileReadResult result = fileSystemService.ReadFileContent(workspacePath, relPath);
+            FileReadResult result = await fileSystemService.ReadFileContentAsync(workspacePath, relPath);
             if (result is { Exists: true, Error: false, Content: not null })
                 files.Add(new FileContextDto { Path = relPath, Content = result.Content });
-            else if (result is { Exists: true, Error: true })
-                files.Add(new FileContextDto { Path = relPath, Content = "ERROR READING FILE" });
+            else if (result is { Exists: true, Error: true }) files.Add(new FileContextDto { Path = relPath, Content = "ERROR READING FILE" });
         }
 
         string? dirStructure = null;
@@ -172,7 +171,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
         {
-            FileReadResult projectMdResult = fileSystemService.ReadFileContent(workspacePath, "PROJECT.md");
+            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspacePath, "PROJECT.md");
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content))
                 projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
@@ -259,12 +258,13 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         //Read file contents
         var files = new List<FileContextDto>();
 
-        foreach (string relPath in pathsToInclude)
+                foreach (string relPath in pathsToInclude)
         {
-            FileReadResult result = fileSystemService.ReadFileContent(workspace, relPath);
+            FileReadResult result = await fileSystemService.ReadFileContentAsync(workspace, relPath);
             if (result is { Exists: true, Error: false, Content: not null })
                 files.Add(new FileContextDto { Path = relPath, Content = result.Content });
-            else if (result is { Exists: true, Error: true }) files.Add(new FileContextDto { Path = relPath, Content = "ERROR READING FILE" });
+            else if (result is { Exists: true, Error: true })
+                files.Add(new FileContextDto { Path = relPath, Content = "ERROR READING FILE" });
         }
 
         return files;

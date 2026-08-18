@@ -120,7 +120,7 @@ public class BlockVerificationService
 
     private async Task VerifyAndUpdateBlockAsync(HellDbContext db, ContentBlock block, string workspacePath)
     {
-        var (verifyState, verifyMessage, updatedData) = VerifyBlockState(block, workspacePath);
+        var (verifyState, verifyMessage, updatedData) = await VerifyBlockStateAsync(block, workspacePath);
 
         bool stateChanged = block.VerifyState != verifyState || block.VerifyMessage != verifyMessage;
         bool dataChanged = updatedData != null && updatedData != block.Data;
@@ -142,7 +142,7 @@ public class BlockVerificationService
         });
     }
 
-    private (BlockVerifyState State, string? Message, string? UpdatedData) VerifyBlockState(
+    private async Task<(BlockVerifyState State, string? Message, string? UpdatedData)> VerifyBlockStateAsync(
         ContentBlock block, string workspacePath)
     {
         try
@@ -150,8 +150,8 @@ public class BlockVerificationService
             return block.BlockType switch
             {
                 ContentBlockType.FileCreate => VerifyFileCreate(block, workspacePath),
-                ContentBlockType.FileReplace => VerifyFileReplace(block, workspacePath),
-                ContentBlockType.FileDelete => VerifyFileDelete(block, workspacePath),
+                ContentBlockType.FileReplace => await VerifyFileReplaceAsync(block, workspacePath),
+                ContentBlockType.FileDelete => await VerifyFileDeleteAsync(block, workspacePath),
                 ContentBlockType.FileMove => VerifyFileMove(block, workspacePath),
                 ContentBlockType.FileCopy => VerifyFileCopy(block, workspacePath),
                 _ => (BlockVerifyState.Unknown, null, null)
@@ -178,7 +178,7 @@ public class BlockVerificationService
         return (BlockVerifyState.Valid, null, null);
     }
 
-    private (BlockVerifyState, string?, string?) VerifyFileReplace(ContentBlock block, string workspacePath)
+    private async Task<(BlockVerifyState, string?, string?)> VerifyFileReplaceAsync(ContentBlock block, string workspacePath)
     {
         var data = JsonSerializer.Deserialize<JsonElement>(block.Data, JsonOptions);
         string path = data.GetProperty("path").GetString() ?? "";
@@ -190,7 +190,7 @@ public class BlockVerificationService
         if (!_fileSystem.FileExists(workspacePath, path))
             return (BlockVerifyState.Invalid, "File not found", null);
 
-        var readResult = _fileSystem.ReadFileContent(workspacePath, path);
+        var readResult = await _fileSystem.ReadFileContentAsync(workspacePath, path);
         if (!readResult.Exists || readResult.Error || readResult.Content == null)
             return (BlockVerifyState.Invalid, "File not found", null);
 
@@ -212,7 +212,7 @@ public class BlockVerificationService
         return (BlockVerifyState.Invalid, "Search text not found in file", null);
     }
 
-    private (BlockVerifyState, string?, string?) VerifyFileDelete(ContentBlock block, string workspacePath)
+    private async Task<(BlockVerifyState, string?, string?)> VerifyFileDeleteAsync(ContentBlock block, string workspacePath)
     {
         var data = JsonSerializer.Deserialize<JsonElement>(block.Data, JsonOptions);
         string path = data.GetProperty("path").GetString() ?? "";
@@ -235,7 +235,7 @@ public class BlockVerificationService
         else
         {
             jsonObject["isBinary"] = false;
-            var readResult = _fileSystem.ReadFileContent(workspacePath, path);
+            var readResult = await _fileSystem.ReadFileContentAsync(workspacePath, path);
             if (readResult.Exists && !readResult.Error && readResult.Content != null)
                 jsonObject["content"] = readResult.Content;
         }
