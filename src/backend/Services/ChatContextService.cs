@@ -1,6 +1,5 @@
-using System.Diagnostics;
-using System.IO;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Hell.Backend.Database;
 using Hell.Backend.Models;
 using Hell.Backend.Models.Actions;
@@ -1238,7 +1237,7 @@ public class ChatContextService
         }
     }
 
-    public async Task<bool> RunBlock(long blockId, long workspaceId, FileSystemService fs)
+        public async Task<bool> RunBlock(long blockId, long workspaceId, FileSystemService fs)
     {
         ContentBlock? block = await _db.ContentBlocks.FindAsync(blockId);
         if (block == null)
@@ -1254,16 +1253,29 @@ public class ChatContextService
             return false;
         }
 
-        bool success = block.BlockType switch
+        IRunnableBlock? runnable = DeserializeRunnableBlock(block.BlockType, block.Data);
+        if (runnable == null) return false;
+
+        var runContext = new BlockRunContext
         {
-            ContentBlockType.ShellCommand => await RunShellCommand(block, workspace),
-            ContentBlockType.Include => await RunInclude(block, workspace, fs),
-            ContentBlockType.Task => await RunTask(block, workspaceId),
-            ContentBlockType.Review => await RunReview(block, workspaceId),
-            ContentBlockType.FeatureRequest => await ApplyFeatureRequest(block),
-            _ => false
+            Db = _db,
+            Fs = fs,
+            Hub = _hub,
+            WorkspacePath = workspace,
+            WorkspaceId = workspaceId,
+            BlockId = blockId,
+            AssistantMessageVariantId = block.AssistantMessageVariantId,
+            GetLastActiveUserVariantId = async ctxId =>
+            {
+                UserMessageVariant? v = await GetLastActiveUserVariant(ctxId);
+                return v?.Id ?? 0;
+            },
+            CreateSubContext = async (title, subContextId, subContextType, parentContextId) =>
+                await CreateChatContext(workspaceId, title, ChatMode.Coding, subContextId, subContextType,
+                    FileStateTag.Pending, "", parentContextId)
         };
 
+        bool success = await runnable.Run(runContext);
         if (success)
         {
             block.IsExecuted = true;
@@ -1274,170 +1286,6 @@ public class ChatContextService
         return success;
     }
 
-    private async Task<bool> RunShellCommand(ContentBlock block, string workspace)
-    {
-        ShellCommandData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<ShellCommandData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrWhiteSpace(data.Command)) return false;
-        return await ExecuteShellCommand(workspace, data.Command);
-    }
-
-
-    private async Task<bool> RunInclude(ContentBlock block, string workspace, FileSystemService fs)
-    {
-        IncludeData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<IncludeData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null || string.IsNullOrWhiteSpace(data.Path)) return false;
-        if (!fs.FileExists(workspace, data.Path)) return false;
-
-        long contextId = await GetContextIdForBlock(block);
-        if (contextId == 0) return false;
-
-        // Find the last active user variant via tree walk
-        UserMessageVariant? lastUserVariant = await GetLastActiveUserVariant(contextId);
-        if (lastUserVariant == null) return false;
-
-        bool alreadyExists = await _db.MessageFiles
-            .AnyAsync(f => f.UserMessageVariantId == lastUserVariant.Id && f.RelativePath == data.Path);
-
-        if (!alreadyExists)
-        {
-            _db.MessageFiles.Add(new MessageFile
-            {
-                UserMessageVariantId = lastUserVariant.Id,
-                RelativePath = data.Path,
-                Tag = FileStateTag.Pending
-            });
-            await _db.SaveChangesAsync();
-        }
-
-        return true;
-    }
-
-    private async Task<bool> RunTask(ContentBlock block, long workspaceId)
-    {
-        TaskData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<TaskData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null) return false;
-
-        long contextId = await GetContextIdForBlock(block);
-        if (contextId == 0) return false;
-
-        string title = string.IsNullOrWhiteSpace(data.Description) ? "New Task" : data.Description;
-        await CreateChatContext(
-            workspaceId,
-            title,
-            ChatMode.Coding,
-            block.Id.ToString(),
-            SubContextType.Task,
-            FileStateTag.Pending,
-            "",
-            contextId);
-        return true;
-    }
-
-    private async Task<bool> RunReview(ContentBlock block, long workspaceId)
-    {
-        ReviewData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<ReviewData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null) return false;
-
-        long contextId = await GetContextIdForBlock(block);
-        if (contextId == 0) return false;
-
-        string title = string.IsNullOrWhiteSpace(data.Criteria) ? "New Review" : data.Criteria;
-        await CreateChatContext(
-            workspaceId,
-            title,
-            ChatMode.Coding,
-            block.Id.ToString(),
-            SubContextType.Review,
-            FileStateTag.Pending,
-            "",
-            contextId);
-        return true;
-    }
-
-    /// <summary>
-    ///     Resolves the context ID for a block via the AssistantMessageVariant's ContextId.
-    /// </summary>
-    private async Task<long> GetContextIdForBlock(ContentBlock block)
-    {
-        if (block.AssistantMessageVariantId.HasValue)
-        {
-            return await _db.AssistantMessageVariants
-                .Where(v => v.Id == block.AssistantMessageVariantId.Value)
-                .Select(v => v.ContextId)
-                .FirstOrDefaultAsync();
-        }
-
-        return 0;
-    }
-
-    private static async Task<bool> ExecuteShellCommand(string workspace, string command)
-    {
-        string fileName = OperatingSystem.IsWindows() ? "powershell" : "bash";
-        string args = OperatingSystem.IsWindows()
-            ? $"-NoProfile -Command \"{command}\""
-            : $"-c \"{command}\"";
-
-        try
-        {
-            var psi = new ProcessStartInfo
-            {
-                FileName = fileName,
-                Arguments = args,
-                WorkingDirectory = workspace,
-                RedirectStandardOutput = true,
-                RedirectStandardError = true,
-                UseShellExecute = false,
-                CreateNoWindow = true
-            };
-
-            using Process? process = Process.Start(psi);
-            if (process == null) return false;
-
-            await process.WaitForExitAsync();
-            return process.ExitCode == 0;
-        }
-        catch
-        {
-            return false;
-        }
-    }
-
     private async Task<string?> GetWorkspacePath(long workspaceId)
     {
         return await _db.Workspaces
@@ -1446,56 +1294,7 @@ public class ChatContextService
             .FirstOrDefaultAsync();
     }
 
-    /// <summary>
-    ///     Applies a FeatureRequest block: navigates from the assistant variant to its parent user variant
-    ///     and updates feature flags.
-    /// </summary>
-    private async Task<bool> ApplyFeatureRequest(ContentBlock block)
-    {
-        FeatureRequestData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FeatureRequestData>(block.Data, BlockJsonOptions);
-        }
-        catch (Exception ex)
-        {
-            _logger.LogError(ex, "Failed to deserialize FeatureRequest data for block {BlockId}", block.Id);
-            return false;
-        }
 
-        if (data == null) return false;
-
-        if (!Enum.TryParse(data.Feature, true, out FeatureFlags flag))
-        {
-            _logger.LogWarning("Unknown feature flag '{Feature}' in block {BlockId}", data.Feature, block.Id);
-            return false;
-        }
-
-        if (!block.AssistantMessageVariantId.HasValue) return false;
-
-        AssistantMessageVariant? assistantVariant = await _db.AssistantMessageVariants
-            .FirstOrDefaultAsync(v => v.Id == block.AssistantMessageVariantId.Value);
-        if (assistantVariant == null) return false;
-
-        // Navigate directly to the parent user variant
-        long parentUserVariantId = assistantVariant.ParentUserVariantId;
-
-        MessageFeature? existing = await _db.MessageFeatures
-            .FirstOrDefaultAsync(f => f.UserMessageVariantId == parentUserVariantId && f.Feature == flag);
-
-        if (existing != null)
-            existing.Tag = FileStateTag.Added;
-        else
-            _db.MessageFeatures.Add(new MessageFeature
-            {
-                UserMessageVariantId = parentUserVariantId,
-                Feature = flag,
-                Tag = FileStateTag.Added
-            });
-
-        await _db.SaveChangesAsync();
-        return true;
-    }
 
     public async Task<bool> ClearBlock(long blockId)
     {
@@ -1554,6 +1353,26 @@ public class ChatContextService
     }
 
         // ── Block action helpers ─────────────────────────────────────
+
+    private static IRunnableBlock? DeserializeRunnableBlock(ContentBlockType blockType, string data)
+    {
+        try
+        {
+            return blockType switch
+            {
+                ContentBlockType.ShellCommand => JsonSerializer.Deserialize<ShellCommandBlock>(data, BlockJsonOptions),
+                ContentBlockType.Include => JsonSerializer.Deserialize<IncludeBlock>(data, BlockJsonOptions),
+                ContentBlockType.Task => JsonSerializer.Deserialize<TaskBlock>(data, BlockJsonOptions),
+                ContentBlockType.Review => JsonSerializer.Deserialize<ReviewBlock>(data, BlockJsonOptions),
+                ContentBlockType.FeatureRequest => JsonSerializer.Deserialize<FeatureBlock>(data, BlockJsonOptions),
+                _ => null
+            };
+        }
+        catch
+        {
+            return null;
+        }
+    }
 
     private static IActionBlock? DeserializeActionBlock(ContentBlockType blockType, string data)
     {
@@ -1931,18 +1750,13 @@ public class ChatContextService
         return joined.Length > 500 ? joined[..500] : joined;
     }
 
-    // ── JSON DTOs for block Data deserialization ─────────────────────
+        // ── JSON DTOs for block Data deserialization ─────────────────────
 
     private static readonly JsonSerializerOptions BlockJsonOptions = new()
     {
-        PropertyNameCaseInsensitive = true
+        PropertyNameCaseInsensitive = true,
+        Converters = { new JsonStringEnumConverter() }
     };
 
     private record FileDeleteData(string Path, bool IsBinary = false, string? Content = null);
-    private record FeatureRequestData(string Feature);
-    private record ShellCommandData(string Command);
-
-    private record IncludeData(string Path);
-    private record ReviewData(List<string> Files, string Criteria);
-    private record TaskData(List<string> Files, string Description);
 }

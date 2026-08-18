@@ -1,4 +1,8 @@
+using System.Diagnostics;
+using Hell.Backend.Database;
+using Hell.Backend.Models;
 using Hell.Backend.Services;
+using Microsoft.EntityFrameworkCore;
 
 namespace Hell.Backend.Models.Actions;
 
@@ -9,9 +13,38 @@ public class ShellCommandBlock : IRunnableBlock
     public string Output { get; set; } = "";
     public bool IsExecuted { get; set; }
 
-    public Task Run(string workspace, FileSystemService fs)
+    public async Task<bool> Run(BlockRunContext context)
     {
-        return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(Command)) return false;
+
+        string fileName = OperatingSystem.IsWindows() ? "powershell" : "bash";
+        string args = OperatingSystem.IsWindows()
+            ? $"-NoProfile -Command \"{Command}\""
+            : $"-c \"{Command}\"";
+
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = fileName,
+                Arguments = args,
+                WorkingDirectory = context.WorkspacePath,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+
+            using Process? process = Process.Start(psi);
+            if (process == null) return false;
+
+            await process.WaitForExitAsync();
+            return process.ExitCode == 0;
+        }
+        catch
+        {
+            return false;
+        }
     }
 
     public void Clear()
@@ -27,9 +60,36 @@ public class IncludeBlock : IRunnableBlock
     public bool IncludedBefore { get; set; }
     public bool IsExecuted { get; set; }
 
-    public Task Run(string workspace, FileSystemService fs)
+    public async Task<bool> Run(BlockRunContext context)
     {
-        return Task.CompletedTask;
+        if (string.IsNullOrWhiteSpace(Path)) return false;
+        if (!context.Fs.FileExists(context.WorkspacePath, Path)) return false;
+        if (!context.AssistantMessageVariantId.HasValue) return false;
+        if (context.GetLastActiveUserVariantId == null) return false;
+
+        long contextId = await context.Db.AssistantMessageVariants
+            .Where(v => v.Id == context.AssistantMessageVariantId.Value)
+            .Select(v => v.ContextId)
+            .FirstOrDefaultAsync();
+        if (contextId == 0) return false;
+
+        long userVariantId = await context.GetLastActiveUserVariantId(contextId);
+        if (userVariantId == 0) return false;
+
+        bool alreadyExists = await context.Db.MessageFiles
+            .AnyAsync(f => f.UserMessageVariantId == userVariantId && f.RelativePath == Path);
+        if (!alreadyExists)
+        {
+            context.Db.MessageFiles.Add(new MessageFile
+            {
+                UserMessageVariantId = userVariantId,
+                RelativePath = Path,
+                Tag = FileStateTag.Pending
+            });
+            await context.Db.SaveChangesAsync();
+        }
+
+        return true;
     }
 
     public void Clear()
@@ -45,9 +105,20 @@ public class ReviewBlock : IRunnableBlock
     public string Criteria { get; set; } = "";
     public bool IsExecuted { get; set; }
 
-    public Task Run(string workspace, FileSystemService fs)
+    public async Task<bool> Run(BlockRunContext context)
     {
-        return Task.CompletedTask;
+        if (context.CreateSubContext == null) return false;
+        if (!context.AssistantMessageVariantId.HasValue) return false;
+
+        long contextId = await context.Db.AssistantMessageVariants
+            .Where(v => v.Id == context.AssistantMessageVariantId.Value)
+            .Select(v => v.ContextId)
+            .FirstOrDefaultAsync();
+        if (contextId == 0) return false;
+
+        string title = string.IsNullOrWhiteSpace(Criteria) ? "New Review" : Criteria;
+        await context.CreateSubContext(title, context.BlockId.ToString(), SubContextType.Review, contextId);
+        return true;
     }
 
     public void Clear()
@@ -63,9 +134,20 @@ public class TaskBlock : IRunnableBlock
     public string Description { get; set; } = "";
     public bool IsExecuted { get; set; }
 
-    public Task Run(string workspace, FileSystemService fs)
+    public async Task<bool> Run(BlockRunContext context)
     {
-        return Task.CompletedTask;
+        if (context.CreateSubContext == null) return false;
+        if (!context.AssistantMessageVariantId.HasValue) return false;
+
+        long contextId = await context.Db.AssistantMessageVariants
+            .Where(v => v.Id == context.AssistantMessageVariantId.Value)
+            .Select(v => v.ContextId)
+            .FirstOrDefaultAsync();
+        if (contextId == 0) return false;
+
+        string title = string.IsNullOrWhiteSpace(Description) ? "New Task" : Description;
+        await context.CreateSubContext(title, context.BlockId.ToString(), SubContextType.Task, contextId);
+        return true;
     }
 
     public void Clear()
@@ -80,15 +162,35 @@ public class TaskBlock : IRunnableBlock
 /// </summary>
 public class FeatureBlock : IRunnableBlock
 {
-    /// <summary>The feature being requested.</summary>
     public FeatureFlags Feature { get; set; } = FeatureFlags.None;
-
-    /// <summary>Whether this feature request has been executed/applied.</summary>
     public bool IsExecuted { get; set; }
 
-    public Task Run(string workspace, FileSystemService fs)
+    public async Task<bool> Run(BlockRunContext context)
     {
-        return Task.CompletedTask;
+        if (Feature == FeatureFlags.None) return false;
+        if (!context.AssistantMessageVariantId.HasValue) return false;
+
+        AssistantMessageVariant? assistantVariant = await context.Db.AssistantMessageVariants
+            .FirstOrDefaultAsync(v => v.Id == context.AssistantMessageVariantId.Value);
+        if (assistantVariant == null) return false;
+
+        long parentUserVariantId = assistantVariant.ParentUserVariantId;
+
+        MessageFeature? existing = await context.Db.MessageFeatures
+            .FirstOrDefaultAsync(f => f.UserMessageVariantId == parentUserVariantId && f.Feature == Feature);
+
+        if (existing != null)
+            existing.Tag = FileStateTag.Added;
+        else
+            context.Db.MessageFeatures.Add(new MessageFeature
+            {
+                UserMessageVariantId = parentUserVariantId,
+                Feature = Feature,
+                Tag = FileStateTag.Added
+            });
+
+        await context.Db.SaveChangesAsync();
+        return true;
     }
 
     public void Clear()
