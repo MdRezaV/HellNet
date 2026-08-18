@@ -1,4 +1,5 @@
 import React, { Children, isValidElement, memo, useCallback, useEffect, useState, type ReactNode } from 'react'
+import { FilePlus } from 'lucide-react'
 import type { Components } from 'react-markdown'
 import ReactMarkdown from 'react-markdown'
 import remarkGfm from 'remark-gfm'
@@ -8,7 +9,9 @@ import { detectLanguage } from '../utils/markdownLanguages'
 import {
   FileBlock,
   FileDeleteBlock,
+  FileIncludeAddButton,
   FileMoveBlock,
+  FilePathDisplay,
   FileReplaceBlock,
   TaskBlock
 } from './markdown/FileBlocks'
@@ -215,6 +218,23 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
           verifyState={verifyState}
           verifyMessage={verifyMessage}
         />
+      )
+    case 10: // Include
+      return (
+        <div className="md-file-block md-file-include-block">
+          <div className="md-file-header">
+            <div className="md-file-header-left">
+              <span className="md-file-status-label include">
+                <FilePlus size={12} />
+                INCLUDE
+              </span>
+              <FilePathDisplay path={data.path} />
+            </div>
+            <div className="md-file-header-actions">
+              <FileIncludeAddButton path={data.path} />
+            </div>
+          </div>
+        </div>
       )
     case 11: // Task
       return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
