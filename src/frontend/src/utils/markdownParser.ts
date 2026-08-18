@@ -46,9 +46,6 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
       case 7: // FileCopy
         parts.push(`@@COPY ${parsed.sourcePath ?? ''} -> ${parsed.destPath ?? ''}`)
         break
-      case 8: // Grep
-        parts.push(`@@GREP ${parsed.path ?? ''}\n${parsed.pattern ?? ''}\n@@END`)
-        break
       case 10: // Include
         parts.push(`@@INCLUDE ${parsed.path ?? ''}`)
         break
