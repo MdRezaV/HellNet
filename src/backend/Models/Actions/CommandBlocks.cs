@@ -117,7 +117,7 @@ public class ReviewBlock : IRunnableBlock
         if (contextId == 0) return false;
 
         string title = string.IsNullOrWhiteSpace(Criteria) ? "New Review" : Criteria;
-        await context.CreateSubContext(title, context.BlockId.ToString(), SubContextType.Review, contextId);
+        await context.CreateSubContext(title, Number.ToString(), SubContextType.Review, contextId);
         return true;
     }
 
@@ -146,7 +146,7 @@ public class TaskBlock : IRunnableBlock
         if (contextId == 0) return false;
 
         string title = string.IsNullOrWhiteSpace(Description) ? "New Task" : Description;
-        await context.CreateSubContext(title, context.BlockId.ToString(), SubContextType.Task, contextId);
+        await context.CreateSubContext(title, Number.ToString(), SubContextType.Task, contextId);
         return true;
     }
 
