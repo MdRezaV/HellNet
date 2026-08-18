@@ -127,6 +127,107 @@ public class FileSystemService
         }
     }
 
+    public async Task<FileReadResult> ReadFileContentAsync(string workspace, string relativePath)
+    {
+        string fullPath = Path.Combine(workspace, relativePath);
+        try
+        {
+            string content = await File.ReadAllTextAsync(fullPath, Encoding.UTF8);
+            return new FileReadResult { Exists = true, Error = false, Content = content };
+        }
+        catch (FileNotFoundException)
+        {
+            return new FileReadResult { Exists = false, Error = false, Content = null };
+        }
+        catch (DirectoryNotFoundException)
+        {
+            return new FileReadResult { Exists = false, Error = false, Content = null };
+        }
+        catch
+        {
+            return new FileReadResult { Exists = true, Error = true, Content = null };
+        }
+    }
+
+    public async Task<FileOperationResult> WriteFileAsync(string workspace, string relativePath, string content)
+    {
+        try
+        {
+            string fullPath = Path.Combine(workspace, relativePath);
+            string? dir = Path.GetDirectoryName(fullPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            await File.WriteAllTextAsync(fullPath, content, Encoding.UTF8);
+            return new FileOperationResult { Success = true };
+        }
+        catch (Exception e)
+        {
+            return new FileOperationResult { Success = false, Error = e.Message };
+        }
+    }
+
+    public Task<FileOperationResult> DeleteFileAsync(string workspace, string relativePath)
+    {
+        try
+        {
+            string fullPath = Path.Combine(workspace, relativePath);
+            File.Delete(fullPath);
+            return Task.FromResult(new FileOperationResult { Success = true });
+        }
+        catch (Exception e)
+        {
+            return Task.FromResult(new FileOperationResult { Success = false, Error = e.Message });
+        }
+    }
+
+    public Task<FileOperationResult> MoveFileAsync(string workspace, string oldPath, string newPath)
+    {
+        try
+        {
+            string fullOldPath = Path.Combine(workspace, oldPath);
+            string fullNewPath = Path.Combine(workspace, newPath);
+            string? dir = Path.GetDirectoryName(fullNewPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.Move(fullOldPath, fullNewPath);
+            return Task.FromResult(new FileOperationResult { Success = true });
+        }
+        catch (IOException)
+        {
+            try
+            {
+                string fullOldPath = Path.Combine(workspace, oldPath);
+                string fullNewPath = Path.Combine(workspace, newPath);
+                File.Copy(fullOldPath, fullNewPath, true);
+                File.Delete(fullOldPath);
+                return Task.FromResult(new FileOperationResult { Success = true });
+            }
+            catch (Exception copyEx)
+            {
+                return Task.FromResult(new FileOperationResult { Success = false, Error = copyEx.Message });
+            }
+        }
+        catch (Exception e)
+        {
+            return Task.FromResult(new FileOperationResult { Success = false, Error = e.Message });
+        }
+    }
+
+    public Task<FileOperationResult> CopyFileAsync(string workspace, string sourcePath, string destPath)
+    {
+        try
+        {
+            string fullSourcePath = Path.Combine(workspace, sourcePath);
+            string fullDestPath = Path.Combine(workspace, destPath);
+            string? dir = Path.GetDirectoryName(fullDestPath);
+            if (!string.IsNullOrEmpty(dir)) Directory.CreateDirectory(dir);
+            File.Copy(fullSourcePath, fullDestPath, true);
+            return Task.FromResult(new FileOperationResult { Success = true });
+        }
+        catch (Exception e)
+        {
+            return Task.FromResult(new FileOperationResult { Success = false, Error = e.Message });
+        }
+    }
+
     public FileOperationResult CreateDirectory(string workspace, string relativePath)
     {
         try
