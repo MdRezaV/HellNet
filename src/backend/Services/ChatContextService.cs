@@ -1265,8 +1265,6 @@ public class ChatContextService
         bool success = block.BlockType switch
         {
             ContentBlockType.ShellCommand => await RunShellCommand(block, workspace),
-            ContentBlockType.Grep => await RunGrep(block, workspace),
-            ContentBlockType.Find => await RunFind(block, workspace),
             ContentBlockType.Include => await RunInclude(block, workspace, fs),
             ContentBlockType.Task => await RunTask(block, workspaceId),
             ContentBlockType.Review => await RunReview(block, workspaceId),
@@ -1300,50 +1298,6 @@ public class ChatContextService
         return await ExecuteShellCommand(workspace, data.Command);
     }
 
-    private async Task<bool> RunGrep(ContentBlock block, string workspace)
-    {
-        GrepData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<GrepData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null) return false;
-
-        string path = string.IsNullOrEmpty(data.Path) ? "." : data.Path;
-        string command = OperatingSystem.IsWindows()
-            ? $"Select-String -Path \"{Path.Combine(path, "*")}\" -Pattern \"{data.Search}\" -Recurse"
-            : $"grep -rn \"{data.Search}\" \"{path}\"";
-
-        return await ExecuteShellCommand(workspace, command);
-    }
-
-    private async Task<bool> RunFind(ContentBlock block, string workspace)
-    {
-        FindData? data;
-        try
-        {
-            data = JsonSerializer.Deserialize<FindData>(block.Data, BlockJsonOptions);
-        }
-        catch
-        {
-            return false;
-        }
-
-        if (data == null) return false;
-
-        string path = string.IsNullOrEmpty(data.Path) ? "." : data.Path;
-        string search = string.IsNullOrEmpty(data.Search) ? "*" : data.Search;
-        string command = OperatingSystem.IsWindows()
-            ? $"Get-ChildItem -Path \"{path}\" -Filter \"{search}\" -Recurse | Select-Object FullName"
-            : $"find \"{path}\" -name \"{search}\"";
-
-        return await ExecuteShellCommand(workspace, command);
-    }
 
     private async Task<bool> RunInclude(ContentBlock block, string workspace, FileSystemService fs)
     {
@@ -2202,8 +2156,7 @@ public class ChatContextService
     private record FileCopyData(string SourcePath, string DestPath);
     private record FeatureRequestData(string Feature, bool IsAdd);
     private record ShellCommandData(string Command);
-    private record GrepData(string Path, string Search);
-    private record FindData(string Path, string Search);
+
     private record IncludeData(string Path);
     private record ReviewData(List<string> Files, string Criteria);
     private record TaskData(List<string> Files, string Description);
