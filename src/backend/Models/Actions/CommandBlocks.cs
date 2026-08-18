@@ -20,43 +20,6 @@ public class ShellCommandBlock : IRunnableBlock
     }
 }
 
-public class GrepBlock : IRunnableBlock
-{
-    public string Path { get; set; } = "";
-    public string Search { get; set; } = "";
-    public string Output { get; set; } = "";
-    public bool IsExecuted { get; set; }
-
-    public Task Run(string workspace, FileSystemService fs)
-    {
-        return Task.CompletedTask;
-    }
-
-    public void Clear()
-    {
-        IsExecuted = false;
-        Output = "";
-    }
-}
-
-public class FindBlock : IRunnableBlock
-{
-    public string Path { get; set; } = "";
-    public string Search { get; set; } = "";
-    public string Output { get; set; } = "";
-    public bool IsExecuted { get; set; }
-
-    public Task Run(string workspace, FileSystemService fs)
-    {
-        return Task.CompletedTask;
-    }
-
-    public void Clear()
-    {
-        IsExecuted = false;
-        Output = "";
-    }
-}
 
 public class IncludeBlock : IRunnableBlock
 {

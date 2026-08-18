@@ -27,8 +27,7 @@ public enum ContentBlockType
     Commit = 5,
     FileMove = 6,
     FileCopy = 7,
-    Grep = 8,
-    Find = 9,
+
     Include = 10,
     Task = 11,
     FeatureRequest = 12,
