@@ -1488,21 +1488,18 @@ public class ChatContextService
         // Navigate directly to the parent user variant
         long parentUserVariantId = assistantVariant.ParentUserVariantId;
 
-        if (data.IsAdd)
-        {
-            MessageFeature? existing = await _db.MessageFeatures
-                .FirstOrDefaultAsync(f => f.UserMessageVariantId == parentUserVariantId && f.Feature == flag);
+        MessageFeature? existing = await _db.MessageFeatures
+            .FirstOrDefaultAsync(f => f.UserMessageVariantId == parentUserVariantId && f.Feature == flag);
 
-            if (existing != null)
-                existing.Tag = FileStateTag.Added;
-            else
-                _db.MessageFeatures.Add(new MessageFeature
-                {
-                    UserMessageVariantId = parentUserVariantId,
-                    Feature = flag,
-                    Tag = FileStateTag.Added
-                });
-        }
+        if (existing != null)
+            existing.Tag = FileStateTag.Added;
+        else
+            _db.MessageFeatures.Add(new MessageFeature
+            {
+                UserMessageVariantId = parentUserVariantId,
+                Feature = flag,
+                Tag = FileStateTag.Added
+            });
 
         await _db.SaveChangesAsync();
         return true;
@@ -2154,7 +2151,7 @@ public class ChatContextService
     private record FileDeleteData(string Path, bool IsBinary = false, string? Content = null);
     private record FileMoveData(string OldPath, string NewPath);
     private record FileCopyData(string SourcePath, string DestPath);
-    private record FeatureRequestData(string Feature, bool IsAdd);
+    private record FeatureRequestData(string Feature);
     private record ShellCommandData(string Command);
 
     private record IncludeData(string Path);

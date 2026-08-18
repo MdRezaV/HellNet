@@ -4,6 +4,7 @@ namespace Hell.Backend.Models.Actions;
 
 public class ShellCommandBlock : IRunnableBlock
 {
+    public int Number { get; set; }
     public string Command { get; set; } = "";
     public string Output { get; set; } = "";
     public bool IsExecuted { get; set; }
@@ -19,7 +20,6 @@ public class ShellCommandBlock : IRunnableBlock
         Output = "";
     }
 }
-
 
 public class IncludeBlock : IRunnableBlock
 {
@@ -40,6 +40,7 @@ public class IncludeBlock : IRunnableBlock
 
 public class ReviewBlock : IRunnableBlock
 {
+    public int Number { get; set; }
     public List<string> Files { get; set; } = [];
     public string Criteria { get; set; } = "";
     public bool IsExecuted { get; set; }
@@ -57,6 +58,7 @@ public class ReviewBlock : IRunnableBlock
 
 public class TaskBlock : IRunnableBlock
 {
+    public int Number { get; set; }
     public List<string> Files { get; set; } = [];
     public string Description { get; set; } = "";
     public bool IsExecuted { get; set; }
@@ -73,16 +75,13 @@ public class TaskBlock : IRunnableBlock
 }
 
 /// <summary>
-///     A runnable block representing a feature add/remove request from the assistant.
-///     Data JSON: { "feature": "CommitHistory", "isAdd": true }
+///     A runnable block representing a feature add request from the assistant.
+///     Data JSON: { "feature": "CommitHistory" }
 /// </summary>
 public class FeatureBlock : IRunnableBlock
 {
     /// <summary>The feature being requested.</summary>
     public FeatureFlags Feature { get; set; } = FeatureFlags.None;
-
-    /// <summary>True to enable the feature, false to disable it.</summary>
-    public bool IsAdd { get; set; } = true;
 
     /// <summary>Whether this feature request has been executed/applied.</summary>
     public bool IsExecuted { get; set; }

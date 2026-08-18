@@ -23,12 +23,12 @@ public class ParseResult
 public class OutputParserService
 {
     private static readonly Regex TagLineRegex = new(
-        @"^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|SEARCH|REPLACE|END)\b(.*)$",
+        @"^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|SHELL|SEARCH|REPLACE|END)\b(.*)$",
         RegexOptions.Compiled);
 
     private static readonly Regex DecoratorPrefixRegex = new(@"^(\*\*|\*|-)\s+", RegexOptions.Compiled);
 
-    private static readonly string[] MultiLineTags = { "FILE", "EDIT", "TASK", "REVIEW" };
+    private static readonly string[] MultiLineTags = { "FILE", "EDIT", "TASK", "REVIEW", "SHELL" };
 
     public ParseResult Parse(string rawText)
     {
@@ -103,6 +103,10 @@ public class OutputParserService
 
                 case "REVIEW":
                     i = ParseReviewBlock(lines, i + 1, argument, result);
+                    break;
+
+                case "SHELL":
+                    i = ParseShellBlock(lines, i + 1, argument, result);
                     break;
 
 
@@ -291,7 +295,8 @@ public class OutputParserService
 
                     if (replaceMatch.Success &&
                         replaceMatch.Groups[1].Value is ("SEARCH" or "END" or "FILE" or "EDIT" or "DELETE" or
-                            "MOVE" or "COPY" or "INCLUDE" or "FEATURE" or "COMMIT" or "TASK" or "REVIEW"))
+                            "MOVE" or "COPY" or "INCLUDE" or "FEATURE" or "COMMIT" or "TASK" or "REVIEW" or
+                            "SHELL"))
                     {
                         break;
                     }
@@ -372,7 +377,7 @@ public class OutputParserService
 
     private static void ParseFeatureBlock(string argument, ParseResult result)
     {
-        string data = JsonSerializer.Serialize(new { feature = argument, isAdd = true });
+        string data = JsonSerializer.Serialize(new { feature = argument });
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.FeatureRequest, data, argument));
         result.Features.Add(argument);
     }
@@ -479,6 +484,28 @@ public class OutputParserService
         string searchText = criteriaText;
 
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.Review, data, searchText));
+        return nextIndex;
+    }
+
+    // ── @@SHELL ──────────────────────────────────────────────────────
+
+    private int ParseShellBlock(string[] lines, int startIndex, string argument, ParseResult result)
+    {
+        int nextIndex = CollectBlockBody(lines, startIndex, out string[] body);
+
+        if (!int.TryParse(argument.Trim(), out int number))
+        {
+            result.Errors.Add(new ParseError
+            {
+                Message = $"Invalid @@SHELL number: '{argument}'"
+            });
+            return nextIndex;
+        }
+
+        string command = string.Join("\n", body).Trim();
+        string data = JsonSerializer.Serialize(new { number, command });
+
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.ShellCommand, data, command));
         return nextIndex;
     }
 
