@@ -23,12 +23,12 @@ public class ParseResult
 public class OutputParserService
 {
     private static readonly Regex TagLineRegex = new(
-        @"^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|GREP|FIND|SEARCH|REPLACE|END)\b(.*)$",
+        @"^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|TASK|REVIEW|SEARCH|REPLACE|END)\b(.*)$",
         RegexOptions.Compiled);
 
     private static readonly Regex DecoratorPrefixRegex = new(@"^(\*\*|\*|-)\s+", RegexOptions.Compiled);
 
-    private static readonly string[] MultiLineTags = { "FILE", "EDIT", "TASK", "REVIEW", "GREP" };
+    private static readonly string[] MultiLineTags = { "FILE", "EDIT", "TASK", "REVIEW" };
 
     public ParseResult Parse(string rawText)
     {
@@ -105,18 +105,6 @@ public class OutputParserService
                     i = ParseReviewBlock(lines, i + 1, argument, result);
                     break;
 
-                case "GREP":
-                    i = ParseGrepBlock(lines, i + 1, argument, result);
-                    break;
-
-                case "FIND":
-                    result.Errors.Add(new ParseError
-                    {
-                        Message = "Unimplemented operation: @@FIND",
-                        Line = i + 1
-                    });
-                    i++;
-                    break;
 
                 case "SEARCH":
                 case "REPLACE":
@@ -303,8 +291,7 @@ public class OutputParserService
 
                     if (replaceMatch.Success &&
                         replaceMatch.Groups[1].Value is ("SEARCH" or "END" or "FILE" or "EDIT" or "DELETE" or
-                            "MOVE" or "COPY" or "INCLUDE" or "FEATURE" or "COMMIT" or "TASK" or "REVIEW" or
-                            "GREP" or "FIND"))
+                            "MOVE" or "COPY" or "INCLUDE" or "FEATURE" or "COMMIT" or "TASK" or "REVIEW"))
                     {
                         break;
                     }
@@ -495,18 +482,6 @@ public class OutputParserService
         return nextIndex;
     }
 
-    // ── @@GREP ─────────────────────────────────────────────────────────
-
-    private int ParseGrepBlock(string[] lines, int startIndex, string argument, ParseResult result)
-    {
-        int nextIndex = CollectBlockBody(lines, startIndex, out string[] body);
-        string pattern = string.Join("\n", body).Trim();
-        string normalizedPath = NormalizePath(argument);
-
-        string data = JsonSerializer.Serialize(new { path = normalizedPath, pattern });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Grep, data, $"{normalizedPath}: {pattern}"));
-        return nextIndex;
-    }
 
     // ── Helpers ────────────────────────────────────────────────────────
 
