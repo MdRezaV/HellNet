@@ -203,7 +203,7 @@ export const CommandBlock = memo(function CommandBlock({
     }
   }, [workspaceId, blockId, code, copy])
 
-  useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
+  const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 
   return (
     <div className="md-command-block">
@@ -215,7 +215,7 @@ export const CommandBlock = memo(function CommandBlock({
         <button
           type="button"
           className="md-command-run"
-          onClick={handleRun}
+          onClick={run}
           title={executed ? 'Command executed' : 'Run command'}
         >
           {executed ? (
@@ -257,7 +257,7 @@ export const CommitBlock = memo(function CommitBlock({
     await copy(code)
   }, [workspaceId, blockId, code, copy])
 
-  useRunRegistration(handleCopy, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
+  const run = useRunRegistration(handleCopy, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
 
   return (
     <div className="md-commit-block">
@@ -268,7 +268,7 @@ export const CommitBlock = memo(function CommitBlock({
       <button
         type="button"
         className={`md-commit-copy${copied ? ' copied' : ''}`}
-        onClick={handleCopy}
+        onClick={run}
         title={copied ? 'Copied' : 'Copy commit message'}
         aria-label={copied ? 'Copied' : 'Copy commit message'}
       >

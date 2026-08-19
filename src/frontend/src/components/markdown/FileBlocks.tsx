@@ -117,7 +117,7 @@ export function FileIncludeAddButton({ path }: { path: string }): React.JSX.Elem
 
   const effectiveStatus = status === 'idle' && includeCtx?.addedPaths.has(path) ? 'added' : status
 
-  useRunRegistration(handleClick, `include:${path}`)
+  const run = useRunRegistration(handleClick, `include:${path}`)
 
   let label = 'Add'
   let className = 'md-file-include-add'
@@ -134,7 +134,7 @@ export function FileIncludeAddButton({ path }: { path: string }): React.JSX.Elem
       type="button"
       className={className}
       title={effectiveStatus === 'notFound' ? 'File not found in workspace' : 'Add file'}
-      onClick={handleClick}
+      onClick={run}
       disabled={effectiveStatus === 'added'}
     >
       {effectiveStatus === 'added' ? (
@@ -1235,7 +1235,7 @@ export const FeatureRequestBlock = memo(function FeatureRequestBlock({
     }
   }, [workspaceId, blockId])
 
-  useRunRegistration(handleRun, blockId != null ? `feature:${blockId}` : undefined, blockId != null)
+  const run = useRunRegistration(handleRun, blockId != null ? `feature:${blockId}` : undefined, blockId != null)
 
   return (
     <div className="md-file-block md-feature-block">
@@ -1253,7 +1253,7 @@ export const FeatureRequestBlock = memo(function FeatureRequestBlock({
           <button
             type="button"
             className="md-file-apply feature"
-            onClick={handleRun}
+            onClick={run}
             title={executed ? 'Feature enabled' : 'Enable feature'}
           >
             {executed ? (
@@ -1338,6 +1338,8 @@ export const TaskBlock = memo(function TaskBlock({
     }
   }, [workspaceId, blockId, files, buildMessage, taskId])
 
+  const run = useRunRegistration(handleRun, blockId != null ? `task:${blockId}` : undefined, blockId != null)
+
   return (
     <div className="md-file-block md-task-block">
       <div className="md-file-header">
@@ -1360,7 +1362,7 @@ export const TaskBlock = memo(function TaskBlock({
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
-          <button type="button" className="md-file-apply task" onClick={handleRun} title="Run task">
+          <button type="button" className="md-file-apply task" onClick={run} title="Run task">
             <Play size={12} />
             <span>Run</span>
           </button>
@@ -1452,6 +1454,8 @@ export const ReviewBlock = memo(function ReviewBlock({
     }
   }, [workspaceId, blockId, files, buildMessage, reviewId])
 
+  const run = useRunRegistration(handleRun, blockId != null ? `review:${blockId}` : undefined, blockId != null)
+
   return (
     <div className="md-file-block md-review-block">
       <div className="md-file-header">
@@ -1474,7 +1478,7 @@ export const ReviewBlock = memo(function ReviewBlock({
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
-          <button type="button" className="md-file-apply review" onClick={handleRun} title="Run review">
+          <button type="button" className="md-file-apply review" onClick={run} title="Run review">
             <Play size={12} />
             <span>Run</span>
           </button>

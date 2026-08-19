@@ -1,4 +1,4 @@
-import { createContext, useContext, useEffect, useRef, useState } from 'react'
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react'
 
 export type ApplyBlockStatus = 'idle' | 'applied' | 'error' | 'notFound'
 
@@ -59,7 +59,7 @@ export function useRunRegistration(
   runFn: () => Promise<void>,
   stableKey?: string,
   enabled = true
-): void {
+): () => Promise<void> {
   const ctx = useRunnableContext()
   const [stableId] = useState(() =>
     stableKey ? `run-stable-${hashString(stableKey)}` : `run-${++runIdCounter}`
@@ -80,22 +80,31 @@ export function useRunRegistration(
     enabledRef.current = enabled
   }, [enabled])
 
-  useEffect(() => {
-    if (!enabledRef.current) return
+  const wrappedRun = useCallback(async (): Promise<void> => {
     const currentCtx = ctxRef.current
-    if (!currentCtx) return
-    const id = stableId
-    const wrappedRun = async (): Promise<void> => {
-      currentCtx.setStatus(id, 'running')
-      try {
-        await runRef.current()
-        currentCtx.setStatus(id, 'done')
-      } catch {
-        currentCtx.setStatus(id, 'error')
+    if (enabledRef.current && currentCtx) {
+      currentCtx.setStatus(stableId, 'running')
+    }
+    try {
+      await runRef.current()
+      if (enabledRef.current && currentCtx) {
+        currentCtx.setStatus(stableId, 'done')
+      }
+    } catch {
+      if (enabledRef.current && currentCtx) {
+        currentCtx.setStatus(stableId, 'error')
       }
     }
-    currentCtx.register(id, wrappedRun)
-  }, [stableId, enabled])
+  }, [stableId])
+
+  useEffect(() => {
+    if (!enabled) return
+    const currentCtx = ctxRef.current
+    if (!currentCtx) return
+    currentCtx.register(stableId, wrappedRun)
+  }, [stableId, enabled, wrappedRun])
+
+  return wrappedRun
 }
 
 let applyIdCounter = 0
