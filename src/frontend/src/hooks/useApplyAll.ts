@@ -33,6 +33,71 @@ export function useApplyAllContext(): ApplyAllContextValue | null {
   return useContext(ApplyAllContext)
 }
 
+export type RunBlockStatus = 'idle' | 'running' | 'done' | 'error'
+
+export interface RunBlockInfo {
+  run: () => Promise<void>
+  status: RunBlockStatus
+}
+
+export interface RunnableContextValue {
+  register: (id: string, run: () => Promise<void>) => void
+  unregister: (id: string) => void
+  setStatus: (id: string, status: RunBlockStatus) => void
+  blocks: Map<string, RunBlockInfo>
+}
+
+export const RunnableContext = createContext<RunnableContextValue | null>(null)
+
+export function useRunnableContext(): RunnableContextValue | null {
+  return useContext(RunnableContext)
+}
+
+let runIdCounter = 0
+
+export function useRunRegistration(
+  runFn: () => Promise<void>,
+  stableKey?: string,
+  enabled = true
+): void {
+  const ctx = useRunnableContext()
+  const [stableId] = useState(() =>
+    stableKey ? `run-stable-${hashString(stableKey)}` : `run-${++runIdCounter}`
+  )
+  const runRef = useRef(runFn)
+  const ctxRef = useRef(ctx)
+  const enabledRef = useRef(enabled)
+
+  useEffect(() => {
+    runRef.current = runFn
+  }, [runFn])
+
+  useEffect(() => {
+    ctxRef.current = ctx
+  }, [ctx])
+
+  useEffect(() => {
+    enabledRef.current = enabled
+  }, [enabled])
+
+  useEffect(() => {
+    if (!enabledRef.current) return
+    const currentCtx = ctxRef.current
+    if (!currentCtx) return
+    const id = stableId
+    const wrappedRun = async (): Promise<void> => {
+      currentCtx.setStatus(id, 'running')
+      try {
+        await runRef.current()
+        currentCtx.setStatus(id, 'done')
+      } catch {
+        currentCtx.setStatus(id, 'error')
+      }
+    }
+    currentCtx.register(id, wrappedRun)
+  }, [stableId, enabled])
+}
+
 let applyIdCounter = 0
 
 export function useApplyRegistration(

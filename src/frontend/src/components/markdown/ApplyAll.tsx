@@ -1,10 +1,14 @@
 import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
-import { Check, Eraser, Plus, Stamp, Undo2 } from 'lucide-react'
+import { Check, Eraser, Play, Stamp, Undo2 } from 'lucide-react'
 import {
   ApplyAllContext,
+  RunnableContext,
   type ApplyBlockInfo,
   type ApplyBlockStatus,
-  useApplyAllContext
+  type RunBlockInfo,
+  type RunBlockStatus,
+  useApplyAllContext,
+  useRunnableContext
 } from '@renderer/hooks/useApplyAll'
 
 interface FileIncludeContextValue {
@@ -121,32 +125,53 @@ export function ApplyAllProvider({ children }: { children: ReactNode }): React.J
   return <ApplyAllContext.Provider value={value}>{children}</ApplyAllContext.Provider>
 }
 
+export function RunnableProvider({ children }: { children: ReactNode }): React.JSX.Element {
+  const [blocks, setBlocks] = useState<Map<string, RunBlockInfo>>(new Map())
+
+  const register = useCallback((id: string, run: () => Promise<void>) => {
+    setBlocks((prev) => {
+      const next = new Map(prev)
+      const existing = prev.get(id)
+      next.set(id, { run, status: existing?.status ?? 'idle' })
+      return next
+    })
+  }, [])
+
+  const unregister = useCallback((id: string) => {
+    setBlocks((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Map(prev)
+      next.delete(id)
+      return next
+    })
+  }, [])
+
+  const setStatus = useCallback((id: string, status: RunBlockStatus) => {
+    setBlocks((prev) => {
+      const existing = prev.get(id)
+      if (!existing || existing.status === status) return prev
+      const next = new Map(prev)
+      next.set(id, { ...existing, status })
+      return next
+    })
+  }, [])
+
+  const value = useMemo(
+    () => ({ blocks, register, unregister, setStatus }),
+    [blocks, register, unregister, setStatus]
+  )
+
+  return <RunnableContext.Provider value={value}>{children}</RunnableContext.Provider>
+}
+
 export function ApplyAllBar(): React.JSX.Element | null {
   const ctx = useApplyAllContext()
-  const includeCtx = useFileIncludeContext()
+  const runCtx = useRunnableContext()
   const [busy, setBusy] = useState<'idle' | 'applying' | 'unapplying'>('idle')
-
-  useEffect(() => {
-    if (!includeCtx) return
-    const listener = (): void => {
-      const unadded = [...includeCtx.paths].filter((p) => !includeCtx.addedPaths.has(p))
-      const addable = unadded.filter((p) => !includeCtx.notFoundPaths.has(p))
-      for (const path of addable) {
-        const detail: { path: string; matched?: boolean } = { path }
-        window.dispatchEvent(new CustomEvent('file-include-add', { detail }))
-        if (detail.matched) {
-          includeCtx.markAdded(path)
-        }
-      }
-    }
-    window.addEventListener('trigger-include-add-all', listener)
-    return () => window.removeEventListener('trigger-include-add-all', listener)
-  }, [includeCtx])
+  const [runBusy, setRunBusy] = useState(false)
 
   const hasApplyBlocks = !!ctx && ctx.blocks.size > 0
-  const hasIncludePaths = !!includeCtx && includeCtx.paths.size > 0
-
-  if (!hasApplyBlocks && !hasIncludePaths) return null
+  const hasRunnableBlocks = !!runCtx && runCtx.blocks.size > 0
 
   const blockArr = ctx ? [...ctx.blocks.values()] : []
   const idleBlocks = blockArr.filter((b) => b.status === 'idle')
@@ -156,16 +181,42 @@ export function ApplyAllBar(): React.JSX.Element | null {
   const hasWarning = blockArr.some((b) => b.status === 'notFound')
   const allApplied = blockArr.length > 0 && blockArr.every((b) => b.status === 'applied')
 
-  const unaddedPaths = includeCtx
-    ? [...includeCtx.paths].filter((p) => !includeCtx.addedPaths.has(p))
-    : []
-  const unaddedCount = unaddedPaths.length
-  const allAdded = hasIncludePaths && unaddedCount === 0
-  const hasAddWarning = includeCtx ? includeCtx.notFoundPaths.size > 0 : false
-  const addablePaths = includeCtx
-    ? unaddedPaths.filter((p) => !includeCtx.notFoundPaths.has(p))
-    : []
-  const addableCount = addablePaths.length
+  const runBlockArr = runCtx ? [...runCtx.blocks.values()] : []
+  const runnableBlocks = runBlockArr.filter((b) => b.status === 'idle' || b.status === 'error')
+  const runnableCount = runnableBlocks.length
+  const runDoneCount = runBlockArr.filter((b) => b.status === 'done').length
+  const allRun = runBlockArr.length > 0 && runDoneCount === runBlockArr.length
+  const hasRunError = runBlockArr.some((b) => b.status === 'error')
+
+  const handleRunAll = useCallback(async (): Promise<void> => {
+    if (runBusy || runnableCount === 0) return
+    setRunBusy(true)
+    try {
+      for (const b of runnableBlocks) {
+        await b.run()
+      }
+    } finally {
+      setRunBusy(false)
+    }
+  }, [runBusy, runnableBlocks, runnableCount])
+
+  useEffect(() => {
+    const listener = (e: Event): void => {
+      const detail = (e as CustomEvent).detail as { handled?: boolean } | undefined
+      if (detail) detail.handled = true
+      void (async () => {
+        try {
+          await handleRunAll()
+        } finally {
+          window.dispatchEvent(new CustomEvent('run-all-complete'))
+        }
+      })()
+    }
+    window.addEventListener('trigger-run-all', listener)
+    return () => window.removeEventListener('trigger-run-all', listener)
+  }, [handleRunAll])
+
+  if (!hasApplyBlocks && !hasRunnableBlocks) return null
 
   const handleApplyAll = async (): Promise<void> => {
     if (busy !== 'idle' || idleCount === 0) return
@@ -188,17 +239,6 @@ export function ApplyAllBar(): React.JSX.Element | null {
       }
     } finally {
       setBusy('idle')
-    }
-  }
-
-  const handleAddAll = (): void => {
-    if (!includeCtx || addableCount === 0) return
-    for (const path of addablePaths) {
-      const detail: { path: string; matched?: boolean } = { path }
-      window.dispatchEvent(new CustomEvent('file-include-add', { detail }))
-      if (detail.matched) {
-        includeCtx.markAdded(path)
-      }
     }
   }
 
@@ -230,8 +270,6 @@ export function ApplyAllBar(): React.JSX.Element | null {
       setBusy('idle')
     }
   }
-
-
 
   let variantClass = ''
   let label = `Apply All (${idleCount})`
@@ -267,21 +305,18 @@ export function ApplyAllBar(): React.JSX.Element | null {
     unapplyDisabled = true
   }
 
-  let addLabel = `Add All (${addableCount})`
-  let addVariantClass = ''
-  let addDisabled = false
-  if (allAdded) {
-    addLabel = 'All Added'
-    addVariantClass = ' applied'
-    addDisabled = true
-  } else if (hasAddWarning) {
-    addVariantClass = ' warning'
-    if (addableCount === 0) {
-      addLabel = 'Not Found'
-      addDisabled = true
-    }
-  } else if (unaddedCount === 0) {
-    addDisabled = true
+  let runLabel = `Run All (${runnableCount})`
+  let runVariantClass = ''
+  let runDisabled = runnableCount === 0 || runBusy
+  if (runBusy) {
+    runLabel = 'Running...'
+    runDisabled = true
+  } else if (allRun) {
+    runLabel = 'All Run'
+    runVariantClass = ' applied'
+    runDisabled = true
+  } else if (hasRunError) {
+    runVariantClass = ' warning'
   }
 
   return (
@@ -322,15 +357,15 @@ export function ApplyAllBar(): React.JSX.Element | null {
             <span>{unapplyLabel}</span>
           </button>
         )}
-        {hasIncludePaths && (
+        {hasRunnableBlocks && (
           <button
             type="button"
-            className={`md-apply-all${addVariantClass}`}
-            onClick={handleAddAll}
-            disabled={addDisabled}
+            className={`md-apply-all${runVariantClass}`}
+            onClick={handleRunAll}
+            disabled={runDisabled}
           >
-            <Plus size={12} />
-            <span>{addLabel}</span>
+            <Play size={12} />
+            <span>{runLabel}</span>
           </button>
         )}
         {hasApplyBlocks && (

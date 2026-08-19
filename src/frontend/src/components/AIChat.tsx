@@ -48,7 +48,7 @@ function generateId(): string {
 
 const NEAR_BOTTOM_THRESHOLD = 100
 
-const HAS_INCLUDE_RE = /\[INCLUDE\s+[^\]]+]|@@INCLUDE\s+\S/
+const RUNNABLE_BLOCK_TYPES = new Set([4, 5, 10])
 
 export async function conversationToMessages(conversation: ConversationVariant[]): Promise<ChatMessage[]> {
   const siblingLists = await Promise.all(
@@ -1277,15 +1277,33 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         if (messages.length === 0) return false
         const last = messages[messages.length - 1]
         if (last.role !== 'assistant') return false
-        const content = last.variants[last.activeVariant]?.content ?? ''
-        return HAS_INCLUDE_RE.test(content)
+        const blocks = last.variants[last.activeVariant]?.blocks ?? []
+        return blocks.some((block) => RUNNABLE_BLOCK_TYPES.has(block.blockType))
     }, [messages, input])
 
       const handleContinue = useCallback(async (): Promise<void> => {
     const last = messagesRef.current[messagesRef.current.length - 1]
     if (!last || last.role !== 'assistant') return
 
-    window.dispatchEvent(new CustomEvent('trigger-include-add-all'))
+    await new Promise<void>((resolve) => {
+      let settled = false
+      let timeoutId: number | undefined
+      const finish = (): void => {
+        if (settled) return
+        settled = true
+        window.removeEventListener('run-all-complete', finish)
+        if (timeoutId !== undefined) window.clearTimeout(timeoutId)
+        resolve()
+      }
+      window.addEventListener('run-all-complete', finish)
+      const detail: { handled?: boolean } = {}
+      window.dispatchEvent(new CustomEvent('trigger-run-all', { detail }))
+      if (!detail.handled) {
+        finish()
+      } else {
+        timeoutId = window.setTimeout(finish, 30000)
+      }
+    })
 
     const wsId = workspaceRef.current.workspaceId
     if (!wsId) return

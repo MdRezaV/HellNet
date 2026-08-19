@@ -19,7 +19,7 @@ import {
 
 import { CommandBlock, CommitBlock, GenericCodeBlock } from './markdown/CodeBlocks'
 import { DeferredHighlightingContext } from './markdown/DeferredHighlighting'
-import { ApplyAllBar, ApplyAllProvider, FileIncludeProvider } from './markdown/ApplyAll'
+import { ApplyAllBar, ApplyAllProvider, FileIncludeProvider, RunnableProvider } from './markdown/ApplyAll'
 import { useWorkspace } from '@renderer/WorkspaceContext'
 
 import { StreamingContext, useIsStreaming } from './markdown/StreamingContext'
@@ -284,18 +284,20 @@ const Markdown = memo(function Markdown({
       <DeferredHighlightingContext.Provider value={deferHeavyRendering}>
         <ApplyAllProvider key={workspace ?? 'no-workspace'}>
           <FileIncludeProvider key={workspace ?? 'no-workspace'}>
-            <div className="md-content">
-                        {blocks.map((block, i) => (
-            <BlockRenderer
-              key={block.id}
-              block={block}
-              isStreaming={isStreaming && i === lastIndex}
-              verifyOverride={verifyOverrides.get(block.id)}
-              dataOverride={dataOverrides.get(block.id)}
-            />
-          ))}
-              <ApplyAllBar />
-            </div>
+            <RunnableProvider key={workspace ?? 'no-workspace'}>
+              <div className="md-content">
+                          {blocks.map((block, i) => (
+              <BlockRenderer
+                key={block.id}
+                block={block}
+                isStreaming={isStreaming && i === lastIndex}
+                verifyOverride={verifyOverrides.get(block.id)}
+                dataOverride={dataOverrides.get(block.id)}
+              />
+            ))}
+                <ApplyAllBar />
+              </div>
+            </RunnableProvider>
           </FileIncludeProvider>
         </ApplyAllProvider>
       </DeferredHighlightingContext.Provider>
@@ -306,10 +308,12 @@ const Markdown = memo(function Markdown({
     <DeferredHighlightingContext.Provider value={deferHeavyRendering}>
       <ApplyAllProvider key={workspace ?? 'no-workspace'}>
         <FileIncludeProvider key={workspace ?? 'no-workspace'}>
-          <div className="md-content">
-            <MarkdownSegment content={content} isStreaming={isStreaming} />
-            <ApplyAllBar />
-          </div>
+          <RunnableProvider key={workspace ?? 'no-workspace'}>
+            <div className="md-content">
+              <MarkdownSegment content={content} isStreaming={isStreaming} />
+              <ApplyAllBar />
+            </div>
+          </RunnableProvider>
         </FileIncludeProvider>
       </ApplyAllProvider>
     </DeferredHighlightingContext.Provider>

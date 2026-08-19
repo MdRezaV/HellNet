@@ -57,6 +57,7 @@ const catppuccinPrism: Record<string, CSSProperties> = {
   italic: { fontStyle: 'italic' }
 }
 import { useCopyToClipboard } from '@renderer/hooks/useCopyToClipboard.ts'
+import { useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
 import { useWorkspace } from '../../WorkspaceContext'
 import { apiPost } from '@/utils/apiClient'
@@ -197,6 +198,8 @@ export const CommandBlock = memo(function CommandBlock({
     }
   }, [workspaceId, blockId, code, copy])
 
+  useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
+
   return (
     <div className="md-command-block">
       <div className="md-command-header">
@@ -248,6 +251,8 @@ export const CommitBlock = memo(function CommitBlock({
     }
     await copy(code)
   }, [workspaceId, blockId, code, copy])
+
+  useRunRegistration(handleCopy, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
 
   return (
     <div className="md-commit-block">

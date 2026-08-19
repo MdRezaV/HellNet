@@ -28,7 +28,7 @@ import {
 } from '@/utils/fileApply.ts'
 import { apiPost } from '@/utils/apiClient'
 import { LinesDisplay, type LineHighlight } from './CodeBlocks'
-import { ApplyBlockStatus, useApplyRegistration } from '@renderer/hooks/useApplyAll'
+import { ApplyBlockStatus, useApplyRegistration, useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useFileIncludeContext } from './ApplyAll'
 
 function useBlockVerifyState(
@@ -101,7 +101,8 @@ export function FileIncludeAddButton({ path }: { path: string }): React.JSX.Elem
     }
   }, [path, register, unregister])
 
-  const handleClick = useCallback((): void => {
+  const handleClick = useCallback(async (): Promise<void> => {
+    if (includeCtx?.addedPaths.has(path)) return
     const detail: { path: string; matched?: boolean } = { path }
     const event = new CustomEvent('file-include-add', { detail })
     window.dispatchEvent(event)
@@ -112,9 +113,11 @@ export function FileIncludeAddButton({ path }: { path: string }): React.JSX.Elem
       setStatus('notFound')
       markNotFound?.(path)
     }
-  }, [path, markAdded, markNotFound])
+  }, [path, includeCtx?.addedPaths, markAdded, markNotFound])
 
   const effectiveStatus = status === 'idle' && includeCtx?.addedPaths.has(path) ? 'added' : status
+
+  useRunRegistration(handleClick, `include:${path}`)
 
   let label = 'Add'
   let className = 'md-file-include-add'
