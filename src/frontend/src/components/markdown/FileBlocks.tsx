@@ -1047,24 +1047,6 @@ export const FileBlock = memo(function FileBlock({
   )
 })
 
-function FileExistenceChecker({
-  path,
-  onStatus
-}: {
-  path: string
-  onStatus: (path: string, exists: boolean | null) => void
-}): null {
-  const state = useFileContent(path)
-  useEffect(() => {
-    if (state === null) {
-      onStatus(path, null)
-    } else {
-      onStatus(path, state.exists)
-    }
-  }, [state, path, onStatus])
-  return null
-}
-
 export const TaskBlock = memo(function TaskBlock({
   blockId,
   taskId,
@@ -1078,34 +1060,37 @@ export const TaskBlock = memo(function TaskBlock({
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
-  const [fileExistsMap, setFileExistsMap] = useState<Map<string, boolean | null>>(new Map())
 
-  const handleStatus = useCallback((path: string, exists: boolean | null) => {
-    setFileExistsMap((prev) => {
-      if (prev.get(path) === exists) return prev
-      const next = new Map(prev)
-      next.set(path, exists)
-      return next
-    })
-  }, [])
+  const buildMessage = useCallback(async (): Promise<string> => {
+    if (!workspaceId) return description
 
-  const missingFiles = useMemo(
-    () => files.filter((f) => fileExistsMap.get(f) === false),
-    [files, fileExistsMap]
-  )
+    const results = await Promise.all(
+      files.map(async (file) => {
+        try {
+          const result = await apiPost<{ exists: boolean }>('/workspace/fs/file-exists', {
+            WorkspaceId: workspaceId,
+            RelativePath: file
+          })
+          return { file, exists: result.exists }
+        } catch {
+          return { file, exists: true }
+        }
+      })
+    )
 
-  const buildMessage = useCallback((): string => {
-    if (missingFiles.length === 0) return description
-    return `Files: ${missingFiles.join(', ')}\n${description}`
-  }, [missingFiles, description])
+    const missing = results.filter((r) => !r.exists).map((r) => r.file)
+    return missing.length === 0 ? description : `Files: ${missing.join(', ')}\n${description}`
+  }, [workspaceId, files, description])
 
   const handleCopy = useCallback(async (): Promise<void> => {
-    await copy(buildMessage())
+    const message = await buildMessage()
+    await copy(message)
   }, [copy, buildMessage])
 
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null) return
     try {
+      const message = await buildMessage()
       const result = await apiPost<{ success: boolean; subContextId?: number | null }>(
         '/block/run',
         { BlockId: blockId, WorkspaceId: workspaceId }
@@ -1114,7 +1099,7 @@ export const TaskBlock = memo(function TaskBlock({
         new CustomEvent('task-run', {
           detail: {
             files,
-            description: buildMessage(),
+            description: message,
             taskId,
             subContextId: result.subContextId ?? null,
             mode: 'Coding'
@@ -1128,9 +1113,6 @@ export const TaskBlock = memo(function TaskBlock({
 
   return (
     <div className="md-file-block md-task-block">
-      {files.map((f) => (
-        <FileExistenceChecker key={f} path={f} onStatus={handleStatus} />
-      ))}
       <div className="md-file-header">
         <div className="md-file-header-left">
           <span className="md-file-status-label task">
@@ -1192,34 +1174,37 @@ export const ReviewBlock = memo(function ReviewBlock({
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
-  const [fileExistsMap, setFileExistsMap] = useState<Map<string, boolean | null>>(new Map())
 
-  const handleStatus = useCallback((path: string, exists: boolean | null) => {
-    setFileExistsMap((prev) => {
-      if (prev.get(path) === exists) return prev
-      const next = new Map(prev)
-      next.set(path, exists)
-      return next
-    })
-  }, [])
+  const buildMessage = useCallback(async (): Promise<string> => {
+    if (!workspaceId) return description
 
-  const missingFiles = useMemo(
-    () => files.filter((f) => fileExistsMap.get(f) === false),
-    [files, fileExistsMap]
-  )
+    const results = await Promise.all(
+      files.map(async (file) => {
+        try {
+          const result = await apiPost<{ exists: boolean }>('/workspace/fs/file-exists', {
+            WorkspaceId: workspaceId,
+            RelativePath: file
+          })
+          return { file, exists: result.exists }
+        } catch {
+          return { file, exists: true }
+        }
+      })
+    )
 
-  const buildMessage = useCallback((): string => {
-    if (missingFiles.length === 0) return description
-    return `Files: ${missingFiles.join(', ')}\n${description}`
-  }, [missingFiles, description])
+    const missing = results.filter((r) => !r.exists).map((r) => r.file)
+    return missing.length === 0 ? description : `Files: ${missing.join(', ')}\n${description}`
+  }, [workspaceId, files, description])
 
   const handleCopy = useCallback(async (): Promise<void> => {
-    await copy(buildMessage())
+    const message = await buildMessage()
+    await copy(message)
   }, [copy, buildMessage])
 
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null) return
     try {
+      const message = await buildMessage()
       const result = await apiPost<{ success: boolean; subContextId?: number | null }>(
         '/block/run',
         { BlockId: blockId, WorkspaceId: workspaceId }
@@ -1228,7 +1213,7 @@ export const ReviewBlock = memo(function ReviewBlock({
         new CustomEvent('review-run', {
           detail: {
             files,
-            description: buildMessage(),
+            description: message,
             taskId: reviewId,
             subContextId: result.subContextId ?? null,
             mode: 'Review'
@@ -1242,9 +1227,6 @@ export const ReviewBlock = memo(function ReviewBlock({
 
   return (
     <div className="md-file-block md-review-block">
-      {files.map((f) => (
-        <FileExistenceChecker key={f} path={f} onStatus={handleStatus} />
-      ))}
       <div className="md-file-header">
         <div className="md-file-header-left">
           <span className="md-file-status-label review">
