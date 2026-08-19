@@ -1,4 +1,4 @@
-import React, { memo, useCallback, useMemo, useRef, type CSSProperties } from 'react'
+import React, { memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter'
 import { Check, Copy, GitCommit, Play, Terminal } from 'lucide-react'
 
@@ -179,20 +179,25 @@ export const LinesDisplay = memo(function LinesDisplay({
 
 export const CommandBlock = memo(function CommandBlock({
   blockId,
-  code
+  code,
+  initialExecuted = false
 }: {
   blockId?: number
   code: string
+  initialExecuted?: boolean
 }): React.JSX.Element {
-  const { copied, copy } = useCopyToClipboard()
+  const { copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
   const memoizedCode = useMemo(() => dedentCode(code), [code])
+  const [executed, setExecuted] = useState(initialExecuted)
 
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null) return
     try {
-      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      const result = await apiPost<{ success: boolean }>('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (!result.success) throw new Error('Run failed')
       await copy(code)
+      setExecuted(true)
     } catch (e) {
       console.error('Failed to run command:', e)
     }
@@ -211,12 +216,12 @@ export const CommandBlock = memo(function CommandBlock({
           type="button"
           className="md-command-run"
           onClick={handleRun}
-          title={copied ? 'Copied to clipboard' : 'Copy command to clipboard'}
+          title={executed ? 'Command executed' : 'Run command'}
         >
-          {copied ? (
+          {executed ? (
             <>
               <Check size={12} />
-              <span>Copied</span>
+              <span>Executed</span>
             </>
           ) : (
             <>

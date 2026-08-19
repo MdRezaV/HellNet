@@ -208,7 +208,7 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
         />
       )
     case 4: // ShellCommand
-      return <CommandBlock blockId={block.id} code={data.command} />
+      return <CommandBlock blockId={block.id} code={data.command} initialExecuted={block.isExecuted} />
     case 5: // Commit
       return <CommitBlock blockId={block.id} code={data.message} />
     case 6: // FileMove
