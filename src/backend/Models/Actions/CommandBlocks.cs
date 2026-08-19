@@ -102,7 +102,7 @@ public class ReviewBlock : IRunnableBlock
 {
     public int Number { get; set; }
     public List<string> Files { get; set; } = [];
-    public string Criteria { get; set; } = "";
+    public string Description { get; set; } = "";
     public bool IsExecuted { get; set; }
 
     public async Task<bool> Run(BlockRunContext context)
@@ -116,7 +116,7 @@ public class ReviewBlock : IRunnableBlock
             .FirstOrDefaultAsync();
         if (contextId == 0) return false;
 
-        string title = string.IsNullOrWhiteSpace(Criteria) ? "New Review" : Criteria;
+        string title = string.IsNullOrWhiteSpace(Description) ? "New Review" : Description;
         await context.CreateSubContext(title, Number.ToString(), SubContextType.Review, contextId);
         return true;
     }

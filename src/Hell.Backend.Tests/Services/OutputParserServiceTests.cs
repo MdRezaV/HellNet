@@ -628,7 +628,7 @@ public class OutputParserServiceTests
     [Fact]
     public void Parse_ReviewBlock_ValidReview()
     {
-        var input = "@@REVIEW 1\nFiles: src/main.cs\nCriteria: Check for null safety\n@@END";
+        var input = "@@REVIEW 1\nFiles: src/main.cs\nDescription: Check for null safety\n@@END";
         ParseResult result = _parser.Parse(input);
 
         Assert.Single(result.Blocks);
@@ -639,26 +639,26 @@ public class OutputParserServiceTests
 
         List<string?> files = doc.RootElement.GetProperty("files").EnumerateArray().Select(e => e.GetString()).ToList();
         Assert.Equal(new[] { "src/main.cs" }, files);
-        Assert.Equal("Check for null safety", doc.RootElement.GetProperty("criteria").GetString());
+        Assert.Equal("Check for null safety", doc.RootElement.GetProperty("description").GetString());
     }
 
     [Fact]
-    public void Parse_ReviewBlock_MultiLineCriteria()
+    public void Parse_ReviewBlock_MultiLineDescription()
     {
-        var input = "@@REVIEW 2\nFiles: a.cs\nCriteria: Rule one\nRule two\n@@END";
+        var input = "@@REVIEW 2\nFiles: a.cs\nDescription: Rule one\nRule two\n@@END";
         ParseResult result = _parser.Parse(input);
 
         Assert.Single(result.Blocks);
         using JsonDocument doc = JsonDocument.Parse(result.Blocks[0].Data);
-        string criteria = doc.RootElement.GetProperty("criteria").GetString()!;
-        Assert.Contains("Rule one", criteria);
-        Assert.Contains("Rule two", criteria);
+        string description = doc.RootElement.GetProperty("description").GetString()!;
+        Assert.Contains("Rule one", description);
+        Assert.Contains("Rule two", description);
     }
 
     [Fact]
     public void Parse_ReviewBlock_InvalidNumber_ProducesError()
     {
-        var input = "@@REVIEW xyz\nCriteria: something\n@@END";
+        var input = "@@REVIEW xyz\nDescription: something\n@@END";
         ParseResult result = _parser.Parse(input);
 
         Assert.Empty(result.Blocks);
@@ -901,13 +901,13 @@ public class OutputParserServiceTests
     }
 
     [Fact]
-    public void Parse_ReviewBlock_SearchTextIsCriteria()
+    public void Parse_ReviewBlock_SearchTextIsDescription()
     {
-        var input = "@@REVIEW 3\nFiles: b.cs\nCriteria: My review criteria\n@@END";
+        var input = "@@REVIEW 3\nFiles: b.cs\nDescription: My review description\n@@END";
         ParseResult result = _parser.Parse(input);
 
         Assert.Single(result.Blocks);
-        Assert.Equal("My review criteria", result.Blocks[0].SearchText);
+        Assert.Equal("My review description", result.Blocks[0].SearchText);
     }
 
     [Fact]
@@ -933,7 +933,7 @@ public class OutputParserServiceTests
     [Fact]
     public void Parse_ReviewBlock_NoEnd_ImplicitEndAtEof()
     {
-        var input = "@@REVIEW 1\nCriteria: check stuff";
+        var input = "@@REVIEW 1\nDescription: check stuff";
         ParseResult result = _parser.Parse(input);
 
         Assert.Single(result.Blocks);
@@ -1852,14 +1852,14 @@ public class OutputParserServiceTests
     }
 
     [Fact]
-    public void Parse_ReviewBlock_NoCriteria()
+    public void Parse_ReviewBlock_NoDescription()
     {
         var input = "@@REVIEW 1\nFiles: a.cs\n@@END";
         ParseResult result = _parser.Parse(input);
 
         Assert.Single(result.Blocks);
         using JsonDocument doc = JsonDocument.Parse(result.Blocks[0].Data);
-        Assert.Equal("", doc.RootElement.GetProperty("criteria").GetString());
+        Assert.Equal("", doc.RootElement.GetProperty("description").GetString());
     }
 
     [Fact]
@@ -1871,7 +1871,7 @@ public class OutputParserServiceTests
         Assert.Single(result.Blocks);
         using JsonDocument doc = JsonDocument.Parse(result.Blocks[0].Data);
         Assert.Equal(0, doc.RootElement.GetProperty("files").GetArrayLength());
-        Assert.Equal("", doc.RootElement.GetProperty("criteria").GetString());
+        Assert.Equal("", doc.RootElement.GetProperty("description").GetString());
     }
 
     [Fact]

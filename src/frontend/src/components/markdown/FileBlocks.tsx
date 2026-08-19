@@ -1183,12 +1183,12 @@ export const ReviewBlock = memo(function ReviewBlock({
   blockId,
   reviewId,
   files,
-  criteria
+  description
 }: {
   blockId?: number
   reviewId: string
   files: string[]
-  criteria: string
+  description: string
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
@@ -1209,9 +1209,9 @@ export const ReviewBlock = memo(function ReviewBlock({
   )
 
   const buildMessage = useCallback((): string => {
-    if (missingFiles.length === 0) return criteria
-    return `Files: ${missingFiles.join(', ')}\n${criteria}`
-  }, [missingFiles, criteria])
+    if (missingFiles.length === 0) return description
+    return `Files: ${missingFiles.join(', ')}\n${description}`
+  }, [missingFiles, description])
 
   const handleCopy = useCallback(async (): Promise<void> => {
     await copy(buildMessage())
@@ -1283,7 +1283,7 @@ export const ReviewBlock = memo(function ReviewBlock({
         )}
       </div>
       <div className="md-task-description">
-        {criteria.split('\n').map((line, i) => (
+        {description.split('\n').map((line, i) => (
           <p key={i} className="md-task-paragraph">
             {line || '\u00A0'}
           </p>

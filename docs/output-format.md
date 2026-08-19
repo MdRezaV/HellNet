@@ -134,12 +134,12 @@ Description: Implement the requested behavior while preserving existing conventi
 
 ### `@@REVIEW number`
 
-Same shape as `@@TASK`, but uses a `Criteria:` line instead of `Description:`.
+Same shape as `@@TASK`.
 
 ```text
 @@REVIEW 1
 Files: src/backend/Services/OutputParserService.cs
-Criteria: Verify parsing of all block kinds and error paths.
+Description: Verify parsing of all block kinds and error paths.
 ```
 
 Payload keys are `number`, `files`, and `criteria`.

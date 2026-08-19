@@ -65,7 +65,7 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
       case 13: { // Review
         const files = Array.isArray(parsed.files) ? (parsed.files as string[]).join(', ') : ''
         parts.push(
-          `@@REVIEW ${parsed.number ?? ''}\nFiles: ${files}\nCriteria: ${parsed.criteria ?? ''}\n@@END`
+          `@@REVIEW ${parsed.number ?? ''}\nFiles: ${files}\nDescription: ${parsed.description ?? ''}\n@@END`
         )
         break
       }

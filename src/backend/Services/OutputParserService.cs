@@ -454,34 +454,34 @@ public class OutputParserService
         }
 
         var files = new List<string>();
-        var criteriaParts = new List<string>();
-        bool inCriteria = false;
+        var descriptionParts = new List<string>();
+        bool inDescription = false;
 
         foreach (string line in body)
         {
-            if (!inCriteria && line.TrimStart().StartsWith("Files:", StringComparison.OrdinalIgnoreCase))
+            if (!inDescription && line.TrimStart().StartsWith("Files:", StringComparison.OrdinalIgnoreCase))
             {
                 string filesStr = line.TrimStart()["Files:".Length..].Trim();
                 files = filesStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
                     .Select(NormalizePath)
                     .ToList();
             }
-            else if (!inCriteria && line.TrimStart().StartsWith("Criteria:", StringComparison.OrdinalIgnoreCase))
+            else if (!inDescription && line.TrimStart().StartsWith("Description:", StringComparison.OrdinalIgnoreCase))
             {
-                string criteria = line.TrimStart()["Criteria:".Length..].Trim();
-                if (!string.IsNullOrEmpty(criteria))
-                    criteriaParts.Add(criteria);
-                inCriteria = true;
+                string description = line.TrimStart()["Description:".Length..].Trim();
+                if (!string.IsNullOrEmpty(description))
+                    descriptionParts.Add(description);
+                inDescription = true;
             }
-            else if (inCriteria)
+            else if (inDescription)
             {
-                criteriaParts.Add(line);
+                descriptionParts.Add(line);
             }
         }
 
-        string criteriaText = string.Join("\n", criteriaParts).Trim();
-        string data = JsonSerializer.Serialize(new { number, files, criteria = criteriaText });
-        string searchText = criteriaText;
+        string descriptionText = string.Join("\n", descriptionParts).Trim();
+        string data = JsonSerializer.Serialize(new { number, files, description = descriptionText });
+        string searchText = descriptionText;
 
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.Review, data, searchText));
         return nextIndex;

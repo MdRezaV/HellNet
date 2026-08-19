@@ -289,7 +289,7 @@ public class ReviewBlockTests
     {
         var block = new ReviewBlock();
         Assert.Empty(block.Files);
-        Assert.Equal("", block.Criteria);
+        Assert.Equal("", block.Description);
         Assert.False(block.IsExecuted);
     }
 
@@ -311,21 +311,21 @@ public class ReviewBlockTests
     }
 
     [Fact]
-    public void Clear_DoesNotResetFilesOrCriteria()
+    public void Clear_DoesNotResetFilesOrDescription()
     {
-        var block = new ReviewBlock { Files = ["a.cs", "b.cs"], Criteria = "Check for null refs", IsExecuted = true };
+        var block = new ReviewBlock { Files = ["a.cs", "b.cs"], Description = "Check for null refs", IsExecuted = true };
         block.Clear();
         Assert.False(block.IsExecuted);
         Assert.Equal(["a.cs", "b.cs"], block.Files);
-        Assert.Equal("Check for null refs", block.Criteria);
+        Assert.Equal("Check for null refs", block.Description);
     }
 
     [Fact]
     public void Properties_CanBeSet()
     {
-        var block = new ReviewBlock { Files = ["file1.cs", "file2.cs"], Criteria = "Review error handling", IsExecuted = true };
+        var block = new ReviewBlock { Files = ["file1.cs", "file2.cs"], Description = "Review error handling", IsExecuted = true };
         Assert.Equal(["file1.cs", "file2.cs"], block.Files);
-        Assert.Equal("Review error handling", block.Criteria);
+        Assert.Equal("Review error handling", block.Description);
         Assert.True(block.IsExecuted);
     }
 
