@@ -588,6 +588,164 @@ export const FileMoveBlock = memo(function FileMoveBlock({
   )
 })
 
+export const FileCopyBlock = memo(function FileCopyBlock({
+  blockId,
+  sourcePath,
+  destPath,
+  initialApplied = false,
+  verifyState,
+  verifyMessage
+}: {
+  blockId?: number
+  sourcePath: string
+  destPath: string
+  initialApplied?: boolean
+  verifyState?: number
+  verifyMessage?: string | null
+}): React.JSX.Element {
+  const { workspaceId } = useWorkspace()
+  const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
+  const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
+
+  const isVerifyInvalid = effectiveVerifyState === 2
+
+  const handleApply = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null || isVerifyInvalid) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/apply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, destPath)
+        setApplyState('applied')
+      } else {
+        setApplyState('error')
+        throw new Error('Apply failed')
+      }
+    } catch (e) {
+      setApplyState('error')
+      throw e
+    }
+  }, [workspaceId, blockId, destPath, isVerifyInvalid])
+
+  const handleUnapply = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/unapply', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        invalidateFileContentCache(workspaceId, destPath)
+        setApplyState('idle')
+      } else {
+        setApplyState('error')
+        throw new Error('Unapply failed')
+      }
+    } catch (e) {
+      setApplyState('error')
+      throw e
+    }
+  }, [workspaceId, blockId, destPath])
+
+  const handleClear = useCallback(async (): Promise<void> => {
+    if (blockId == null) return
+    try {
+      await apiPost<{ success: boolean }>('/block/clear', { BlockId: blockId, WorkspaceId: workspaceId })
+      setApplyState('idle')
+    } catch (e) {
+      console.error('Failed to clear block:', e)
+    }
+  }, [workspaceId, blockId])
+
+  const handleMarkApplied = useCallback(async (): Promise<void> => {
+    if (blockId == null) return
+    try {
+      await apiPost<{ success: boolean }>('/block/mark-applied', { BlockId: blockId, WorkspaceId: workspaceId })
+      setApplyState('applied')
+    } catch (e) {
+      console.error('Failed to mark block applied:', e)
+    }
+  }, [workspaceId, blockId])
+
+  const stableKey = blockId != null ? `block:${blockId}` : `file-copy:${sourcePath}->${destPath}`
+  const effectiveStatus = useApplyRegistration(handleApply, applyState, handleUnapply, stableKey, handleClear, handleMarkApplied)
+
+  return (
+    <div className="md-file-block">
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label copy">
+            <Copy size={12} />
+            COPY
+          </span>
+          <FilePathDisplay path={sourcePath} />
+          <ArrowRight size={16} className="md-file-move-arrow" />
+          <FilePathDisplay path={destPath} />
+          <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
+        </div>
+        <div className="md-file-header-actions">
+          {effectiveStatus === 'applied' ? (
+            <button
+              type="button"
+              className="md-file-clear"
+              onClick={handleClear}
+              title="Clear applied state"
+            >
+              <X size={12} />
+            </button>
+          ) : (
+            <button
+              type="button"
+              className="md-file-clear mark-applied"
+              onClick={handleMarkApplied}
+              title="Mark as applied"
+            >
+              <Check size={12} />
+            </button>
+          )}
+          <button
+            type="button"
+            className={`md-file-apply unapply${effectiveStatus === 'applied' ? '' : ' disabled'}`}
+            onClick={handleUnapply}
+            disabled={effectiveStatus !== 'applied'}
+            title={effectiveStatus === 'applied' ? 'Remove copied file' : 'Apply copy first'}
+          >
+            <Undo2 size={12} />
+          </button>
+          <button
+            type="button"
+            className={`md-file-apply${effectiveStatus === 'applied' ? ' applied' : ''}${effectiveStatus === 'error' ? ' error' : ''}`}
+            onClick={handleApply}
+            disabled={effectiveStatus === 'applied' || isVerifyInvalid}
+            title={
+              isVerifyInvalid
+                ? effectiveVerifyMessage || 'Verification failed'
+                : effectiveStatus === 'applied'
+                  ? 'Applied'
+                  : effectiveStatus === 'error'
+                    ? 'Failed to apply'
+                    : 'Apply copy'
+            }
+          >
+            {effectiveStatus === 'applied' ? (
+              <>
+                <Check size={12} />
+                <span>Applied</span>
+              </>
+            ) : effectiveStatus === 'error' ? (
+              <>
+                <X size={12} />
+                <span>Error</span>
+              </>
+            ) : (
+              <>
+                <Check size={12} />
+                <span>Apply</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
+    </div>
+  )
+})
+
 export const FileDeleteBlock = memo(function FileDeleteBlock({
   blockId,
   path,
@@ -1045,6 +1203,72 @@ export const FileBlock = memo(function FileBlock({
       </div>
       <div className="md-file-code">
         <LinesDisplay code={code} language={language} isStreaming={isStreaming} />
+      </div>
+    </div>
+  )
+})
+
+export const FeatureRequestBlock = memo(function FeatureRequestBlock({
+  blockId,
+  feature,
+  initialExecuted = false
+}: {
+  blockId?: number
+  feature: string
+  initialExecuted?: boolean
+}): React.JSX.Element {
+  const { workspaceId } = useWorkspace()
+  const [executed, setExecuted] = useState(initialExecuted)
+  const featureName = feature && feature.trim() ? feature.trim() : 'Unknown feature'
+
+  const handleRun = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null) return
+    try {
+      const result = await apiPost<{ success: boolean }>('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (result.success) {
+        setExecuted(true)
+      } else {
+        console.error('Failed to run feature block')
+      }
+    } catch (e) {
+      console.error('Failed to run feature block:', e)
+    }
+  }, [workspaceId, blockId])
+
+  useRunRegistration(handleRun, blockId != null ? `feature:${blockId}` : undefined, blockId != null)
+
+  return (
+    <div className="md-file-block md-feature-block">
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label feature">
+            <ListChecks size={12} />
+            FEATURE
+          </span>
+          <span className="md-feature-name" title={featureName}>
+            {featureName}
+          </span>
+        </div>
+        <div className="md-file-header-actions">
+          <button
+            type="button"
+            className="md-file-apply feature"
+            onClick={handleRun}
+            title={executed ? 'Feature enabled' : 'Enable feature'}
+          >
+            {executed ? (
+              <>
+                <Check size={12} />
+                <span>Enabled</span>
+              </>
+            ) : (
+              <>
+                <Play size={12} />
+                <span>Run</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
     </div>
   )

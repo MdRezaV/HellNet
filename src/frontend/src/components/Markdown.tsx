@@ -7,7 +7,9 @@ import remarkBreaks from 'remark-breaks'
 import '../styles/Markdown.css'
 import { detectLanguage } from '../utils/markdownLanguages'
 import {
+  FeatureRequestBlock,
   FileBlock,
+  FileCopyBlock,
   FileDeleteBlock,
   FileIncludeAddButton,
   FileMoveBlock,
@@ -220,6 +222,17 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
           verifyMessage={verifyMessage}
         />
       )
+    case 7: // FileCopy
+      return (
+        <FileCopyBlock
+          blockId={block.id}
+          sourcePath={data.sourcePath}
+          destPath={data.destPath}
+          initialApplied={block.isApplied}
+          verifyState={verifyState}
+          verifyMessage={verifyMessage}
+        />
+      )
     case 10: // Include
       return (
         <div className="md-file-block md-file-include-block">
@@ -239,6 +252,8 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
       )
     case 11: // Task
       return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
+    case 12: // FeatureRequest
+      return <FeatureRequestBlock blockId={block.id} feature={data.feature} initialExecuted={block.isExecuted} />
     case 13: // Review
       return <ReviewBlock blockId={block.id} reviewId={String(data.number)} files={data.files ?? []} description={data.description ?? ''} />
     default:
