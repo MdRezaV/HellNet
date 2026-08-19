@@ -135,6 +135,11 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
               TASK {session.subContextId}
             </span>
           )}
+          {session.subContextId != null && session.subContextId !== '' && session.subContextType === 2 && (
+            <span className="chat-history-item-mode chat-history-item-mode--review">
+              REVIEW {session.subContextId}
+            </span>
+          )}
           <span className="chat-history-item-date">{formattedTime}</span>
         </span>
       </div>

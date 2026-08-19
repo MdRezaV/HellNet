@@ -147,7 +147,7 @@
 }
 
 .chat-history-item-mode--task {
-  @apply bg-[color-mix(in_srgb,var(--ctp-peach)_15%,transparent)] text-ctp-peach;
+  @apply bg-[color-mix(in_srgb,var(--ctp-mauve)_15%,transparent)] text-ctp-mauve;
 }
 
 .chat-history-item-date {

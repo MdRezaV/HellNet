@@ -214,6 +214,12 @@
   border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
 }
 
+.md-file-status-label.review {
+  background-color: color-mix(in srgb, var(--ctp-red) 12%, transparent);
+  color: var(--ctp-red);
+  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
+}
+
 .md-verify-badge {
   @apply inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded-sm leading-snug whitespace-nowrap max-w-[200px] overflow-hidden text-ellipsis flex-shrink-0;
 }
