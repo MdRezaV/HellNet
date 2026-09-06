@@ -67,15 +67,9 @@ public enum FeatureFlags
     /// <summary>Directory structure tree is included in prompt context.</summary>
     DirectoryStructure = 1 << 0,
 
-    /// <summary>Commit history is tracked and available for context.</summary>
-    CommitHistory = 1 << 1,
-
     /// <summary>PROJECT.md content is injected into prompts.</summary>
-    ProjectMd = 1 << 2,
-
-    /// <summary>Previous conversation messages are included in prompt context.</summary>
-    ChatHistory = 1 << 3,
+    ProjectMd = 1 << 1,
 
     /// <summary>All known features enabled.</summary>
-    All = DirectoryStructure | CommitHistory | ProjectMd | ChatHistory
+    All = DirectoryStructure | ProjectMd
 }

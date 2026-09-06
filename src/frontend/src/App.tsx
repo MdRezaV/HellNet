@@ -149,16 +149,16 @@ const newFeatures = wsInfo.features
             } else {
               setFileStates(new Map())
               setExpandedDirs(new Set())
-              setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [4, 'PND']]))
-setWorkspaceFeatures(5)
-apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 5 }).catch(() => {})
+              setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND']]))
+setWorkspaceFeatures(3)
+apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 3 }).catch(() => {})
             }
           } else {
             setWorkspaceId(null)
             setFileStates(new Map())
             setExpandedDirs(new Set())
-            setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [4, 'PND']]))
-setWorkspaceFeatures(5)
+            setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND']]))
+setWorkspaceFeatures(3)
           }
         } catch (e) {
           console.error('Failed to change workspace:', e)

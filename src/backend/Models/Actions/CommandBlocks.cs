@@ -169,7 +169,7 @@ public class TaskBlock : IRunnableBlock
 
 /// <summary>
 ///     A runnable block representing a feature add request from the assistant.
-///     Data JSON: { "feature": "CommitHistory" }
+///     Data JSON: { "feature": "ProjectMd" }
 /// </summary>
 public class FeatureBlock : IRunnableBlock
 {
