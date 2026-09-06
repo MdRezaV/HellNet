@@ -146,7 +146,13 @@ public static class BlockController
                     if (body.BlockId <= 0 || body.WorkspaceId <= 0)
                         return Results.BadRequest("Invalid blockId or workspaceId");
                     (bool success, long? subContextId) = await chatService.RunBlockWithResult(body.BlockId, body.WorkspaceId, fs);
-                    return MessagePackHelper.Result(new { success, subContextId });
+                    ContentBlock? updatedBlock = await chatService.GetBlock(body.BlockId);
+                    return MessagePackHelper.Result(new
+                    {
+                        success,
+                        subContextId,
+                        block = updatedBlock == null ? null : MapBlock(updatedBlock)
+                    });
                 }
                 catch (Exception ex)
                 {

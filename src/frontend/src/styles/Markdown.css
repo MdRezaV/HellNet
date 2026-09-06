@@ -534,6 +534,12 @@
   @apply !m-0 !px-3.5 !py-2.5 !bg-transparent !border-none !rounded-none text-[1em] leading-[1.55];
 }
 
+.md-command-output {
+  @apply m-0 px-3.5 py-2.5 border-t border-border-subtle overflow-auto text-[12.5px] leading-[1.55] font-mono whitespace-pre-wrap break-words;
+  background: var(--color-background-mute);
+  color: var(--ctp-subtext0);
+}
+
 .md-syntax-block {
   @apply !m-0 !text-[1em] !leading-[1.55] !bg-transparent;
   border-radius: 0 0 6px 6px !important;

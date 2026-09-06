@@ -1,5 +1,6 @@
 using System.Runtime.InteropServices;
 using System.Text;
+using System.Text.Json;
 using Hell.Backend.Database;
 using Hell.Backend.Models;
 using Microsoft.EntityFrameworkCore;
@@ -83,7 +84,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
-        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, userMessage);
+        string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
+        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, userMessage, shellResults);
         var data = new Dictionary<string, object> { ["Context"] = contextSection };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
@@ -177,7 +179,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         }
 
         string environment = BuildEnvironmentInfo();
-        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, "");
+        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, "", null);
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, 0);
@@ -413,7 +415,46 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return $"<environment>\n<os>{os}</os>\n<shell>{shell}</shell>\n</environment>";
     }
 
-    private static string FormatContext(string? environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage)
+    /// <summary>
+    ///     Collects executed shell command blocks from the parent assistant variant so the
+    ///     current prompt can see which commands were run and what they produced.
+    /// </summary>
+    private static async Task<string?> BuildShellCommandResultsSection(HellDbContext db, long? parentAssistantVariantId)
+    {
+        if (!parentAssistantVariantId.HasValue) return null;
+
+        List<ContentBlock> blocks = await db.ContentBlocks
+            .Where(b => b.AssistantMessageVariantId == parentAssistantVariantId.Value
+                        && b.BlockType == ContentBlockType.ShellCommand
+                        && b.IsExecuted)
+            .OrderBy(b => b.OrderIndex)
+            .ToListAsync();
+
+        var entries = new List<string>();
+        foreach (ContentBlock block in blocks)
+        {
+            try
+            {
+                using JsonDocument doc = JsonDocument.Parse(block.Data);
+                JsonElement root = doc.RootElement;
+                string command = root.TryGetProperty("command", out JsonElement c) ? c.GetString() ?? "" : "";
+                string output = root.TryGetProperty("output", out JsonElement o) ? o.GetString() ?? "" : "";
+                if (string.IsNullOrWhiteSpace(command)) continue;
+
+                string entry = "$ " + command;
+                if (!string.IsNullOrWhiteSpace(output)) entry += "\n" + NormalizeLineEndings(output).TrimEnd();
+                entries.Add(entry);
+            }
+            catch (JsonException)
+            {
+                // malformed block data — skip
+            }
+        }
+
+        return entries.Count == 0 ? null : string.Join("\n\n", entries);
+    }
+
+    private static string FormatContext(string? environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
     {
         var sb = new StringBuilder();
 
@@ -442,6 +483,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             sb.Append("<context>\n");
             sb.Append(string.Join("\n", files.Select(f => $"<file path=\"{f.Path}\">\n{NormalizeLineEndings(f.Content)}\n</file>")));
             sb.Append("\n</context>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(shellResults))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<command_results>\n");
+            sb.Append(NormalizeLineEndings(shellResults).Trim());
+            sb.Append("\n</command_results>");
         }
 
         if (!string.IsNullOrWhiteSpace(userMessage))

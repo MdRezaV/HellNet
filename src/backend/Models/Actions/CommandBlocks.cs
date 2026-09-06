@@ -8,7 +8,6 @@ namespace Hell.Backend.Models.Actions;
 
 public class ShellCommandBlock : IRunnableBlock
 {
-    public int Number { get; set; }
     public string Command { get; set; } = "";
     public string Output { get; set; } = "";
     public bool IsExecuted { get; set; }
@@ -38,8 +37,20 @@ public class ShellCommandBlock : IRunnableBlock
             using Process? process = Process.Start(psi);
             if (process == null) return false;
 
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
             await process.WaitForExitAsync();
-            return process.ExitCode == 0;
+            await Task.WhenAll(stdoutTask, stderrTask);
+
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+            Output = string.IsNullOrWhiteSpace(stderr)
+                ? stdout
+                : string.IsNullOrWhiteSpace(stdout)
+                    ? stderr
+                    : stdout.TrimEnd() + "\n" + stderr;
+
+            return true;
         }
         catch
         {

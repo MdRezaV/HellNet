@@ -319,10 +319,9 @@ public class OutputParserService
 
     private static void ParseShellTool(JsonElement input, ParseResult result, int line)
     {
-        if (!TryGetInt(input, "number", out int number)) { ToolError(result, line, "shell_command", "input.number (integer)"); return; }
         if (!TryGetString(input, "command", out string command)) { ToolError(result, line, "shell_command", "input.command (string)"); return; }
 
-        string data = JsonSerializer.Serialize(new { number, command });
+        string data = JsonSerializer.Serialize(new { command });
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.ShellCommand, data, command));
     }
 

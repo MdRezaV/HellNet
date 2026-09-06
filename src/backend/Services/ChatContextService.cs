@@ -1296,6 +1296,8 @@ public class ChatContextService
         if (success)
         {
             block.IsExecuted = true;
+            if (runnable is ShellCommandBlock shellBlock)
+                block.Data = JsonSerializer.Serialize(new { command = shellBlock.Command, output = shellBlock.Output });
             await _db.SaveChangesAsync();
             _ = _hub.BroadcastAsync(NotificationEvents.BlockRun, new { blockId });
         }

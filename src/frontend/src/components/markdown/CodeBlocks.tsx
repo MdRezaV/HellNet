@@ -180,28 +180,47 @@ export const LinesDisplay = memo(function LinesDisplay({
 export const CommandBlock = memo(function CommandBlock({
   blockId,
   code,
-  initialExecuted = false
+  initialExecuted = false,
+  initialOutput = ''
 }: {
   blockId?: number
   code: string
   initialExecuted?: boolean
+  initialOutput?: string
 }): React.JSX.Element {
   const { copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
   const memoizedCode = useMemo(() => dedentCode(code), [code])
   const [executed, setExecuted] = useState(initialExecuted)
+  const [output, setOutput] = useState(initialOutput)
+  const [running, setRunning] = useState(false)
 
   const handleRun = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null) return
+    if (!workspaceId || blockId == null || running) return
+    setRunning(true)
     try {
-      const result = await apiPost<{ success: boolean }>('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      const result = await apiPost<{ success: boolean; block?: { data?: string; isExecuted?: boolean } }>(
+        '/block/run',
+        { BlockId: blockId, WorkspaceId: workspaceId }
+      )
       if (!result.success) throw new Error('Run failed')
+      const data = result.block?.data
+      if (data) {
+        try {
+          const parsed = JSON.parse(data) as { output?: unknown }
+          if (typeof parsed.output === 'string') setOutput(parsed.output)
+        } catch {
+          // ignore malformed block data
+        }
+      }
       await copy(code)
       setExecuted(true)
     } catch (e) {
       console.error('Failed to run command:', e)
+    } finally {
+      setRunning(false)
     }
-  }, [workspaceId, blockId, code, copy])
+  }, [workspaceId, blockId, code, copy, running])
 
   const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 
@@ -216,9 +235,12 @@ export const CommandBlock = memo(function CommandBlock({
           type="button"
           className="md-command-run"
           onClick={run}
-          title={executed ? 'Command executed' : 'Run command'}
+          disabled={running}
+          title={running ? 'Command running…' : executed ? 'Command executed' : 'Run command'}
         >
-          {executed ? (
+          {running ? (
+            <span>Running…</span>
+          ) : executed ? (
             <>
               <Check size={12} />
               <span>Executed</span>
@@ -234,6 +256,11 @@ export const CommandBlock = memo(function CommandBlock({
       <SyntaxHighlighter language="bash" style={catppuccinPrism} className="md-command-syntax">
         {memoizedCode}
       </SyntaxHighlighter>
+      {output !== '' && (
+        <pre className="md-command-output">
+          <code>{output}</code>
+        </pre>
+      )}
     </div>
   )
 })

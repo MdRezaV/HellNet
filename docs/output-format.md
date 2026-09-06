@@ -69,7 +69,7 @@ Rules:
 | `commit` | `Commit` (5) | `message` string | message |
 | `file_include` | `Include` (10) | `path` string | normalized path |
 | `feature_request` | `FeatureRequest` (12) | `feature` string | feature name |
-| `shell_command` | `ShellCommand` (4) | `number` int, `command` string | command |
+| `shell_command` | `ShellCommand` (4) | `command` string | command |
 
 Notes:
 
@@ -136,10 +136,10 @@ Notes:
 {"name": "feature_request", "input": {"feature": "DirectoryStructure"}}
 ```
 
-`shell_command` — runs a shell command. `number` must be an integer and identifies the command only:
+`shell_command` — runs a shell command:
 
 ```json
-{"name": "shell_command", "input": {"number": 1, "command": "npm run lint"}}
+{"name": "shell_command", "input": {"command": "npm run lint"}}
 ```
 
 ---

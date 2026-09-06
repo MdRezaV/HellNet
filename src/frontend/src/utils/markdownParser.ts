@@ -44,7 +44,7 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
         parts.push(toolCall('file_create', { path: parsed.path ?? '', content: parsed.content ?? '' }))
         break
       case 4: // ShellCommand
-        parts.push(toolCall('shell_command', { number: parsed.number ?? '', command: parsed.command ?? '' }))
+        parts.push(toolCall('shell_command', { command: parsed.command ?? '' }))
         break
       case 5: // Commit
         parts.push(toolCall('commit', { message: parsed.message ?? '' }))

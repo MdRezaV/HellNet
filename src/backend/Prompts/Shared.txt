@@ -272,13 +272,12 @@ Rules:
 
 <execution_tools>
 shell_command — Runs a shell command in the workspace.
-Input: {"number": 1, "command": "npm run build"}
+Input: {"command": "npm run build"}
 Example:
 <tool_call>
-{"name": "shell_command", "input": {"number": 1, "command": "npm run lint"}}
+{"name": "shell_command", "input": {"command": "npm run lint"}}
 </tool_call>
 Rules:
-- number identifies the command only; keep it sequential.
 - command is the exact shell command to run.
 - Use only for commands that the response actually needs to run.
 </execution_tools>
