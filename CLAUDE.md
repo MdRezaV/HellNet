@@ -66,3 +66,4 @@ SQLite via EF Core with WAL, `foreign_keys ON`, `busy_timeout 5000`. `DbInitiali
 - DI (in `Program.cs`): `WorkspaceService`/`ChatContextService` scoped; `IgnoreRuleService`, `FileSystemService`, `FileWatcherService`, `SettingsService`, `PromptEngineService`, `OutputParserService`, `NotificationHub`, `BlockVerificationService` singletons.
 - Backend tests: xUnit with Moq/NSubstitute; `TestHelpers.cs` provides in-memory SQLite contexts and seeded data (`SeededData`), and `Microsoft.AspNetCore.Mvc.Testing` powers the controller integration tests.
 - Schema-version bumps wipe user data — always call that out when touching the DB model.
+- Only ever run one sub-agent at a time — never parallel sub-agents.
