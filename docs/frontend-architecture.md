@@ -197,70 +197,36 @@ The frontend does not construct prompts manually. `buildPrompt(workspaceId, cont
 
 ---
 
-## Markdown Parsing and Custom Blocks
+## Markdown and Structured Blocks
 
-AI output is not rendered as plain Markdown. `utils/markdownParser.ts` preprocesses raw AI text into fenced code blocks with custom info strings, which the renderer then interprets as file operations or other structured actions.
+AI output is rendered from structured blocks, not from raw text. The backend parses the assistant response's `<tool_call>` JSON into typed `ContentBlock`s (see `docs/output-format.md`), and the frontend renders those blocks directly.
 
-### Preprocessing pipeline
+### Block rendering
 
-The exported `preprocess(content)` function:
+`Markdown.tsx` renders an assistant message by switching on each block's `blockType`:
 
-1. Normalizes `\r\n` and `\r` to `\n`.
-2. Uses an incremental cache: if the new content extends a previously cached safe prefix, only the suffix is preprocessed and appended to the cached result.
-3. On a full parse, caches the processed output at the last "safe boundary" (no open code fence and no open `[FILE ...]`/`@@FILE ...` block).
-4. Converts bracket-style and `@@`-style directives into fenced blocks.
+| blockType | Renderer |
+| --- | --- |
+| 0 Text | Markdown prose via `MarkdownSegment` |
+| 1 FileDelete | `FileDeleteBlock` |
+| 2 FileReplace | `FileReplaceBlock` |
+| 3 FileCreate | `FileBlock` |
+| 4 ShellCommand | `CommandBlock` |
+| 5 Commit | `CommitBlock` |
+| 6 FileMove | `FileMoveBlock` |
+| 7 FileCopy | `FileCopyBlock` |
+| 10 Include | inline file-include block |
+| 11 Task | `TaskBlock` |
+| 12 FeatureRequest | `FeatureRequestBlock` |
+| 13 Review | `ReviewBlock` |
 
-`resetPreprocessCache()` clears this cache and is called on new chat, chat selection, and task runs.
+Each renderer reads the block's JSON `data` (e.g. `path`, `content`, `search`, `replace`) and renders the appropriate UI (diff views, run/apply buttons, verification badges). Renderers live under `components/markdown/`.
 
-### Recognized directives in preprocessing
+### Raw-text round trip
 
-The parser converts these into fenced blocks:
+`utils/markdownParser.ts` exposes `buildRawTextFromBlocks(blocks)`, which reconstructs the raw assistant text from persisted blocks — including the `<tool_call>` JSON syntax — for copy and message-height estimation. When the user copies an assistant message, they get the same `<tool_call>` format the backend parser accepts, so it round-trips cleanly into the external AI's context.
 
-- `@@FILE path` / `[FILE path]` → `file:<path>`
-- `@@REPLACE path` containing `[SEARCH]`/`[REPLACE]` pairs → one or more `file-replace:<path>` blocks
-- `@@DELETE path` / `[DELETE FILE path]` → `file-delete:<path>`
-- `@@MOVE old -> new` / `[MOVE FILE FROM a TO b]` → `file-move:<old>-><new>`
-- `@@TASK id` → `task:<id>`
-- `@@COMMIT message` → `commit`
-- Orphan `[SEARCH]`/`[REPLACE]`/`@@SEARCH`/`@@WITH` blocks → `file-replace:<lastFilePath>` (when a previous file path exists)
-- Inline `[INCLUDE path]` and `@@INCLUDE path` → inline code span `` `file-include:<path>` ``
-
-`parseReplaceBlock` parses the simple form:
-
-```
-[SEARCH]
-old code
-[REPLACE]
-new code
-[END]
-```
-
-It also supports `@@SEARCH`, `@@WITH`, and `@@END` as aliases.
-
-`wrapInFence(code, lang)` chooses an appropriate fence character and length so code containing backticks or tildes is not prematurely terminated.
-
-### Custom fenced block language prefixes
-
-The Markdown renderer interprets code blocks by their language string. The fence info strings emitted by the preprocessor correspond to these `language-` class prefixes used by the renderer:
-
-| Fence info string | Renderer language prefix | Action |
-| --- | --- | --- |
-| `file:<path>` | `language-file:<path>` | Create/overwrite file |
-| `file-replace:<path>` | `language-file-replace:<path>` | Replace block with `[SEARCH]`/`[REPLACE]` |
-| `file-delete:<path>` | `language-file-delete:<path>` | Delete file |
-| `file-move:<old>-><new>` | `language-file-move:<old>-><new>` | Move/rename file |
-| `task:<id>` | `language-task:<id>` | Task block |
-| `commit` | `language-commit` | Commit message |
-| _(renderer-supported)_ | `language-grep:<path>` | Grep search |
-| any other | `language-*` | Generic code block |
-
-Whitespace in emitted paths is percent-encoded by `safePath`.
-
-### Streaming segmentation
-
-`segmentContent(content)` splits the preprocessed Markdown at code-fence boundaries so that during streaming only the last active segment re-parses. Segments receive a stable `startIndex` (character offset) as a key, preventing unnecessary unmounts when fences shift.
-
-Consecutive fenced blocks are intentionally kept in the same segment so a closing fence is never misinterpreted as paragraph content by `remark-breaks`.
+The frontend does not parse raw AI text itself; parsing happens once, server-side, in `OutputParserService.Parse()`.
 
 ---
 

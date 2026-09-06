@@ -18,7 +18,7 @@
 - Workspace folder selection, file tree with checkboxes, file tagging (PND → INQ → ADD lifecycle)
 - Multi-turn chat with message variants, edit/re-roll, fork-aware variant selection, and per-session mode + sub-context (Task/Review) association
 - Prompt construction from selected files, directory tree, `PROJECT.md`, environment info, and feature flags (Stubble templates)
-- Server-side parsing of AI output (`@@FILE`, `@@EDIT`, `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW`)
+- Server-side parsing of AI output (`<tool_call>` JSON tool calls: `file_create`, `file_edit`, `file_delete`, `file_move`, `file_copy`, `file_include`, `feature_request`, `task`, `review`, `commit`, `shell_command`)
 - Block verification (`BlockVerificationService`) before apply — flags valid/invalid file actions and enriches delete blocks for unapply
 - Apply/unapply file blocks, batch apply/unapply/run, runnable include/task/review/feature blocks
 - Server-side loose token-based search (`LooseMatchService`) for fuzzy code replacements
@@ -86,7 +86,7 @@ src/
         apiClient.ts   # HTTP fetch + MessagePack encode/decode + deep camelCase conversion
         PromptEngine.ts # buildPrompt, fetchChatModes, acknowledgePaste, resetPromptSession
         fileApply.ts   # Cache invalidation event dispatchers
-        markdownParser.ts # Preprocessor (@@FILE → fenced blocks), segmenter, replace-block parser
+        markdownParser.ts # Raw-text round-trip serializer (blocks → <tool_call> JSON)
         markdownLanguages.ts
         appUtils.ts, clipboard.ts
     tailwind.config.ts, vite.config.ts, tsconfig.json, tsconfig.node.json, postcss.config.ts, .oxlintrc.json
@@ -98,7 +98,7 @@ docs/
   database-schema.md        # EF Core schema and initialization behavior
   frontend-architecture.md  # React SPA state/data flow
   models.md                 # Backend entity/DTO reference
-  output-format.md          # @@tag specification for AI output parsing
+  output-format.md          # <tool_call> JSON specification for AI output parsing
   prompt-engine.md          # Prompt construction and lifecycle
   websocket-notifications.md # Notification event reference
 ```
@@ -110,7 +110,7 @@ docs/
 - **Workspace identified by numeric ID.** Frontend resolves path → ID via `POST /api/workspace/touch`; all subsequent calls use `WorkspaceId`.
 - **Relative paths in API.** Frontend strips the workspace root before sending paths; the backend resolves against the workspace root.
 - **Structured, fork-aware message tree.** ChatContext → UserMessage/AssistantMessage (each with `OrderIndex`, `ForkVariantId`) → Variants (with `VariantIndex`, `IsActive`) → ContentBlocks, MessageFiles, MessageFeatures. `FilterVisibleMessages` hides non-active forks.
-- **Server-side output parsing.** `OutputParserService.Parse()` handles `@@FILE`, `@@EDIT` (with `@@SEARCH`/`@@REPLACE`), `@@DELETE`, `@@MOVE`, `@@COPY`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`, `@@TASK`, `@@REVIEW` and reports unknown/unexpected tags as parse errors.
+- **Server-side output parsing.** `OutputParserService.Parse()` parses `<tool_call> ... </tool_call>` JSON tool calls (`file_create`, `file_edit`, `file_delete`, `file_move`, `file_copy`, `file_include`, `feature_request`, `task`, `review`, `commit`, `shell_command`) and reports malformed calls as non-fatal parse errors.
 - **Block verification.** `BlockVerificationService` checks FileCreate/Replace/Delete/Move/Copy blocks against the live workspace before apply, writing `VerifyState` (`Unknown`/`Valid`/`Invalid`) + `VerifyMessage` onto `ContentBlock`; FileDelete blocks are enriched with file content (or `isBinary`) so they can be unapplied.
 - **Server-side loose matching.** `LooseMatchService` tokenizes code (strings, comments, identifiers, numbers, symbols) and finds whitespace-insensitive matches; used by block verification and file replacement.
 - **Prompt templates via Stubble (Mustache).** `PromptEngineService` loads mode templates from `Prompts/*.txt`, substitutes `{{{Shared}}}`, and renders a single `{{{Context}}}` placeholder built from environment info, `PROJECT.md`, directory tree, selected file contents, and the user message.

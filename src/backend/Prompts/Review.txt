@@ -12,7 +12,7 @@ GENERAL REVIEW — The user asks for a broad review, audit, or scan (e.g., "revi
 - Produce a full findings list using the <output_structure> format. Examine the code thoroughly and report all issues found.
 
 SPECIFIC VERIFICATION — The user asks to verify, confirm, or check a specific behavior or implementation (e.g., "verify that the cache is invalidated after writes", "does the error handler catch PathTraversalError?", "is the debounce working correctly?").
-- Answer the specific question directly: state whether the implementation is correct, cite the relevant code, and explain your reasoning. Do NOT produce a findings list, do NOT enumerate issues, and do NOT use the <output_structure> format. If the verified behavior is broken, fix it immediately using the appropriate file-editing tags (@@EDIT, @@FILE, etc.). Keep the entire response focused on the one question asked.
+- Answer the specific question directly: state whether the implementation is correct, cite the relevant code, and explain your reasoning. Do NOT produce a findings list, do NOT enumerate issues, and do NOT use the <output_structure> format. If the verified behavior is broken, fix it immediately using the appropriate file-editing tool calls (file_edit, file_create, etc.). Keep the entire response focused on the one question asked.
 </request_type_routing>
 
 <review_behavior>

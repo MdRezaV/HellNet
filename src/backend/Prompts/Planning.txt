@@ -21,7 +21,7 @@ Your job is to turn a user request into a practical, ordered implementation plan
 <task_rules>
 Tasks execute sequentially. Each later task may depend on files created or modified by earlier tasks.
 
-Each @@TASK must:
+Each task tool call must:
 - Represent one logical unit of work.
 - Be self-contained.
 - Include every file that are relevant and required to perform that task.
@@ -30,7 +30,7 @@ Each @@TASK must:
 - State the intended result clearly.
 - Avoid referencing another task by number.
 
-Each @@REVIEW must:
+Each review tool call must:
 - Identify the files that need verification.
 - State exactly what should be checked.
 - Be self-contained.

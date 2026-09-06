@@ -313,8 +313,6 @@ public class MessagePackHelperTests
     [InlineData(ContentBlockType.Commit)]
     [InlineData(ContentBlockType.FileMove)]
     [InlineData(ContentBlockType.FileCopy)]
-    [InlineData(ContentBlockType.Grep)]
-    [InlineData(ContentBlockType.Find)]
     [InlineData(ContentBlockType.Include)]
     [InlineData(ContentBlockType.Task)]
     [InlineData(ContentBlockType.FeatureRequest)]
