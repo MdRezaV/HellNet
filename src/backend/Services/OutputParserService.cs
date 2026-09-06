@@ -22,7 +22,13 @@ public class ParseResult
 
 public class OutputParserService
 {
+    private static readonly Regex TagLineRegex = new(
+        @"^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|SUBAGENT|SHELL|SEARCH|REPLACE|END)\b(.*)$",
+        RegexOptions.Compiled);
+
     private static readonly Regex DecoratorPrefixRegex = new(@"^(\*\*|\*|-)\s+", RegexOptions.Compiled);
+
+    private static readonly string[] MultiLineTags = { "FILE", "EDIT", "SUBAGENT", "SHELL" };
 
     public ParseResult Parse(string rawText)
     {
@@ -33,281 +39,98 @@ public class OutputParserService
         lines = StripBoundaryFences(lines);
 
         var textAccumulator = new List<string>();
-        var jsonLines = new List<string>();
-        bool inToolCall = false;
-        int toolCallStartLine = 0;
+        int i = 0;
 
-        for (int i = 0; i < lines.Length; i++)
+        while (i < lines.Length)
         {
-            string stripped = StripDecorators(lines[i]).Trim();
+            string stripped = StripDecorators(lines[i]);
+            Match match = TagLineRegex.Match(stripped);
 
-            if (!inToolCall && stripped.StartsWith("<tool_call>", StringComparison.Ordinal))
+            if (!match.Success)
             {
-                FlushText(textAccumulator, result);
-                toolCallStartLine = i + 1;
-
-                string after = stripped["<tool_call>".Length..].Trim();
-                if (after.Length == 0)
-                {
-                    inToolCall = true;
-                    continue;
-                }
-
-                int inlineCloser = after.IndexOf("</tool_call>", StringComparison.Ordinal);
-                if (inlineCloser >= 0)
-                {
-                    ParseToolCall(after[..inlineCloser].Trim(), toolCallStartLine, result);
-                }
-                else
-                {
-                    inToolCall = true;
-                    jsonLines.Add(after);
-                }
+                textAccumulator.Add(lines[i]);
+                i++;
                 continue;
             }
 
-            if (inToolCall)
+            FlushText(textAccumulator, result);
+
+            string tag = match.Groups[1].Value;
+            string argument = match.Groups[2].Value.Trim();
+
+            switch (tag)
             {
-                int closerIndex = stripped.IndexOf("</tool_call>", StringComparison.Ordinal);
-                if (closerIndex >= 0)
-                {
-                    string before = stripped[..closerIndex].Trim();
-                    if (before.Length > 0) jsonLines.Add(before);
+                case "FILE":
+                    i = ParseFileBlock(lines, i + 1, argument, result);
+                    break;
 
-                    ParseToolCall(string.Join("\n", jsonLines), toolCallStartLine, result);
-                    jsonLines.Clear();
-                    inToolCall = false;
-                    continue;
-                }
+                case "EDIT":
+                    i = ParseEditBlock(lines, i + 1, argument, result);
+                    break;
 
-                jsonLines.Add(lines[i]);
-                continue;
+                case "DELETE":
+                    ParseDeleteBlock(argument, result);
+                    i++;
+                    break;
+
+                case "MOVE":
+                    ParseMoveBlock(argument, result, i + 1);
+                    i++;
+                    break;
+                case "COPY":
+                    ParseCopyBlock(argument, result, i + 1);
+                    i++;
+                    break;
+
+                case "INCLUDE":
+                    ParseIncludeBlock(argument, result);
+                    i++;
+                    break;
+
+                case "FEATURE":
+                    ParseFeatureBlock(argument, result);
+                    i++;
+                    break;
+
+                case "COMMIT":
+                    ParseCommitBlock(argument, result);
+                    i++;
+                    break;
+
+                case "SUBAGENT":
+                    i = ParseSubAgentBlock(lines, i + 1, argument, result);
+                    break;
+
+                case "SHELL":
+                    i = ParseShellBlock(lines, i + 1, result);
+                    break;
+
+                case "SEARCH":
+                case "REPLACE":
+                case "END":
+                    result.Errors.Add(new ParseError
+                    {
+                        Message = $"Unexpected @@{tag} outside of a valid block context",
+                        Line = i + 1,
+                        Snippet = stripped
+                    });
+                    i++;
+                    break;
+
+                default:
+                    result.Errors.Add(new ParseError
+                    {
+                        Message = $"Unknown tag: @@{tag}",
+                        Line = i + 1,
+                        Snippet = stripped
+                    });
+                    i++;
+                    break;
             }
-
-            if (stripped.StartsWith("</tool_call>", StringComparison.Ordinal))
-            {
-                result.Errors.Add(new ParseError
-                {
-                    Message = "Unexpected </tool_call> outside of a <tool_call> block",
-                    Line = i + 1,
-                    Snippet = stripped
-                });
-                continue;
-            }
-
-            textAccumulator.Add(lines[i]);
-        }
-
-        if (inToolCall)
-        {
-            result.Errors.Add(new ParseError
-            {
-                Message = "Unclosed <tool_call> (missing </tool_call>)",
-                Line = toolCallStartLine,
-                Snippet = Truncate(string.Join("\n", jsonLines), 120)
-            });
-            textAccumulator.AddRange(jsonLines);
         }
 
         FlushText(textAccumulator, result);
         return result;
-    }
-
-    // ── Tool call parsing ──────────────────────────────────────────────
-
-    private static void ParseToolCall(string json, int line, ParseResult result)
-    {
-        JsonDocument doc;
-        try
-        {
-            doc = JsonDocument.Parse(json);
-        }
-        catch (JsonException ex)
-        {
-            result.Errors.Add(new ParseError
-            {
-                Message = $"Invalid JSON in <tool_call>: {ex.Message}",
-                Line = line,
-                Snippet = Truncate(json, 120)
-            });
-            return;
-        }
-
-        using (doc)
-        {
-            JsonElement root = doc.RootElement;
-            if (root.ValueKind != JsonValueKind.Object)
-            {
-                result.Errors.Add(new ParseError
-                {
-                    Message = "Invalid <tool_call>: JSON must be an object",
-                    Line = line,
-                    Snippet = Truncate(json, 120)
-                });
-                return;
-            }
-
-            if (!root.TryGetProperty("name", out JsonElement nameEl) || nameEl.ValueKind != JsonValueKind.String)
-            {
-                result.Errors.Add(new ParseError
-                {
-                    Message = "Invalid <tool_call>: missing 'name' (string)",
-                    Line = line,
-                    Snippet = Truncate(json, 120)
-                });
-                return;
-            }
-            string name = nameEl.GetString() ?? "";
-
-            if (!root.TryGetProperty("input", out JsonElement input) || input.ValueKind != JsonValueKind.Object)
-            {
-                result.Errors.Add(new ParseError
-                {
-                    Message = $"Invalid <tool_call> for tool '{name}': missing 'input' object",
-                    Line = line,
-                    Snippet = Truncate(json, 120)
-                });
-                return;
-            }
-
-            switch (name)
-            {
-                case "file_create":
-                    ParseFileTool(input, result, line);
-                    break;
-                case "file_edit":
-                    ParseEditTool(input, result, line);
-                    break;
-                case "file_delete":
-                    ParseDeleteTool(input, result, line);
-                    break;
-                case "file_move":
-                    ParseMoveTool(input, result, line);
-                    break;
-                case "file_copy":
-                    ParseCopyTool(input, result, line);
-                    break;
-                case "file_include":
-                    ParseIncludeTool(input, result, line);
-                    break;
-                case "feature_request":
-                    ParseFeatureTool(input, result, line);
-                    break;
-                case "commit":
-                    ParseCommitTool(input, result, line);
-                    break;
-                case "sub_agent":
-                    ParseSubAgentTool(input, result, line);
-                    break;
-                case "shell_command":
-                    ParseShellTool(input, result, line);
-                    break;
-                default:
-                    result.Errors.Add(new ParseError
-                    {
-                        Message = $"Unknown tool: {name}",
-                        Line = line,
-                        Snippet = Truncate(json, 120)
-                    });
-                    break;
-            }
-        }
-    }
-
-    private static void ParseFileTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "path", out string path)) { ToolError(result, line, "file_create", "input.path (string)"); return; }
-        if (!TryGetString(input, "content", out string content)) { ToolError(result, line, "file_create", "input.content (string)"); return; }
-
-        string normalizedPath = NormalizePath(path);
-        string data = JsonSerializer.Serialize(new { path = normalizedPath, content });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileCreate, data, normalizedPath));
-    }
-
-    private static void ParseEditTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "path", out string path)) { ToolError(result, line, "file_edit", "input.path (string)"); return; }
-        if (!TryGetString(input, "search", out string search)) { ToolError(result, line, "file_edit", "input.search (string)"); return; }
-        if (!TryGetString(input, "replace", out string replace)) { ToolError(result, line, "file_edit", "input.replace (string)"); return; }
-
-        string normalizedPath = NormalizePath(path);
-        string data = JsonSerializer.Serialize(new { path = normalizedPath, search, replace });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileReplace, data, normalizedPath));
-    }
-
-    private static void ParseDeleteTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "path", out string path)) { ToolError(result, line, "file_delete", "input.path (string)"); return; }
-
-        string normalizedPath = NormalizePath(path);
-        string data = JsonSerializer.Serialize(new { path = normalizedPath });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileDelete, data, normalizedPath));
-    }
-
-    private static void ParseMoveTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "oldPath", out string oldPath)) { ToolError(result, line, "file_move", "input.oldPath (string)"); return; }
-        if (!TryGetString(input, "newPath", out string newPath)) { ToolError(result, line, "file_move", "input.newPath (string)"); return; }
-
-        string data = JsonSerializer.Serialize(new { oldPath = NormalizePath(oldPath), newPath = NormalizePath(newPath) });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileMove, data, $"{oldPath} -> {newPath}"));
-    }
-
-    private static void ParseCopyTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "sourcePath", out string sourcePath)) { ToolError(result, line, "file_copy", "input.sourcePath (string)"); return; }
-        if (!TryGetString(input, "destPath", out string destPath)) { ToolError(result, line, "file_copy", "input.destPath (string)"); return; }
-
-        string data = JsonSerializer.Serialize(new { sourcePath = NormalizePath(sourcePath), destPath = NormalizePath(destPath) });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileCopy, data, $"{sourcePath} -> {destPath}"));
-    }
-
-    private static void ParseIncludeTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "path", out string path)) { ToolError(result, line, "file_include", "input.path (string)"); return; }
-
-        string normalizedPath = NormalizePath(path);
-        string data = JsonSerializer.Serialize(new { path = normalizedPath });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Include, data, normalizedPath));
-        result.Includes.Add(normalizedPath);
-    }
-
-    private static void ParseFeatureTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "feature", out string feature)) { ToolError(result, line, "feature_request", "input.feature (string)"); return; }
-
-        string data = JsonSerializer.Serialize(new { feature });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FeatureRequest, data, feature));
-        result.Features.Add(feature);
-    }
-
-    private static void ParseCommitTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "message", out string message)) { ToolError(result, line, "commit", "input.message (string)"); return; }
-
-        result.CommitMessage = message;
-        string data = JsonSerializer.Serialize(new { message });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Commit, data, message));
-    }
-
-    private static void ParseSubAgentTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetInt(input, "number", out int number)) { ToolError(result, line, "sub_agent", "input.number (integer)"); return; }
-        if (!TryGetString(input, "description", out string description)) { ToolError(result, line, "sub_agent", "input.description (string)"); return; }
-
-        TryGetStringArray(input, "files", out List<string> files);
-        files = files.Select(NormalizePath).ToList();
-
-        string data = JsonSerializer.Serialize(new { number, files, description });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.SubAgent, data, description));
-    }
-
-    private static void ParseShellTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetString(input, "command", out string command)) { ToolError(result, line, "shell_command", "input.command (string)"); return; }
-
-        string data = JsonSerializer.Serialize(new { command });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.ShellCommand, data, command));
     }
 
     // ── Pre-processing ─────────────────────────────────────────────────
@@ -357,53 +180,285 @@ public class OutputParserService
         accumulator.Clear();
     }
 
-    // ── Field helpers ──────────────────────────────────────────────────
+    // ── Multi-line block collection ────────────────────────────────────
 
-    private static bool TryGetString(JsonElement input, string key, out string value)
+    private static int CollectBlockBody(string[] lines, int startIndex, out string[] bodyLines)
     {
-        if (input.TryGetProperty(key, out JsonElement el) && el.ValueKind == JsonValueKind.String)
+        var collected = new List<string>();
+        int i = startIndex;
+
+        while (i < lines.Length)
         {
-            value = el.GetString() ?? "";
-            return true;
+            string stripped = StripDecorators(lines[i]);
+            Match match = TagLineRegex.Match(stripped);
+
+            if (match.Success && match.Groups[1].Value == "END")
+            {
+                i++;
+                break;
+            }
+
+            // If we hit another top-level tag before @@END, treat as implicit end
+            if (match.Success && match.Groups[1].Value is not ("SEARCH" or "REPLACE"))
+            {
+                break;
+            }
+
+            collected.Add(lines[i]);
+            i++;
         }
-        value = "";
-        return false;
+
+        bodyLines = collected.ToArray();
+        return i;
     }
 
-    private static bool TryGetInt(JsonElement input, string key, out int value)
+    // ── @@FILE ─────────────────────────────────────────────────────────
+
+    private int ParseFileBlock(string[] lines, int startIndex, string path, ParseResult result)
     {
-        if (input.TryGetProperty(key, out JsonElement el) && el.ValueKind == JsonValueKind.Number && el.TryGetInt32(out value))
-            return true;
-        value = 0;
-        return false;
+        int nextIndex = CollectBlockBody(lines, startIndex, out string[] body);
+        string normalizedPath = NormalizePath(path);
+        string content = string.Join("\n", body);
+
+        string data = JsonSerializer.Serialize(new { path = normalizedPath, content });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileCreate, data, normalizedPath));
+        return nextIndex;
     }
 
-    private static bool TryGetStringArray(JsonElement input, string key, out List<string> value)
-    {
-        value = new List<string>();
-        if (!input.TryGetProperty(key, out JsonElement el) || el.ValueKind != JsonValueKind.Array)
-            return false;
+    // ── @@EDIT ─────────────────────────────────────────────────────────
 
-        foreach (JsonElement item in el.EnumerateArray())
+    private int ParseEditBlock(string[] lines, int startIndex, string path, ParseResult result)
+    {
+        string normalizedPath = NormalizePath(path);
+        int i = startIndex;
+
+        while (i < lines.Length)
         {
-            if (item.ValueKind == JsonValueKind.String)
-                value.Add(item.GetString() ?? "");
+            string stripped = StripDecorators(lines[i]);
+            Match match = TagLineRegex.Match(stripped);
+
+            if (match.Success && match.Groups[1].Value == "END")
+            {
+                i++;
+                break;
+            }
+
+            // If we hit another top-level tag, implicit end
+            if (match.Success && match.Groups[1].Value is not ("SEARCH" or "REPLACE"))
+            {
+                break;
+            }
+
+            if (match.Success && match.Groups[1].Value == "SEARCH")
+            {
+                i++;
+                var searchLines = new List<string>();
+
+                // Collect SEARCH body until @@REPLACE
+                while (i < lines.Length)
+                {
+                    string searchStripped = StripDecorators(lines[i]);
+                    Match searchMatch = TagLineRegex.Match(searchStripped);
+
+                    if (searchMatch.Success && searchMatch.Groups[1].Value == "REPLACE")
+                    {
+                        i++;
+                        break;
+                    }
+
+                    if (searchMatch.Success && searchMatch.Groups[1].Value == "END")
+                    {
+                        break;
+                    }
+
+                    if (searchMatch.Success && searchMatch.Groups[1].Value is not ("SEARCH" or "REPLACE"))
+                    {
+                        break;
+                    }
+
+                    searchLines.Add(lines[i]);
+                    i++;
+                }
+
+                var replaceLines = new List<string>();
+
+                // Collect REPLACE body until @@SEARCH, @@END, or another top-level tag
+                while (i < lines.Length)
+                {
+                    string replaceStripped = StripDecorators(lines[i]);
+                    Match replaceMatch = TagLineRegex.Match(replaceStripped);
+
+                    if (replaceMatch.Success &&
+                        replaceMatch.Groups[1].Value is ("SEARCH" or "END" or "FILE" or "EDIT" or "DELETE" or
+                            "MOVE" or "COPY" or "INCLUDE" or "FEATURE" or "COMMIT" or "SUBAGENT" or
+                            "SHELL"))
+                    {
+                        break;
+                    }
+
+                    replaceLines.Add(lines[i]);
+                    i++;
+                }
+
+                string searchText = string.Join("\n", searchLines);
+                string replaceText = string.Join("\n", replaceLines);
+
+                string data = JsonSerializer.Serialize(new
+                {
+                    path = normalizedPath,
+                    search = searchText,
+                    replace = replaceText
+                });
+
+                result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileReplace, data, normalizedPath));
+            }
+            else
+            {
+                i++;
+            }
         }
-        return true;
+
+        return i;
     }
 
-    private static void ToolError(ParseResult result, int line, string tool, string requirement)
+    // ── Single-line tags ───────────────────────────────────────────────
+
+    private static void ParseDeleteBlock(string argument, ParseResult result)
     {
-        result.Errors.Add(new ParseError
+        string normalizedPath = NormalizePath(argument);
+        string data = JsonSerializer.Serialize(new { path = normalizedPath });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileDelete, data, normalizedPath));
+    }
+
+    private static void ParseMoveBlock(string argument, ParseResult result, int line)
+    {
+        if (!TryParseArrowPath(argument, out string oldPath, out string newPath))
         {
-            Message = $"{tool} requires {requirement}",
-            Line = line
-        });
+            result.Errors.Add(new ParseError
+            {
+                Message = $"Invalid @@MOVE syntax, expected 'old -> new': {argument}",
+                Line = line
+            });
+            return;
+        }
+
+        string data = JsonSerializer.Serialize(new { oldPath = NormalizePath(oldPath), newPath = NormalizePath(newPath) });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileMove, data, $"{oldPath} -> {newPath}"));
     }
 
-    private static string Truncate(string text, int max)
+    private static void ParseCopyBlock(string argument, ParseResult result, int line)
     {
-        if (text.Length <= max) return text;
-        return text[..max] + "…";
+        if (!TryParseArrowPath(argument, out string sourcePath, out string destPath))
+        {
+            result.Errors.Add(new ParseError
+            {
+                Message = $"Invalid @@COPY syntax, expected 'source -> dest': {argument}",
+                Line = line
+            });
+            return;
+        }
+
+        string data = JsonSerializer.Serialize(new { sourcePath = NormalizePath(sourcePath), destPath = NormalizePath(destPath) });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FileCopy, data, $"{sourcePath} -> {destPath}"));
+    }
+
+    private static void ParseIncludeBlock(string argument, ParseResult result)
+    {
+        string normalizedPath = NormalizePath(argument);
+        string data = JsonSerializer.Serialize(new { path = normalizedPath });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Include, data, normalizedPath));
+        result.Includes.Add(normalizedPath);
+    }
+
+    private static void ParseFeatureBlock(string argument, ParseResult result)
+    {
+        string data = JsonSerializer.Serialize(new { feature = argument });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.FeatureRequest, data, argument));
+        result.Features.Add(argument);
+    }
+
+    private static void ParseCommitBlock(string argument, ParseResult result)
+    {
+        result.CommitMessage = argument;
+        string data = JsonSerializer.Serialize(new { message = argument });
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Commit, data, argument));
+    }
+
+    // ── @@SUBAGENT ─────────────────────────────────────────────────────
+
+    private int ParseSubAgentBlock(string[] lines, int startIndex, string argument, ParseResult result)
+    {
+        int nextIndex = CollectBlockBody(lines, startIndex, out string[] body);
+
+        if (!int.TryParse(argument.Trim(), out int number))
+        {
+            result.Errors.Add(new ParseError
+            {
+                Message = $"Invalid @@SUBAGENT number: '{argument}'"
+            });
+            return nextIndex;
+        }
+
+        var files = new List<string>();
+        var descriptionParts = new List<string>();
+        bool inDescription = false;
+
+        foreach (string line in body)
+        {
+            if (!inDescription && line.TrimStart().StartsWith("Files:", StringComparison.OrdinalIgnoreCase))
+            {
+                string filesStr = line.TrimStart()["Files:".Length..].Trim();
+                files = filesStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+                    .Select(NormalizePath)
+                    .ToList();
+            }
+            else if (!inDescription && line.TrimStart().StartsWith("Description:", StringComparison.OrdinalIgnoreCase))
+            {
+                string desc = line.TrimStart()["Description:".Length..].Trim();
+                if (!string.IsNullOrEmpty(desc))
+                    descriptionParts.Add(desc);
+                inDescription = true;
+            }
+            else if (inDescription)
+            {
+                descriptionParts.Add(line);
+            }
+        }
+
+        string description = string.Join("\n", descriptionParts).Trim();
+        string data = JsonSerializer.Serialize(new { number, files, description });
+        string searchText = description;
+
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.SubAgent, data, searchText));
+        return nextIndex;
+    }
+
+    // ── @@SHELL ──────────────────────────────────────────────────────
+
+    private int ParseShellBlock(string[] lines, int startIndex, ParseResult result)
+    {
+        int nextIndex = CollectBlockBody(lines, startIndex, out string[] body);
+
+        string command = string.Join("\n", body).Trim();
+        string data = JsonSerializer.Serialize(new { command });
+
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.ShellCommand, data, command));
+        return nextIndex;
+    }
+
+    // ── Helpers ────────────────────────────────────────────────────────
+
+    private static bool TryParseArrowPath(string argument, out string left, out string right)
+    {
+        left = "";
+        right = "";
+
+        int arrowIndex = argument.IndexOf("->", StringComparison.Ordinal);
+        if (arrowIndex < 0) return false;
+
+        left = argument[..arrowIndex].Trim();
+        right = argument[(arrowIndex + 2)..].Trim();
+
+        return !string.IsNullOrEmpty(left) && !string.IsNullOrEmpty(right);
     }
 }

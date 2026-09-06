@@ -6,10 +6,6 @@ export interface RawBlock {
   verifyMessage?: string | null
 }
 
-function toolCall(name: string, input: Record<string, unknown>): string {
-  return `<tool_call>\n${JSON.stringify({ name, input }, null, 2)}\n</tool_call>`
-}
-
 export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
   const sorted = [...blocks].sort((a, b) => a.orderIndex - b.orderIndex)
   const parts: string[] = []
@@ -28,49 +24,43 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
           parts.push(parsed.text)
         }
         break
-      case 1: // FileDelete
-        parts.push(toolCall('file_delete', { path: parsed.path ?? '' }))
+      case 1: { // FileDelete
+        const isBinary = !!parsed.isBinary
+        parts.push(`@@DELETE ${parsed.path ?? ''}${isBinary ? ' (binary)' : ''}`)
         break
+      }
       case 2: // FileReplace
         parts.push(
-          toolCall('file_edit', {
-            path: parsed.path ?? '',
-            search: parsed.search ?? '',
-            replace: parsed.replace ?? '',
-          })
+          `@@EDIT ${parsed.path ?? ''}\n@@SEARCH\n${parsed.search ?? ''}\n@@REPLACE\n${parsed.replace ?? ''}\n@@END`
         )
         break
       case 3: // FileCreate
-        parts.push(toolCall('file_create', { path: parsed.path ?? '', content: parsed.content ?? '' }))
+        parts.push(`@@FILE ${parsed.path ?? ''}\n${parsed.content ?? ''}\n@@END`)
         break
       case 4: // ShellCommand
-        parts.push(toolCall('shell_command', { command: parsed.command ?? '' }))
+        parts.push(`@@SHELL\n${parsed.command ?? ''}\n@@END`)
         break
       case 5: // Commit
-        parts.push(toolCall('commit', { message: parsed.message ?? '' }))
+        parts.push(`@@COMMIT ${parsed.message ?? ''}`)
         break
       case 6: // FileMove
-        parts.push(toolCall('file_move', { oldPath: parsed.oldPath ?? '', newPath: parsed.newPath ?? '' }))
+        parts.push(`@@MOVE ${parsed.oldPath ?? ''} -> ${parsed.newPath ?? ''}`)
         break
       case 7: // FileCopy
-        parts.push(
-          toolCall('file_copy', { sourcePath: parsed.sourcePath ?? '', destPath: parsed.destPath ?? '' })
-        )
+        parts.push(`@@COPY ${parsed.sourcePath ?? ''} -> ${parsed.destPath ?? ''}`)
         break
       case 10: // Include
-        parts.push(toolCall('file_include', { path: parsed.path ?? '' }))
+        parts.push(`@@INCLUDE ${parsed.path ?? ''}`)
         break
-      case 11: // SubAgent
+      case 11: { // SubAgent
+        const files = Array.isArray(parsed.files) ? (parsed.files as string[]).join(', ') : ''
         parts.push(
-          toolCall('sub_agent', {
-            number: parsed.number ?? '',
-            files: Array.isArray(parsed.files) ? parsed.files : [],
-            description: parsed.description ?? '',
-          })
+          `@@SUBAGENT ${parsed.number ?? ''}\nFiles: ${files}\nDescription: ${parsed.description ?? ''}\n@@END`
         )
         break
+      }
       case 12: // FeatureRequest
-        parts.push(toolCall('feature_request', { feature: parsed.feature ?? '' }))
+        parts.push(`@@FEATURE ${parsed.feature ?? ''}`)
         break
       default:
         break

@@ -199,7 +199,7 @@ The frontend does not construct prompts manually. `buildPrompt(workspaceId, cont
 
 ## Markdown and Structured Blocks
 
-AI output is rendered from structured blocks, not from raw text. The backend parses the assistant response's `<tool_call>` JSON into typed `ContentBlock`s (see `docs/output-format.md`), and the frontend renders those blocks directly.
+AI output is rendered from structured blocks, not from raw text. The backend parses the assistant response's `@@` tags into typed `ContentBlock`s (see `docs/output-format.md`), and the frontend renders those blocks directly.
 
 ### Block rendering
 
@@ -223,7 +223,7 @@ Each renderer reads the block's JSON `data` (e.g. `path`, `content`, `search`, `
 
 ### Raw-text round trip
 
-`utils/markdownParser.ts` exposes `buildRawTextFromBlocks(blocks)`, which reconstructs the raw assistant text from persisted blocks — including the `<tool_call>` JSON syntax — for copy and message-height estimation. When the user copies an assistant message, they get the same `<tool_call>` format the backend parser accepts, so it round-trips cleanly into the external AI's context.
+`utils/markdownParser.ts` exposes `buildRawTextFromBlocks(blocks)`, which reconstructs the raw assistant text from persisted blocks — including the `@@` tag syntax — for copy and message-height estimation. When the user copies an assistant message, they get the same `@@` format the backend parser accepts, so it round-trips cleanly into the external AI's context.
 
 The frontend does not parse raw AI text itself; parsing happens once, server-side, in `OutputParserService.Parse()`.
 

@@ -21,7 +21,7 @@ Your job is to turn a user request into a practical, ordered implementation plan
 <sub_agent_rules>
 Sub-agents execute sequentially. Each later sub-agent may depend on files created or modified by earlier sub-agents.
 
-Each sub_agent tool call must:
+Each @@SUBAGENT must:
 - Represent one logical unit of work.
 - Be self-contained.
 - Include every file that is relevant and required to perform that sub-agent.

@@ -1,6 +1,6 @@
 # AI Output Format
 
-This document defines the contract for structured output that the Hell backend accepts from an AI assistant. It describes the `<tool_call>` JSON syntax recognized by `OutputParserService`, the block kinds produced, how parse errors are collected, and how the same output is reconstructed for the React frontend.
+This document defines the contract for structured output that the Hell backend accepts from an AI assistant. It describes the `@@`-tag syntax recognized by `OutputParserService`, the block kinds produced, how parse errors are collected, and how the same output is reconstructed for the React frontend.
 
 The backend parser lives in `src/backend/Services/OutputParserService.cs`. The frontend serializer lives in `src/frontend/src/utils/markdownParser.ts` and reconstructs the same syntax from persisted blocks for copy/round-trip; the two implementations are independent and are expected to agree on the format.
 
@@ -12,147 +12,209 @@ The backend parser lives in `src/backend/Services/OutputParserService.cs`. The f
 
 1. Normalize line endings (`\r\n` and bare `\r` become `\n`).
 2. Strip a single leading and trailing triple-backtick code fence, if present.
-3. Walk the normalized lines. Before tool-call recognition, each line is checked against the decorator regex `^(\*\*|\*|-)\s+`; the decorator is removed only for matching purposes. The original line is preserved when it is accumulated as JSON or text.
-4. Lines that are not part of a `<tool_call>` accumulate into a `Text` block, flushed each time a tool call is reached or at end of input.
-5. A line whose stripped form starts with `<tool_call>` begins a tool call; a matching `</tool_call>` line ends it and the collected JSON is dispatched to the matching tool handler. Unrecognized or malformed calls add errors instead of blocks.
+3. Walk the normalized lines. Before tag recognition, each line is checked against the
+   decorator regex `^(\*\*|\*|-)\s+`; the decorator is removed only for matching purposes.
+   The original line is preserved when it is accumulated as body content or text.
+4. Match candidate lines against:
+
+   ```text
+   ^@@(FILE|EDIT|DELETE|MOVE|COPY|INCLUDE|FEATURE|COMMIT|SUBAGENT|SHELL|SEARCH|REPLACE|END)\b(.*)$
+   ```
+
+   Tags are **case-sensitive** and must appear at column 0 after optional decorator
+   stripping. Lines that do not match accumulate into a `Text` block, flushed each time a
+   tag is reached or at end of input. Unrecognized or misused tags add errors instead of
+   blocks.
 
 The parse result is a `ParseResult`:
 
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `Blocks` | `List<ContentBlockInput>` | Parsed blocks in input order. |
-| `CommitMessage` | `string?` | Message from the last `commit` tool call. |
-| `Includes` | `List<string>` | Convenience list of paths emitted by `file_include`. |
-| `Features` | `List<string>` | Convenience list of names emitted by `feature_request`. |
+| `CommitMessage` | `string?` | Message from the last `@@COMMIT` tag. |
+| `Includes` | `List<string>` | Normalized paths from `@@INCLUDE` tags. |
+| `Features` | `List<string>` | Feature names from `@@FEATURE` tags. |
 | `Errors` | `List<ParseError>` | Syntax/context problems encountered. Parsing continues after errors. |
 
-Each `ContentBlockInput` carries a `ContentBlockType`, a JSON `Data` payload specific to the block kind, and denormalized `SearchText`.
-
 ---
 
-## The `<tool_call>` wrapper
+## Block kinds and JSON payloads
 
-Structured operations are expressed as JSON tool calls:
-
-```text
-<tool_call>
-{"name": "file_create", "input": {"path": "src/utils/example.ts", "content": "export function example(): string {\n  return 'ok'\n}\n"}}
-</tool_call>
-```
-
-Rules:
-
-- Each `<tool_call>` must appear on its own line at column 0 (optionally after a list decorator such as `- `).
-- The JSON is a single object with two keys:
-  - `name` — the tool name, exactly one of the names in the tool table below.
-  - `input` — an object whose keys match that tool's input schema.
-- One `<tool_call>` produces exactly one block.
-- The `</tool_call>` closer may appear on the same line as the JSON for a one-line call:
-  `<tool_call>{"name": "file_delete", "input": {"path": "src/old.ts"}}</tool_call>`
-- Prose between tool calls is preserved as ordinary assistant `Text` blocks.
-- The entire response may be wrapped in a single markdown code fence.
-
----
-
-## Tool reference
-
-| Tool name | `ContentBlockType` | Required `input` keys | `SearchText` value |
+| Parser tag | `ContentBlockType` | JSON `Data` keys | `SearchText` value |
 | --- | --- | --- | --- |
-| prose between calls | `Text` (0) | — | trimmed text |
-| `file_create` | `FileCreate` (3) | `path` string, `content` string | normalized path |
-| `file_edit` | `FileReplace` (2) | `path`, `search`, `replace` (all string) | normalized path |
-| `file_delete` | `FileDelete` (1) | `path` string | normalized path |
-| `file_move` | `FileMove` (6) | `oldPath` string, `newPath` string | `"old -> new"` |
-| `file_copy` | `FileCopy` (7) | `sourcePath` string, `destPath` string | `"source -> dest"` |
-| `sub_agent` | `SubAgent` (11) | `number` int, `files` string[], `description` string | description |
-| `commit` | `Commit` (5) | `message` string | message |
-| `file_include` | `Include` (10) | `path` string | normalized path |
-| `feature_request` | `FeatureRequest` (12) | `feature` string | feature name |
-| `shell_command` | `ShellCommand` (4) | `command` string | command |
+| plain text between tags | `Text` (0) | `{ "text": "..." }` | trimmed text |
+| `@@FILE` | `FileCreate` (3) | `{ "path": "...", "content": "..." }` | normalized path |
+| `@@EDIT` pair | `FileReplace` (2) | `{ "path": "...", "search": "...", "replace": "..." }` | normalized path |
+| `@@DELETE` | `FileDelete` (1) | `{ "path": "..." }` | normalized path |
+| `@@MOVE` | `FileMove` (6) | `{ "oldPath": "...", "newPath": "..." }` | `"old -> new"` |
+| `@@COPY` | `FileCopy` (7) | `{ "sourcePath": "...", "destPath": "..." }` | `"source -> dest"` |
+| `@@SUBAGENT` | `SubAgent` (11) | `{ "number": N, "files": [], "description": "..." }` | description |
+| `@@SHELL` | `ShellCommand` (4) | `{ "command": "..." }` | command |
+| `@@COMMIT` | `Commit` (5) | `{ "message": "..." }` | message |
+| `@@INCLUDE` | `Include` (10) | `{ "path": "..." }` | normalized path |
+| `@@FEATURE` | `FeatureRequest` (12) | `{ "feature": "..." }` | feature name |
 
 Notes:
 
 - A `Text` block is created only for non-whitespace trimmed text.
-- `file_edit` is one search/replace pair per call. Multiple `file_edit` calls may target the same file; each produces its own `FileReplace` block.
-- `commit` sets `ParseResult.CommitMessage`; if multiple `commit` calls appear, each block is kept but `CommitMessage` reflects the last one.
-- `file_include` adds the normalized path to `ParseResult.Includes`; `feature_request` adds the name to `ParseResult.Features`.
+- The payload keys are stable across parser versions, so execution, verification, and
+  renderers are unaffected by format changes.
 
-### Tool input schemas
+---
 
-`file_create` — creates or overwrites a file:
+## Multi-line tags
 
-```json
-{"name": "file_create", "input": {"path": "src/new.ts", "content": "export const value = 1\n"}}
+A multi-line block ends at the first line containing `@@END`, or implicitly at the next
+recognized top-level tag. While collecting a body, `@@SEARCH` and `@@REPLACE` are not
+treated as top-level terminators, so they can appear inside `@@EDIT` bodies.
+
+### `@@FILE path`
+
+Creates or overwrites a file. The body is copied verbatim until `@@END` or the next
+top-level block marker.
+
+```text
+@@FILE src/utils/example.ts
+export function example(): string {
+  return 'ok'
+}
 ```
 
-`file_edit` — targeted search-and-replace on an existing file. `search` must match the source byte-for-byte; `replace` may be empty to delete matched code:
+The body is joined with `\n` and stored as `content`. `@@FILE` does **not** interpret
+`@@SEARCH`/`@@REPLACE` inside its body; such lines are treated as literal file content.
 
-```json
-{"name": "file_edit", "input": {"path": "src/App.tsx", "search": "const a = 1", "replace": "const a = 2"}}
+### `@@EDIT path`
+
+Produces one or more `FileReplace` blocks for the same path. Each replacement pair is:
+
+```text
+@@EDIT src/App.tsx
+@@SEARCH
+old code
+@@REPLACE
+new code
+@@SEARCH
+second old code
+@@REPLACE
+second new code
 ```
 
-`file_delete` — deletes a file:
+The block is closed by `@@END` or the next top-level tag.
 
-```json
-{"name": "file_delete", "input": {"path": "src/old.ts"}}
+Behavior:
+
+- Each `@@SEARCH`/`@@REPLACE` pair adds a separate `FileReplace` block with the same
+  `path`.
+- A body containing no `@@SEARCH` lines produces no replace block.
+- The parser does not currently emit an error for an incomplete pair. A `@@SEARCH` that
+  is not followed by a `@@REPLACE` can still produce a `FileReplace` block whose
+  `replace` payload is empty.
+- `@@SEARCH` and `@@REPLACE` outside an `@@EDIT` block are context errors.
+
+### `@@SUBAGENT number`
+
+Parses a sub-agent number, file list, and description.
+
+```text
+@@SUBAGENT 1
+Files: src/backend/Program.cs, src/backend/Hell.Backend.csproj
+Description: Implement the requested behavior while preserving existing conventions.
 ```
 
-`file_move` — moves or renames a file:
+- `number` is required and must be an integer; otherwise an `Invalid @@SUBAGENT number`
+  error is recorded.
+- A `Files:` line is comma-separated and each path is normalized.
+- A `Description:` line begins the description; all following lines are appended to it.
+- The payload keys are `number`, `files`, and `description`.
 
-```json
-{"name": "file_move", "input": {"oldPath": "src/old.ts", "newPath": "src/new.ts"}}
+### `@@SHELL`
+
+Runs a shell command. The command is the block body, joined with `\n` and trimmed; it may
+span multiple lines. `@@SHELL` takes no argument.
+
+```text
+@@SHELL
+npm run build
+@@END
 ```
 
-`file_copy` — copies a file:
+Emits a `ShellCommand` block with payload `{ "command": "..." }`.
 
-```json
-{"name": "file_copy", "input": {"sourcePath": "src/a.ts", "destPath": "src/b.ts"}}
+---
+
+## Single-line tags
+
+These tags consume only their own line; they do not require `@@END`.
+
+### `@@DELETE path`
+
+```text
+@@DELETE src/old-file.ts
 ```
 
-`sub_agent` — one implementation sub-agent. `number` must be an integer; `files` lists only files that already exist or were created by prior sub-agents:
+Emits a `FileDelete` block with payload `{ "path": "..." }`.
 
-```json
-{"name": "sub_agent", "input": {"number": 1, "files": ["src/backend/Program.cs"], "description": "Implement the requested behavior"}}
+### `@@MOVE old -> new`
+
+```text
+@@MOVE src/old.ts -> src/new.ts
 ```
 
-`commit` — describes the actual changes produced in the response; must be the last tool call when present:
+The parser splits on the first `->`. Both sides must be non-empty; otherwise a parse
+error is recorded. Emits a `FileMove` block with payload `{ "oldPath": "...", "newPath": "..." }`.
 
-```json
-{"name": "commit", "input": {"message": "Add output format documentation"}}
+### `@@COPY source -> dest`
+
+```text
+@@COPY src/template.ts -> src/generated.ts
 ```
 
-`file_include` — requests that the host provide a file:
+Same arrow parsing rules as `@@MOVE`. Emits a `FileCopy` block with payload
+`{ "sourcePath": "...", "destPath": "..." }`.
 
-```json
-{"name": "file_include", "input": {"path": "docs/architecture.md"}}
+### `@@INCLUDE path`
+
+```text
+@@INCLUDE docs/architecture.md
 ```
 
-`feature_request` — requests a known host-provided feature (`ProjectMd`, `DirectoryStructure`):
+Emits an `Include` block and also adds the normalized path to `ParseResult.Includes`.
 
-```json
-{"name": "feature_request", "input": {"feature": "DirectoryStructure"}}
+### `@@FEATURE name`
+
+```text
+@@FEATURE DirectoryStructure
 ```
 
-`shell_command` — runs a shell command:
+Emits a `FeatureRequest` block with `{ "feature": "..." }` and adds the name to
+`ParseResult.Features`. Supported feature names are `ProjectMd` and `DirectoryStructure`.
 
-```json
-{"name": "shell_command", "input": {"command": "npm run lint"}}
+### `@@COMMIT message`
+
+```text
+@@COMMIT Add output format documentation
 ```
+
+Sets `ParseResult.CommitMessage` and emits a `Commit` block. If multiple `@@COMMIT` tags
+appear, each block is kept but `CommitMessage` reflects the last one.
 
 ---
 
 ## Boundary fences and decorator stripping
 
-- **Boundary fences:** A leading line whose trimmed form starts with ```` ``` ```` and a trailing line whose trimmed form starts with ```` ``` ```` are removed once, before parsing. Tilde fences are not stripped by the backend.
-- **Decorator prefixes:** Before matching a `<tool_call>` opener, the parser removes a leading `**`, `*`, or `-` followed by one or more spaces. This allows tool calls written as list items, for example:
+- **Boundary fences:** A leading line whose trimmed form starts with ```` ``` ```` and a
+  trailing line whose trimmed form starts with ```` ``` ```` are removed once, before
+  parsing. Tilde fences are not stripped by the backend.
+- **Decorator prefixes:** Before matching a tag, the parser removes a leading
+  `**`, `*`, or `-` followed by one or more spaces. This allows tags written as list
+  items, for example:
 
   ```text
-  - <tool_call>
-    {"name": "file_create", "input": {"path": "src/a.ts", "content": "hi\n"}}
-    </tool_call>
+  - @@FILE src/a.ts
   ```
 
-  The original line is still used for JSON/text accumulation, so content is not altered by decorator stripping.
+  The original line is still used for body/text accumulation, so content is not
+  altered by decorator stripping.
 
 ---
 
@@ -163,54 +225,44 @@ Errors are collected in `ParseResult.Errors` as `ParseError` objects with:
 | Field | Type | Meaning |
 | --- | --- | --- |
 | `Message` | `string` | Human-readable error description. |
-| `Line` | `int` | 1-based line number of the offending `<tool_call>` opener. |
-| `Snippet` | `string?` | The offending JSON or line, when available. |
+| `Line` | `int` | 1-based line number where the error occurred. |
+| `Snippet` | `string?` | The offending line, or a truncated input excerpt for long bodies. |
 
 Parsing does not stop when an error is found. The following errors are defined:
 
-| Condition | Message |
-| --- | --- |
-| A `<tool_call>` is never closed before end of input | `Unclosed <tool_call> (missing </tool_call>)` |
-| `</tool_call>` appears without a matching opener | `Unexpected </tool_call> outside of a <tool_call> block` |
-| The body is not valid JSON | `Invalid JSON in <tool_call>: <message>` |
-| The JSON root is not an object | `Invalid <tool_call>: JSON must be an object` |
-| `name` is missing or not a string | `Invalid <tool_call>: missing 'name' (string)` |
-| `input` is missing or not an object | `Invalid <tool_call> for tool '<name>': missing 'input' object` |
-| `name` is not a known tool | `Unknown tool: <name>` |
-| A required `input` field is missing or wrong type | `<tool> requires input.<field> (<type>)` |
+- `Unexpected @@SEARCH/@@REPLACE/@@END outside of a valid block context` — the tag
+  appeared where no block could contain it.
+- `Unknown tag: @@<TAG>` — a tag that the parser does not recognize.
+- `Invalid @@MOVE syntax, expected 'old -> new': <arg>` — arrow parse failure.
+- `Invalid @@COPY syntax, expected 'source -> dest': <arg>` — arrow parse failure.
+- `Invalid @@SUBAGENT number: '<arg>'` — non-integer sub-agent number.
 
-`Snippet` is populated for JSON-related errors and truncated to 120 characters. Field validation errors do not set a snippet.
+Malformed tags produce `ParseError` entries with line numbers; valid blocks continue to
+parse.
 
 ---
 
-## Relation to frontend rendering
+## Round-trip reconstruction
 
-The frontend does not call the backend parser. It renders structured blocks directly from the persisted model: `Markdown.tsx` switches on `blockType` and each renderer under `components/markdown/` reads the JSON `data`.
+`utils/markdownParser.ts` exposes `buildRawTextFromBlocks(blocks)`, which reconstructs
+the raw assistant text from persisted blocks — including the `@@` tag syntax — for copy
+and message-height estimation. Each block's `Data` JSON is read back and serialized into
+the matching `@@` form (`@@FILE`, `@@EDIT`/`@@SEARCH`/`@@REPLACE`/`@@END`, `@@DELETE`,
+`@@MOVE`, `@@COPY`, `@@SUBAGENT`, `@@SHELL`, `@@COMMIT`, `@@INCLUDE`, `@@FEATURE`).
 
-`markdownParser.ts` exposes `buildRawTextFromBlocks(blocks)`, which reconstructs the raw assistant text from persisted blocks for copy and message-height estimation. It maps each block back to a `<tool_call>` in the same syntax, e.g. a `FileReplace` block round-trips to:
-
-```text
-<tool_call>
-{
-  "name": "file_edit",
-  "input": {
-    "path": "src/App.tsx",
-    "search": "const a = 1",
-    "replace": "const a = 2"
-  }
-}
-</tool_call>
-```
-
-The reconstructed text is what a user copies and pastes back into an external AI as context, so it uses the identical `<tool_call>` syntax the parser accepts.
+The reconstructed text is what a user copies and pastes back into an external AI as
+context, so it uses the identical `@@` syntax the parser accepts.
 
 ---
 
 ## Summary
 
-- The backend accepts `<tool_call> ... </tool_call>` blocks wrapping a JSON object with a known `name` and an `input` object.
-- Tool calls must appear at column 0, optionally after list decorators.
-- Path-based tools normalize backslashes to forward slashes.
-- Prose between tool calls becomes `Text` blocks.
-- Malformed calls produce `ParseError` entries with line numbers and optional snippets; valid blocks continue to parse.
-- The frontend reconstructs the same `<tool_call>` syntax from persisted blocks for copy/round-trip.
+- The backend accepts uppercase `@@` tags at column 0, optionally after list decorators.
+- Path-based tags normalize backslashes to forward slashes.
+- `@@FILE`, `@@EDIT`, `@@SUBAGENT`, and `@@SHELL` are multi-line and are closed by
+  `@@END` or the next top-level tag.
+- `@@EDIT` supports multiple `@@SEARCH`/`@@REPLACE` pairs, producing one `FileReplace`
+  block per pair.
+- Malformed tags produce `ParseError` entries with line numbers and optional snippets;
+  valid blocks continue to parse.
+- The frontend reconstructs the same `@@` syntax from persisted blocks for copy/round-trip.
