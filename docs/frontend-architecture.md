@@ -65,7 +65,7 @@ Layout structure rendered by `App`:
 | `workspaceId` | `number \| null` | Numeric workspace ID resolved via `/workspace/touch` |
 | `fileStates` | `Map<string, FileTag>` | Per-file PND/INQ/ADD selection state |
 | `expandedDirs` | `Set<string>` | Expanded directory paths |
-| `filePaths` | `Set<string>` | All known file paths (for task/file matching) |
+| `filePaths` | `Set<string>` | All known file paths (for sub-agent/file matching) |
 | `allDirPaths` | `Set<string>` | All known directory paths (for expand all) |
 | `featureTags` | `Map<number, FileTag>` | Per-feature PND/INQ/ADD state |
 | `workspaceFeatures` | `number` | Feature bitfield for the current context |
@@ -108,7 +108,7 @@ The generation pattern appears in `handleSelectChat` and `handleFileStateUpdate`
 - **Workspace change** (`handleWorkspaceChange`): clears the active chat, touches the workspace to obtain an ID, then restores workspace state or initializes a fresh one.
 - **New chat** (`handleNewChat`): copies context file/feature states back to the workspace, resets preprocessing caches, clears the chat view, resets the prompt session, and reloads workspace state.
 - **Chat selection** (`handleSelectChat`): loads the context by ID, optionally switches workspace, then fetches context file/feature states and the message tree, reconstructs `ChatMessage[]`, and loads them into `AIChat`.
-- **Task run** (the `task-run` CustomEvent listener): matches task file names against `filePaths`, resets state, selects the matched files, and invokes `chatRef.current?.runTask(...)`.
+- **Sub-agent run** (the `sub-agent-run` CustomEvent listener): matches sub-agent file names against `filePaths`, resets state, selects the matched files, and invokes `chatRef.current?.runTask(...)`.
 - **Line/token counting**: debounced (300 ms) `POST /fs/count-lines` for the selected existing files.
 
 ---
@@ -216,9 +216,8 @@ AI output is rendered from structured blocks, not from raw text. The backend par
 | 6 FileMove | `FileMoveBlock` |
 | 7 FileCopy | `FileCopyBlock` |
 | 10 Include | inline file-include block |
-| 11 Task | `TaskBlock` |
+| 11 SubAgent | `SubAgentBlock` |
 | 12 FeatureRequest | `FeatureRequestBlock` |
-| 13 Review | `ReviewBlock` |
 
 Each renderer reads the block's JSON `data` (e.g. `path`, `content`, `search`, `replace`) and renders the appropriate UI (diff views, run/apply buttons, verification badges). Renderers live under `components/markdown/`.
 
@@ -396,7 +395,7 @@ Event groups (mirroring backend `NotificationEvents.cs`):
 - `App.tsx` is the coordinator: it owns workspace/chat/file/feature state, mirrors that state in refs for stable callbacks, and uses generation counters to avoid stale async writes.
 - Contexts are used narrowly: workspace identity, loading, settings, apply registration, and streaming state.
 - File and feature selection follow a PND → INQ → ADD lifecycle with reset-on-new-chat semantics.
-- AI output is preprocessed into custom fenced code blocks (`file:`, `file-replace:`, `file-delete:`, `file-move:`, `task:`, `commit:`, `file-include:`), then streamed as independently rendered segments.
+- AI output is preprocessed into custom fenced code blocks (`file:`, `file-replace:`, `file-delete:`, `file-move:`, `sub_agent:`, `commit:`, `file-include:`), then streamed as independently rendered segments.
 - File content uses a promise cache keyed by `workspaceId::path`, invalidated through custom window events.
 - Apply/unapply blocks register in a persistent registry that survives unmount.
 - All keyboard shortcuts live in one hook.

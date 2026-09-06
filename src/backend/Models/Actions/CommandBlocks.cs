@@ -109,7 +109,7 @@ public class IncludeBlock : IRunnableBlock
     }
 }
 
-public class ReviewBlock : IRunnableBlock
+public class SubAgentBlock : IRunnableBlock
 {
     public int Number { get; set; }
     public List<string> Files { get; set; } = [];
@@ -127,37 +127,8 @@ public class ReviewBlock : IRunnableBlock
             .FirstOrDefaultAsync();
         if (contextId == 0) return false;
 
-        string title = string.IsNullOrWhiteSpace(Description) ? "New Review" : Description;
-        await context.CreateSubContext(title, Number.ToString(), SubContextType.Review, contextId);
-        return true;
-    }
-
-    public void Clear()
-    {
-        IsExecuted = false;
-    }
-}
-
-public class TaskBlock : IRunnableBlock
-{
-    public int Number { get; set; }
-    public List<string> Files { get; set; } = [];
-    public string Description { get; set; } = "";
-    public bool IsExecuted { get; set; }
-
-    public async Task<bool> Run(BlockRunContext context)
-    {
-        if (context.CreateSubContext == null) return false;
-        if (!context.AssistantMessageVariantId.HasValue) return false;
-
-        long contextId = await context.Db.AssistantMessageVariants
-            .Where(v => v.Id == context.AssistantMessageVariantId.Value)
-            .Select(v => v.ContextId)
-            .FirstOrDefaultAsync();
-        if (contextId == 0) return false;
-
-        string title = string.IsNullOrWhiteSpace(Description) ? "New Task" : Description;
-        await context.CreateSubContext(title, Number.ToString(), SubContextType.Task, contextId);
+        string title = string.IsNullOrWhiteSpace(Description) ? "New Sub-Agent" : Description;
+        await context.CreateSubContext(title, Number.ToString(), SubContextType.SubAgent, contextId);
         return true;
     }
 

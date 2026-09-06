@@ -174,37 +174,24 @@ Rules:
 </information_tools>
 
 <planning_tools>
-task — Defines one implementation task for the planning system.
+sub_agent — Defines one implementation sub-agent for the planning system.
 Input: {"number": 1, "files": ["path/to/file.cs", "path/to/other.cs"], "description": "Implement the requested behavior while preserving the existing public API and project conventions."}
 Example:
 <tool_call>
-{"name": "task", "input": {"number": 1, "files": ["src/a.cs"], "description": "Implement the requested behavior"}}
+{"name": "sub_agent", "input": {"number": 1, "files": ["src/a.cs"], "description": "Implement the requested behavior"}}
 </tool_call>
 Rules:
-- The number identifies the task only.
-- files contains only paths of files that already exist or were created by prior tasks. Do not list files that this task will create; specify new files in the description instead (e.g., "Create src/foo.ts ...").
+- The number identifies the sub-agent only.
+- files contains only paths of files that already exist or were created by prior sub-agents. Do not list files that this sub-agent will create; specify new files in the description instead (e.g., "Create src/foo.ts ...").
 - Do not list PROJECT.md in files; it is always provided in the prompt context.
 - The description must be complete and understandable by itself.
-- Do not refer to another task or review by number.
-- Do not hide implementation requirements in another task.
-- Tasks execute sequentially. A task may reference files created or modified by earlier tasks.
-- Do not create forward dependencies: a task must not depend on a file that a later task creates.
-- Prefer a small number of meaningful tasks over excessive micro-tasks.
-- Task descriptions may be general (directive-level) when tasks are independent and the implementer can determine specifics from context at execution time. The planner does not need to have read every file a task will touch — only enough to plan correctly.
-- A single planning response may mix specific (file-grounded) tasks with general (directive) tasks. Use specific tasks where precision matters and general tasks where the work is self-evident or independent.
-
-review — Defines one verification/review step.
-Input: {"number": 1, "files": ["path/to/file.cs", "path/to/test.cs"], "description": "Verify the requested behavior, affected references, error paths, and consistency with the project's existing patterns."}
-Example:
-<tool_call>
-{"name": "review", "input": {"number": 1, "files": ["src/a.cs"], "description": "Verify the requested behavior"}}
-</tool_call>
-Rules:
-- files must list only files that already exist or were created by prior tasks. Do not list files that do not yet exist.
-- Do not list PROJECT.md in files; it is always provided in the prompt context.
-- description must be self-contained.
-- Do not refer to another task or review by number.
-- Review means inspect and verify; it does not silently modify files.
+- Do not refer to another sub-agent by number.
+- Do not hide implementation requirements in another sub-agent.
+- Sub-agents execute sequentially. A sub-agent may reference files created or modified by earlier sub-agents.
+- Do not create forward dependencies: a sub-agent must not depend on a file that a later sub-agent creates.
+- Prefer a small number of meaningful sub-agents over excessive micro-tasks.
+- Sub-agent descriptions may be general (directive-level) when sub-agents are independent and the implementer can determine specifics from context at execution time. The planner does not need to have read every file a sub-agent will touch — only enough to plan correctly.
+- A single planning response may mix specific (file-grounded) sub-agents with general (directive) sub-agents. Use specific sub-agents where precision matters and general sub-agents where the work is self-evident or independent.
 </planning_tools>
 
 <file_editing_tools>
@@ -300,8 +287,8 @@ Rules:
 <tool_composition_rules>
 These rules govern which tools may appear together in a single response.
 
-1. Information-only responses: When the response is for clarification or gaining missing context, use information tools (file_include, feature_request). Multiple information tool calls and user questions may be combined freely. However, information tools MUST NOT be combined with planning or file-editing tools. If any file_include or feature_request call is present, the response is information-only: do NOT emit file_create, file_edit, file_delete, file_move, file_copy, task, or review. STOP after the information calls — do not proceed to edit, plan, or act.
-2. Planning tools MUST NOT be combined with information tools. If information is still needed, emit file_include and/or ask questions; do not also emit task or review.
+1. Information-only responses: When the response is for clarification or gaining missing context, use information tools (file_include, feature_request). Multiple information tool calls and user questions may be combined freely. However, information tools MUST NOT be combined with planning or file-editing tools. If any file_include or feature_request call is present, the response is information-only: do NOT emit file_create, file_edit, file_delete, file_move, file_copy, or sub_agent. STOP after the information calls — do not proceed to edit, plan, or act.
+2. Planning tools MUST NOT be combined with information tools. If information is still needed, emit file_include and/or ask questions; do not also emit sub_agent.
 3. File-editing tools MUST NOT be combined with information tools. If information is still needed, emit file_include and/or ask questions; do not also emit file_create, file_edit, file_delete, file_move, or file_copy.
 4. File-editing tools MAY be combined with planning tools in the same response when the workflow requires both.
 5. shell_command may be used in any response regardless of which other tool groups are present.

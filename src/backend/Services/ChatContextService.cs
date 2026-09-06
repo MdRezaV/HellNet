@@ -1284,8 +1284,7 @@ public class ChatContextService
             },
             CreateSubContext = async (title, subContextId, subContextType, parentContextId) =>
             {
-                ChatMode mode = subContextType == SubContextType.Review ? ChatMode.Review : ChatMode.Coding;
-                long id = await CreateChatContext(workspaceId, title, mode, subContextId, subContextType,
+                long id = await CreateChatContext(workspaceId, title, ChatMode.SubAgent, subContextId, subContextType,
                     FileStateTag.Pending, "", parentContextId);
                 createdSubContextId = id;
                 return id;
@@ -1381,8 +1380,7 @@ public class ChatContextService
             {
                 ContentBlockType.ShellCommand => JsonSerializer.Deserialize<ShellCommandBlock>(data, BlockJsonOptions),
                 ContentBlockType.Include => JsonSerializer.Deserialize<IncludeBlock>(data, BlockJsonOptions),
-                ContentBlockType.Task => JsonSerializer.Deserialize<TaskBlock>(data, BlockJsonOptions),
-                ContentBlockType.Review => JsonSerializer.Deserialize<ReviewBlock>(data, BlockJsonOptions),
+                ContentBlockType.SubAgent => JsonSerializer.Deserialize<SubAgentBlock>(data, BlockJsonOptions),
                 ContentBlockType.FeatureRequest => JsonSerializer.Deserialize<FeatureBlock>(data, BlockJsonOptions),
                 _ => null
             };

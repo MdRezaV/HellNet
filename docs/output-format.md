@@ -64,8 +64,7 @@ Rules:
 | `file_delete` | `FileDelete` (1) | `path` string | normalized path |
 | `file_move` | `FileMove` (6) | `oldPath` string, `newPath` string | `"old -> new"` |
 | `file_copy` | `FileCopy` (7) | `sourcePath` string, `destPath` string | `"source -> dest"` |
-| `task` | `Task` (11) | `number` int, `files` string[], `description` string | description |
-| `review` | `Review` (13) | `number` int, `files` string[], `description` string | description |
+| `sub_agent` | `SubAgent` (11) | `number` int, `files` string[], `description` string | description |
 | `commit` | `Commit` (5) | `message` string | message |
 | `file_include` | `Include` (10) | `path` string | normalized path |
 | `feature_request` | `FeatureRequest` (12) | `feature` string | feature name |
@@ -110,13 +109,11 @@ Notes:
 {"name": "file_copy", "input": {"sourcePath": "src/a.ts", "destPath": "src/b.ts"}}
 ```
 
-`task` — one implementation task. `number` must be an integer; `files` lists only files that already exist or were created by prior tasks:
+`sub_agent` — one implementation sub-agent. `number` must be an integer; `files` lists only files that already exist or were created by prior sub-agents:
 
 ```json
-{"name": "task", "input": {"number": 1, "files": ["src/backend/Program.cs"], "description": "Implement the requested behavior"}}
+{"name": "sub_agent", "input": {"number": 1, "files": ["src/backend/Program.cs"], "description": "Implement the requested behavior"}}
 ```
-
-`review` — one verification step, same shape as `task`.
 
 `commit` — describes the actual changes produced in the response; must be the last tool call when present:
 

@@ -36,7 +36,7 @@ Represents a single conversation session within a workspace.
 | `DirStructureTag` | `FileStateTag` | Current state tag for directory structure inclusion. |
 | `Mode` | `ChatMode` | Chat mode (Coding, Planning, Initialize). |
 | `SubContextId` | `string` (max 256) | Optional external sub-context identifier. |
-| `SubContextType` | `SubContextType` | Type of sub-context (Task, Review, etc.). |
+| `SubContextType` | `SubContextType` | Type of sub-context (`None` or `SubAgent`). |
 | `ParentContextId` | `long?` | FK to parent context when this is a sub-task. |
 | `MessagesPreview` | `string` (max 512) | Short preview derived from latest messages. |
 | `Features` | `FeatureFlags` | Accumulated feature state for this context. |
@@ -134,9 +134,8 @@ A single typed content unit within an assistant message variant.
 | `FileCopy` | `{ "sourcePath": "...", "destPath": "..." }` |
 | `Grep` / `Find` | `{ "path": "...", "search": "..." }` |
 | `Include` | `{ "path": "..." }` |
-| `Task` | `{ "files": [...], "description": "..." }` |
+| `SubAgent` | `{ "number": ..., "files": [...], "description": "..." }` |
 | `FeatureRequest` | `{ "feature": "...", "isAdd": true/false }` |
-| `Review` | `{ "files": [...], "criteria": "..." }` |
 
 ### MessageFile
 
@@ -224,17 +223,15 @@ Defined in `src/backend/Models/Enums.cs`.
 | `8` | `Grep` |
 | `9` | `Find` |
 | `10` | `Include` |
-| `11` | `Task` |
+| `11` | `SubAgent` |
 | `12` | `FeatureRequest` |
-| `13` | `Review` |
 
 ### SubContextType
 
 | Value | Name |
 |---|---|
 | `0` | `None` |
-| `1` | `Task` |
-| `2` | `Review` |
+| `1` | `SubAgent` |
 
 ### FileStateTag
 
@@ -386,20 +383,13 @@ Located in `src/backend/Models/Actions/CommandBlocks.cs`. All implement `IRunnab
 | `IncludedBefore` | `bool` | Whether the file was previously included. |
 | `IsExecuted` | `bool` | Execution state. |
 
-### ReviewBlock
+### SubAgentBlock
 
 | Property | Type | Description |
 |---|---|---|
-| `Files` | `List<string>` | Files to review. |
-| `Criteria` | `string` | Review criteria/instructions. |
-| `IsExecuted` | `bool` | Execution state. |
-
-### TaskBlock
-
-| Property | Type | Description |
-|---|---|---|
-| `Files` | `List<string>` | Files involved in the task. |
-| `Description` | `string` | Task description. |
+| `Number` | `int` | Sequential sub-agent number. |
+| `Files` | `List<string>` | Files involved in the sub-agent. |
+| `Description` | `string` | Sub-agent description. |
 | `IsExecuted` | `bool` | Execution state. |
 
 ### FeatureBlock

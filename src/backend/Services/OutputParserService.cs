@@ -196,11 +196,8 @@ public class OutputParserService
                 case "commit":
                     ParseCommitTool(input, result, line);
                     break;
-                case "task":
-                    ParseTaskTool(input, result, line);
-                    break;
-                case "review":
-                    ParseReviewTool(input, result, line);
+                case "sub_agent":
+                    ParseSubAgentTool(input, result, line);
                     break;
                 case "shell_command":
                     ParseShellTool(input, result, line);
@@ -293,28 +290,16 @@ public class OutputParserService
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.Commit, data, message));
     }
 
-    private static void ParseTaskTool(JsonElement input, ParseResult result, int line)
+    private static void ParseSubAgentTool(JsonElement input, ParseResult result, int line)
     {
-        if (!TryGetInt(input, "number", out int number)) { ToolError(result, line, "task", "input.number (integer)"); return; }
-        if (!TryGetString(input, "description", out string description)) { ToolError(result, line, "task", "input.description (string)"); return; }
+        if (!TryGetInt(input, "number", out int number)) { ToolError(result, line, "sub_agent", "input.number (integer)"); return; }
+        if (!TryGetString(input, "description", out string description)) { ToolError(result, line, "sub_agent", "input.description (string)"); return; }
 
         TryGetStringArray(input, "files", out List<string> files);
         files = files.Select(NormalizePath).ToList();
 
         string data = JsonSerializer.Serialize(new { number, files, description });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Task, data, description));
-    }
-
-    private static void ParseReviewTool(JsonElement input, ParseResult result, int line)
-    {
-        if (!TryGetInt(input, "number", out int number)) { ToolError(result, line, "review", "input.number (integer)"); return; }
-        if (!TryGetString(input, "description", out string description)) { ToolError(result, line, "review", "input.description (string)"); return; }
-
-        TryGetStringArray(input, "files", out List<string> files);
-        files = files.Select(NormalizePath).ToList();
-
-        string data = JsonSerializer.Serialize(new { number, files, description });
-        result.Blocks.Add(new ContentBlockInput(ContentBlockType.Review, data, description));
+        result.Blocks.Add(new ContentBlockInput(ContentBlockType.SubAgent, data, description));
     }
 
     private static void ParseShellTool(JsonElement input, ParseResult result, int line)

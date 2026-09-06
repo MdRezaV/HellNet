@@ -35,7 +35,7 @@ interface ChatHistoryProps {
   refreshKey: number
 }
 
-const MODE_LABELS = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
+const MODE_LABELS = ['Automatic', 'Planning', 'Coding', 'SubAgent', 'Testing', 'Initialize', 'Docs']
 
 const GROUP_ORDER = ['Today', 'Yesterday', 'Previous 7 Days', 'Previous 30 Days', 'Older']
 
@@ -131,13 +131,8 @@ const ChatHistoryItem = memo(function ChatHistoryItem({
           </span>
         )}
           {session.subContextId != null && session.subContextId !== '' && session.subContextType === 1 && (
-            <span className="chat-history-item-mode chat-history-item-mode--task">
-              TASK {session.subContextId}
-            </span>
-          )}
-          {session.subContextId != null && session.subContextId !== '' && session.subContextType === 2 && (
-            <span className="chat-history-item-mode chat-history-item-mode--review">
-              REVIEW {session.subContextId}
+            <span className="chat-history-item-mode chat-history-item-mode--sub-agent">
+              SUB-AGENT {session.subContextId}
             </span>
           )}
           <span className="chat-history-item-date">{formattedTime}</span>

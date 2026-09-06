@@ -487,9 +487,8 @@ ws.onmessage = (event: MessageEvent) => {
 | `8` | `Grep` | Runnable |
 | `9` | `Find` | Runnable |
 | `10` | `Include` | Runnable |
-| `11` | `Task` | Runnable (creates sub-context) |
+| `11` | `SubAgent` | Runnable (creates sub-context) |
 | `12` | `FeatureRequest` | Runnable (modifies feature flags) |
-| `13` | `Review` | Runnable (creates sub-context) |
 
 ---
 

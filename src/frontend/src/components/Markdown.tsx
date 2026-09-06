@@ -15,8 +15,7 @@ import {
   FileMoveBlock,
   FilePathDisplay,
   FileReplaceBlock,
-  ReviewBlock,
-  TaskBlock
+  SubAgentBlock
 } from './markdown/FileBlocks'
 
 import { CommandBlock, CommitBlock, GenericCodeBlock } from './markdown/CodeBlocks'
@@ -257,12 +256,10 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
           </div>
         </div>
       )
-    case 11: // Task
-      return <TaskBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
+    case 11: // SubAgent
+      return <SubAgentBlock blockId={block.id} taskId={String(data.number)} files={data.files} description={data.description} />
     case 12: // FeatureRequest
       return <FeatureRequestBlock blockId={block.id} feature={data.feature} initialExecuted={block.isExecuted} />
-    case 13: // Review
-      return <ReviewBlock blockId={block.id} reviewId={String(data.number)} files={data.files ?? []} description={data.description ?? ''} />
     default:
       return null
   }

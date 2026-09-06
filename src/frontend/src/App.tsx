@@ -86,7 +86,7 @@ function App(): React.JSX.Element {
       } = await apiGet(`/workspace/${wsId}/state`)
       const wsInfo = await apiGet<{ id: number; path: string; lastOpened: number; features: number; mode: number }>(`/workspace/${wsId}`)
 const newFeatures = wsInfo.features
-      const modeMap = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
+      const modeMap = ['Automatic', 'Planning', 'Coding', 'SubAgent', 'Testing', 'Initialize', 'Docs']
       const wsModeLabel = modeMap[wsInfo.mode] || 'Coding'
       chatRef.current?.setMode(wsModeLabel)
       setWorkspaceFeatures(newFeatures)
@@ -388,10 +388,12 @@ setWorkspaceFeatures(3)
         })
       }
       const currentMode = chatRef.current?.getMode()
-      if (currentMode && workspaceId) {
-        const modeToInt: Record<string, number> = { Automatic: 0, Planning: 1, Coding: 2, Review: 3, Testing: 4, Initialize: 5, Docs: 6 }
-        const modeInt = modeToInt[currentMode] ?? 0
-        await apiPost('/workspace/update-mode', { WorkspaceId: workspaceId, Mode: modeInt })
+      if (currentMode && workspaceId && chatModes.some((m) => m.id === currentMode.toLowerCase())) {
+        const modeToInt: Record<string, number> = { Automatic: 0, Planning: 1, Coding: 2, SubAgent: 3, Testing: 4, Initialize: 5, Docs: 6 }
+        const modeInt = modeToInt[currentMode]
+        if (modeInt !== undefined) {
+          await apiPost('/workspace/update-mode', { WorkspaceId: workspaceId, Mode: modeInt })
+        }
       }
       chatRef.current?.loadChat([])
       setActiveChatId(null)
@@ -409,7 +411,7 @@ setWorkspaceFeatures(3)
     } finally {
       isNewChatRef.current = false
     }
-  }, [workspaceId, loadWorkspaceState])
+  }, [workspaceId, loadWorkspaceState, chatModes])
 
   const handleSelectChat = useCallback(
     async (id: string): Promise<void> => {
@@ -469,7 +471,7 @@ setWorkspaceFeatures(3)
             const messages: ChatMessage[] = await conversationToMessages(context.conversation)
 
             await new Promise<void>((resolve) => setTimeout(resolve, 0))
-            const modeMap = ['Automatic', 'Planning', 'Coding', 'Review', 'Testing', 'Initialize', 'Docs']
+            const modeMap = ['Automatic', 'Planning', 'Coding', 'SubAgent', 'Testing', 'Initialize', 'Docs']
             const modeLabel = modeMap[context.mode] || 'Coding'
             persistedMsgCountRef.current = messages.length
             chatRef.current?.loadChat(
@@ -707,14 +709,14 @@ const handleFileStateUpdate = useCallback(async () => {
   useEffect(() => {
     const handleRunBlockEvent = async (
       e: Event,
-      fallbackMode: 'Coding' | 'Review'
+      fallbackMode: 'SubAgent'
     ): Promise<void> => {
       const detail = (e as CustomEvent).detail as {
         files: string[]
         description: string
         taskId: string
         subContextId?: number | null
-        mode?: 'Coding' | 'Review'
+        mode?: 'SubAgent'
       }
       if (!detail || !workspaceId) return
       const { files: taskFiles, description, subContextId } = detail
@@ -768,7 +770,7 @@ const handleFileStateUpdate = useCallback(async () => {
         }
         setFileStates(nextFileStates)
 
-        // 4. Run task/review in the new sub-context and attach the matched files
+        // 4. Run the sub-agent in the new sub-context and attach the matched files
         await chatRef.current?.runTask(
           description,
           detail.taskId,
@@ -783,18 +785,13 @@ const handleFileStateUpdate = useCallback(async () => {
       }
     }
 
-    const handleTaskRun = (e: Event): void => {
-      handleRunBlockEvent(e, 'Coding').catch(() => {})
-    }
-    const handleReviewRun = (e: Event): void => {
-      handleRunBlockEvent(e, 'Review').catch(() => {})
+    const handleSubAgentRun = (e: Event): void => {
+      handleRunBlockEvent(e, 'SubAgent').catch(() => {})
     }
 
-    window.addEventListener('task-run', handleTaskRun)
-    window.addEventListener('review-run', handleReviewRun)
+    window.addEventListener('sub-agent-run', handleSubAgentRun)
     return () => {
-      window.removeEventListener('task-run', handleTaskRun)
-      window.removeEventListener('review-run', handleReviewRun)
+      window.removeEventListener('sub-agent-run', handleSubAgentRun)
     }
   }, [workspaceId, filePaths])
 

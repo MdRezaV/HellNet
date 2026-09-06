@@ -140,7 +140,7 @@ Key scalar fields:
 - `DirStructureTag` — `FileStateTag` for directory structure inclusion
 - `Mode` — `ChatMode`
 - `SubContextId` — optional external sub-context identifier, max length 256
-- `SubContextType` — `SubContextType` (`None`, `Task`, or `Review`)
+- `SubContextType` — `SubContextType` (`None` or `SubAgent`)
 - `ParentContextId` — nullable FK for nested sub-tasks
 - `MessagesPreview` — short preview text, max length 512
 - `Features` — accumulated `FeatureFlags` for this context
@@ -309,9 +309,13 @@ All enum integer values are defined in `src/backend/Models/Enums.cs`.
 
 | Name | Value |
 |---|---|
-| `Coding` | `0` |
+| `Automatic` | `0` |
 | `Planning` | `1` |
-| `Initialize` | `2` |
+| `Coding` | `2` |
+| `SubAgent` | `3` |
+| `Testing` | `4` |
+| `Initialize` | `5` |
+| `Docs` | `6` |
 
 ### ContentBlockType
 
@@ -328,17 +332,15 @@ All enum integer values are defined in `src/backend/Models/Enums.cs`.
 | `Grep` | `8` |
 | `Find` | `9` |
 | `Include` | `10` |
-| `Task` | `11` |
+| `SubAgent` | `11` |
 | `FeatureRequest` | `12` |
-| `Review` | `13` |
 
 ### SubContextType
 
 | Name | Value |
 |---|---|
 | `None` | `0` |
-| `Task` | `1` |
-| `Review` | `2` |
+| `SubAgent` | `1` |
 
 ### FileStateTag
 

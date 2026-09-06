@@ -18,8 +18,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     public List<ChatModeInfo> GetModes()
     {
-        return [.. _modes.Select(m => new ChatModeInfo { Id = m.Id, Label = m.Label })];
+        return [.. _modes
+            .Where(m => !IsHiddenMode(m.Id))
+            .Select(m => new ChatModeInfo { Id = m.Id, Label = m.Label })];
     }
+
+    private static bool IsHiddenMode(string modeId) => modeId == "subagent";
 
     public async Task<(string? Prompt, long ContextId)> BuildPrompt(BuildPromptRequest request)
     {
@@ -530,7 +534,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string defaultTemplate = ReadPrompt("Default");
         if (string.IsNullOrEmpty(defaultTemplate)) defaultTemplate = "{{{Context}}}";
 
-        string[] modeOrder = ["Automatic", "Planning", "Coding", "Review", "Testing", "Initialize", "Docs"];
+        string[] modeOrder = ["Automatic", "Planning", "Coding", "SubAgent", "Testing", "Initialize", "Docs"];
 
         var modes = new List<ChatModeConfig>();
 

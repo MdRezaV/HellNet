@@ -126,16 +126,16 @@
   @apply bg-[color-mix(in_srgb,var(--ctp-mauve)_15%,transparent)] text-ctp-mauve;
 }
 
+.chat-history-item-mode--subagent {
+  @apply bg-[color-mix(in_srgb,var(--ctp-mauve)_15%,transparent)] text-ctp-mauve;
+}
+
 .chat-history-item-mode--initialize {
   @apply bg-[color-mix(in_srgb,var(--ctp-green)_15%,transparent)] text-ctp-green;
 }
 
 .chat-history-item-mode--automatic {
   @apply bg-[color-mix(in_srgb,var(--ctp-teal)_15%,transparent)] text-ctp-teal;
-}
-
-.chat-history-item-mode--review {
-  @apply bg-[color-mix(in_srgb,var(--ctp-red)_15%,transparent)] text-ctp-red;
 }
 
 .chat-history-item-mode--testing {
@@ -146,7 +146,7 @@
   @apply bg-[color-mix(in_srgb,var(--ctp-sky)_15%,transparent)] text-ctp-sky;
 }
 
-.chat-history-item-mode--task {
+.chat-history-item-mode--sub-agent {
   @apply bg-[color-mix(in_srgb,var(--ctp-mauve)_15%,transparent)] text-ctp-mauve;
 }
 

@@ -208,16 +208,10 @@
   border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
 }
 
-.md-file-status-label.task {
+.md-file-status-label.sub-agent {
   background-color: color-mix(in srgb, var(--ctp-mauve) 12%, transparent);
   color: var(--ctp-mauve);
   border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
-}
-
-.md-file-status-label.review {
-  background-color: color-mix(in srgb, var(--ctp-red) 12%, transparent);
-  color: var(--ctp-red);
-  border: 1px solid color-mix(in srgb, var(--ctp-red) 30%, transparent);
 }
 
 .md-verify-badge {
@@ -661,34 +655,34 @@
   @apply cursor-default;
 }
 
-.md-task-block {
+.md-sub-agent-block {
   @apply border-border bg-background-soft;
 }
 
-.md-task-file-count {
+.md-sub-agent-file-count {
   @apply text-[11px] text-text-muted ml-2 font-mono;
 }
 
-.md-task-files-list {
+.md-sub-agent-files-list {
   @apply px-2 py-2 border-t border-border bg-background-soft flex flex-wrap gap-1;
 }
 
-.md-task-file-chip {
+.md-sub-agent-file-chip {
   @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono text-text-secondary bg-background border border-border;
 }
 
-.md-task-no-files {
+.md-sub-agent-no-files {
   @apply text-[11px] text-text-muted font-mono;
 }
 
-.md-task-description {
+.md-sub-agent-description {
   @apply p-3 text-[13px] leading-relaxed text-text border-t border-border bg-background;
 }
 
-.md-task-paragraph {
+.md-sub-agent-paragraph {
   @apply mt-2;
 }
 
-.md-task-paragraph:first-child {
+.md-sub-agent-paragraph:first-child {
   @apply mt-0;
 }

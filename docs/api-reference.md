@@ -226,9 +226,9 @@ Base path: `/api/chat`
 Body: {
   workspaceId: long,
   title: string,
-  mode?: int,            // ChatMode: 0=Coding, 1=Planning, 2=Initialize
+  mode?: int,            // ChatMode: 0=Automatic, 1=Planning, 2=Coding, 3=SubAgent, 4=Testing, 5=Initialize, 6=Docs
   subContextId?: string,
-  subContextType?: int,  // 0=None, 1=Task, 2=Review
+  subContextType?: int,  // 0=None, 1=SubAgent
   dirStructureTag?: int, // FileStateTag: 0=Pending, 1=InQueue, 2=Added
   messagesPreview?: string,
   parentContextId?: long
@@ -311,9 +311,8 @@ Response: { messageId: long }
 | 8 | Grep |
 | 9 | Find |
 | 10 | Include |
-| 11 | Task |
+| 11 | SubAgent |
 | 12 | FeatureRequest |
-| 13 | Review |
 
 #### `POST /api/chat/message/add-ai-variant`
 
@@ -788,17 +787,15 @@ Response: string
 | 8 | Grep |
 | 9 | Find |
 | 10 | Include |
-| 11 | Task |
+| 11 | SubAgent |
 | 12 | FeatureRequest |
-| 13 | Review |
 
 ### SubContextType
 
 | Value | Name |
 |-------|------|
 | 0 | None |
-| 1 | Task |
-| 2 | Review |
+| 1 | SubAgent |
 
 ### FileStateTag
 

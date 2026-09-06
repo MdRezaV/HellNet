@@ -11,7 +11,7 @@ public enum ChatMode
     Automatic = 0,
     Planning = 1,
     Coding = 2,
-    Review = 3,
+    SubAgent = 3,
     Testing = 4,
     Initialize = 5,
     Docs = 6
@@ -29,9 +29,8 @@ public enum ContentBlockType
     FileCopy = 7,
 
     Include = 10,
-    Task = 11,
-    FeatureRequest = 12,
-    Review = 13
+    SubAgent = 11,
+    FeatureRequest = 12
 }
 
 public enum BlockVerifyState
@@ -44,8 +43,7 @@ public enum BlockVerifyState
 public enum SubContextType
 {
     None = 0,
-    Task = 1,
-    Review = 2
+    SubAgent = 1
 }
 
 public enum FileStateTag

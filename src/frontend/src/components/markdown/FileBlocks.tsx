@@ -1274,7 +1274,7 @@ export const FeatureRequestBlock = memo(function FeatureRequestBlock({
   )
 })
 
-export const TaskBlock = memo(function TaskBlock({
+export const SubAgentBlock = memo(function SubAgentBlock({
   blockId,
   taskId,
   files,
@@ -1323,32 +1323,32 @@ export const TaskBlock = memo(function TaskBlock({
         { BlockId: blockId, WorkspaceId: workspaceId }
       )
       window.dispatchEvent(
-        new CustomEvent('task-run', {
+        new CustomEvent('sub-agent-run', {
           detail: {
             files,
             description: message,
             taskId,
             subContextId: result.subContextId ?? null,
-            mode: 'Coding'
+            mode: 'SubAgent'
           }
         })
       )
     } catch (e) {
-      console.error('Failed to run task:', e)
+      console.error('Failed to run sub-agent:', e)
     }
   }, [workspaceId, blockId, files, buildMessage, taskId])
 
-  const run = useRunRegistration(handleRun, blockId != null ? `task:${blockId}` : undefined, blockId != null)
+  const run = useRunRegistration(handleRun, blockId != null ? `sub-agent:${blockId}` : undefined, blockId != null)
 
   return (
-    <div className="md-file-block md-task-block">
+    <div className="md-file-block md-sub-agent-block">
       <div className="md-file-header">
         <div className="md-file-header-left">
-          <span className="md-file-status-label task">
+          <span className="md-file-status-label sub-agent">
             <ListChecks size={12} />
-            TASK {taskId}
+            SUB-AGENT {taskId}
           </span>
-          <span className="md-task-file-count" title={files.join(', ')}>
+          <span className="md-sub-agent-file-count" title={files.join(', ')}>
             {files.length} file{files.length !== 1 ? 's' : ''}
           </span>
         </div>
@@ -1362,26 +1362,26 @@ export const TaskBlock = memo(function TaskBlock({
           >
             {copied ? <Check size={12} /> : <Copy size={12} />}
           </button>
-          <button type="button" className="md-file-apply task" onClick={run} title="Run task">
+          <button type="button" className="md-file-apply sub-agent" onClick={run} title="Run sub-agent">
             <Play size={12} />
             <span>Run</span>
           </button>
         </div>
       </div>
-      <div className="md-task-files-list">
+      <div className="md-sub-agent-files-list">
         {files.length > 0 ? (
           files.map((f, i) => (
-            <span key={i} className="md-task-file-chip" title={f}>
+            <span key={i} className="md-sub-agent-file-chip" title={f}>
               <FilePathDisplay path={f} />
             </span>
           ))
         ) : (
-          <span className="md-task-no-files">No files</span>
+          <span className="md-sub-agent-no-files">No files</span>
         )}
       </div>
-      <div className="md-task-description">
+      <div className="md-sub-agent-description">
         {description.split('\n').map((line, i) => (
-          <p key={i} className="md-task-paragraph">
+          <p key={i} className="md-sub-agent-paragraph">
             {line || '\u00A0'}
           </p>
         ))}
@@ -1390,118 +1390,3 @@ export const TaskBlock = memo(function TaskBlock({
   )
 })
 
-export const ReviewBlock = memo(function ReviewBlock({
-  blockId,
-  reviewId,
-  files,
-  description
-}: {
-  blockId?: number
-  reviewId: string
-  files: string[]
-  description: string
-}): React.JSX.Element {
-  const { copied, copy } = useCopyToClipboard()
-  const { workspaceId } = useWorkspace()
-
-  const buildMessage = useCallback(async (): Promise<string> => {
-    if (!workspaceId) return description
-
-    const results = await Promise.all(
-      files.map(async (file) => {
-        try {
-          const result = await apiPost<{ exists: boolean }>('/workspace/fs/file-exists', {
-            WorkspaceId: workspaceId,
-            RelativePath: file
-          })
-          return { file, exists: result.exists }
-        } catch {
-          return { file, exists: true }
-        }
-      })
-    )
-
-    const missing = results.filter((r) => !r.exists).map((r) => r.file)
-    return missing.length === 0 ? description : `Files: ${missing.join(', ')}\n${description}`
-  }, [workspaceId, files, description])
-
-  const handleCopy = useCallback(async (): Promise<void> => {
-    const message = await buildMessage()
-    await copy(message)
-  }, [copy, buildMessage])
-
-  const handleRun = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null) return
-    try {
-      const message = await buildMessage()
-      const result = await apiPost<{ success: boolean; subContextId?: number | null }>(
-        '/block/run',
-        { BlockId: blockId, WorkspaceId: workspaceId }
-      )
-      window.dispatchEvent(
-        new CustomEvent('review-run', {
-          detail: {
-            files,
-            description: message,
-            taskId: reviewId,
-            subContextId: result.subContextId ?? null,
-            mode: 'Review'
-          }
-        })
-      )
-    } catch (e) {
-      console.error('Failed to run review:', e)
-    }
-  }, [workspaceId, blockId, files, buildMessage, reviewId])
-
-  const run = useRunRegistration(handleRun, blockId != null ? `review:${blockId}` : undefined, blockId != null)
-
-  return (
-    <div className="md-file-block md-review-block">
-      <div className="md-file-header">
-        <div className="md-file-header-left">
-          <span className="md-file-status-label review">
-            <ListChecks size={12} />
-            REVIEW {reviewId}
-          </span>
-          <span className="md-task-file-count" title={files.join(', ')}>
-            {files.length} file{files.length !== 1 ? 's' : ''}
-          </span>
-        </div>
-        <div className="md-file-header-actions">
-          <button
-            type="button"
-            className={`md-file-copy${copied ? ' copied' : ''}`}
-            onClick={handleCopy}
-            title={copied ? 'Copied' : 'Copy criteria'}
-            aria-label={copied ? 'Copied' : 'Copy criteria'}
-          >
-            {copied ? <Check size={12} /> : <Copy size={12} />}
-          </button>
-          <button type="button" className="md-file-apply review" onClick={run} title="Run review">
-            <Play size={12} />
-            <span>Run</span>
-          </button>
-        </div>
-      </div>
-      <div className="md-task-files-list">
-        {files.length > 0 ? (
-          files.map((f, i) => (
-            <span key={i} className="md-task-file-chip" title={f}>
-              <FilePathDisplay path={f} />
-            </span>
-          ))
-        ) : (
-          <span className="md-task-no-files">No files</span>
-        )}
-      </div>
-      <div className="md-task-description">
-        {description.split('\n').map((line, i) => (
-          <p key={i} className="md-task-paragraph">
-            {line || '\u00A0'}
-          </p>
-        ))}
-      </div>
-    </div>
-  )
-})

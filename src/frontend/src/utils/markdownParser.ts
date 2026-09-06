@@ -60,9 +60,9 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
       case 10: // Include
         parts.push(toolCall('file_include', { path: parsed.path ?? '' }))
         break
-      case 11: // Task
+      case 11: // SubAgent
         parts.push(
-          toolCall('task', {
+          toolCall('sub_agent', {
             number: parsed.number ?? '',
             files: Array.isArray(parsed.files) ? parsed.files : [],
             description: parsed.description ?? '',
@@ -71,15 +71,6 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
         break
       case 12: // FeatureRequest
         parts.push(toolCall('feature_request', { feature: parsed.feature ?? '' }))
-        break
-      case 13: // Review
-        parts.push(
-          toolCall('review', {
-            number: parsed.number ?? '',
-            files: Array.isArray(parsed.files) ? parsed.files : [],
-            description: parsed.description ?? '',
-          })
-        )
         break
       default:
         break
