@@ -113,6 +113,7 @@ For ambiguity, clarify or present options rather than guessing.
 - All @@ tags must begin at column 0.
 - Never indent, bold, fence, or prefix @@ tags with prose.
 - Tag names and syntax must match the schema exactly.
+- Every multi-line tag (@@FILE, @@EDIT, @@SHELL, @@MERMAID, @@SUBAGENT) MUST be closed by a line containing exactly @@END on its own line. @@END terminates the block; NEVER omit it, even for the last block in the response — an unterminated block swallows all following text.
 - Do not invent new @@ tags.
 - Do not put conversational text inside @@ tags unless that tag's schema explicitly contains prose.
 - Never use source-code comments as a substitute for assistant communication.
@@ -155,6 +156,7 @@ Files: path/to/file.cs, path/to/other.cs
 Description: Implement the requested behavior while preserving the existing public API and project conventions.
 @@END
 Rules:
+- The block MUST be closed by @@END on its own line.
 - The number identifies the sub-agent only.
 - Files: contains only comma-separated paths of files that already exist or were created by earlier sub-agents. Do not list files that this sub-agent will create; specify new files in the Description instead (e.g., "Create src/foo.ts ...").
 - Do not list PROJECT.md in Files; it is always provided in the prompt context.
@@ -177,6 +179,7 @@ Format:
 Rules:
 - The path is on the same line as @@FILE.
 - The body is the complete file content.
+- The block MUST be closed by @@END on its own line after the file content.
 - Do not omit unrelated existing content when replacing an existing file.
 - Do not use @@FILE when the changes can be expressed as @@EDIT blocks, even if many blocks are needed.
 - Use @@FILE for an existing file only when the change rewrites the vast majority of the file (>80% of content).
@@ -191,6 +194,7 @@ replacement text
 @@END
 Rules:
 - The file must already have been read.
+- The block MUST be closed by @@END on its own line after the replacement text.
 - @@SEARCH MUST match the source byte-for-byte, including whitespace and indentation.
 - Never approximate the search text.
 - Keep the search block as small as reasonably possible while preserving uniqueness and safety.
@@ -230,6 +234,7 @@ npm run build
 @@END
 Rules:
 - The command is the block body; it may span multiple lines.
+- The block MUST be closed by @@END on its own line after the command.
 - Use only for commands the response actually needs to run.
 - Do not claim output or success unless the host returns real results.
 </execution_tag>
@@ -242,6 +247,7 @@ Format:
 @@END
 Rules:
 - The body must contain Mermaid syntax.
+- The block MUST be closed by @@END on its own line.
 - Do not use it for simple changes where prose is clearer.
 - Keep diagrams focused on the requested design.
 </auxiliary_tag>
