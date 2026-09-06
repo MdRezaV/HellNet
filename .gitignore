@@ -18,3 +18,22 @@ src/backend/wwwroot/
 # OS
 .DS_Store
 Thumbs.db
+
+# Sandbox /dev/null stand-ins (recreated by Claude Code sandbox on each shell)
+.bashrc
+.bash_profile
+.profile
+.zshrc
+.zprofile
+.gitconfig
+.gitmodules
+.mcp.json
+.ripgreprc
+.vscode
+.claude/
+src/.mcp.json
+src/frontend/.mcp.json
+src/frontend/.claude/
+
+# tsc emit for vite.config.ts
+vite.config.d.ts
