@@ -1,5 +1,6 @@
 using System.Collections.Concurrent;
 using System.Text;
+using System.Text.RegularExpressions;
 using Hell.Backend.Models;
 
 namespace Hell.Backend.Services;
@@ -376,6 +377,115 @@ public class FileSystemService
         }
 
         return result;
+    }
+
+    /// <summary>
+    ///     Resolves a list of relative paths and glob patterns against the workspace tree into concrete
+    ///     relative file paths. Non-glob entries pass through unchanged; globs expand to matching files
+    ///     (or stay as-is when nothing matches so the request remains visible).
+    /// </summary>
+    public List<string> ExpandGlobs(string workspaceRoot, IEnumerable<string> patterns)
+    {
+        List<string> allFiles = FlattenFiles(ReadDirectoryTree(workspaceRoot, workspaceRoot), workspaceRoot);
+
+        var result = new List<string>();
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+
+        foreach (string pattern in patterns)
+        {
+            string normalized = pattern.Replace('\\', '/');
+            if (string.IsNullOrWhiteSpace(normalized)) continue;
+
+            if (!HasGlobMeta(normalized))
+            {
+                if (seen.Add(normalized)) result.Add(normalized);
+                continue;
+            }
+
+            Regex regex = GlobToRegex(normalized);
+            var matched = new List<string>();
+            foreach (string file in allFiles)
+                if (regex.IsMatch(file) && seen.Add(file))
+                    matched.Add(file);
+
+            if (matched.Count > 0)
+                result.AddRange(matched.Order(StringComparer.Ordinal));
+            else if (seen.Add(normalized))
+                result.Add(normalized);
+        }
+
+        return result;
+    }
+
+    private static List<string> FlattenFiles(List<FileNode> nodes, string workspaceRoot)
+    {
+        var files = new List<string>();
+        foreach (FileNode node in nodes)
+        {
+            if (node.Type == "directory")
+            {
+                if (node.Children is { Count: > 0 })
+                    files.AddRange(FlattenFiles(node.Children, workspaceRoot));
+            }
+            else
+            {
+                string rel = Path.GetRelativePath(workspaceRoot, node.Path).Replace('\\', '/');
+                if (!string.IsNullOrEmpty(rel) && !rel.StartsWith(".."))
+                    files.Add(rel);
+            }
+        }
+        return files;
+    }
+
+    private static bool HasGlobMeta(string path)
+    {
+        return path.Contains('*') || path.Contains('?');
+    }
+
+    private static Regex GlobToRegex(string pattern)
+    {
+        var sb = new StringBuilder("^");
+        int i = 0;
+        while (i < pattern.Length)
+        {
+            char c = pattern[i];
+            if (c == '*')
+            {
+                if (i + 1 < pattern.Length && pattern[i + 1] == '*')
+                {
+                    if (i + 2 < pattern.Length && pattern[i + 2] == '/')
+                    {
+                        // **/ matches zero or more directory levels
+                        sb.Append("(?:[^/]+/)*");
+                        i += 3;
+                    }
+                    else
+                    {
+                        // trailing ** matches everything below
+                        sb.Append(".*");
+                        i += 2;
+                    }
+                }
+                else
+                {
+                    // * matches within one path segment
+                    sb.Append("[^/]*");
+                    i += 1;
+                }
+            }
+            else if (c == '?')
+            {
+                sb.Append("[^/]");
+                i += 1;
+            }
+            else
+            {
+                sb.Append(Regex.Escape(c.ToString()));
+                i += 1;
+            }
+        }
+        sb.Append('$');
+        return new Regex(sb.ToString(), RegexOptions.Compiled);
     }
 
     public static bool IsBinaryFile(string fullPath)

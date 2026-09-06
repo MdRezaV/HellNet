@@ -1288,11 +1288,37 @@ export const SubAgentBlock = memo(function SubAgentBlock({
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
 
+  const [resolvedFiles, setResolvedFiles] = useState<string[] | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    setResolvedFiles(null)
+    if (!workspaceId || files.length === 0) {
+      setResolvedFiles(files)
+      return
+    }
+    apiPost<{ paths: string[] }>('/workspace/fs/expand-paths', {
+      WorkspaceId: workspaceId,
+      Patterns: files
+    })
+      .then((r) => {
+        if (!cancelled) setResolvedFiles(r.paths)
+      })
+      .catch(() => {
+        if (!cancelled) setResolvedFiles(files)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [workspaceId, files])
+
+  const displayFiles = useMemo(() => resolvedFiles ?? files, [resolvedFiles, files])
+
   const buildMessage = useCallback(async (): Promise<string> => {
     if (!workspaceId) return description
 
     const results = await Promise.all(
-      files.map(async (file) => {
+      displayFiles.map(async (file) => {
         try {
           const result = await apiPost<{ exists: boolean }>('/workspace/fs/file-exists', {
             WorkspaceId: workspaceId,
@@ -1306,8 +1332,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
     )
 
     const missing = results.filter((r) => !r.exists).map((r) => r.file)
-    return missing.length === 0 ? description : `Files: ${missing.join(', ')}\n${description}`
-  }, [workspaceId, files, description])
+    return missing.length === 0 ? description : `Files: ${JSON.stringify(missing)}\n${description}`
+  }, [workspaceId, displayFiles, description])
 
   const handleCopy = useCallback(async (): Promise<void> => {
     const message = await buildMessage()
@@ -1325,7 +1351,7 @@ export const SubAgentBlock = memo(function SubAgentBlock({
       window.dispatchEvent(
         new CustomEvent('sub-agent-run', {
           detail: {
-            files,
+            files: displayFiles,
             description: message,
             taskId,
             subContextId: result.subContextId ?? null,
@@ -1336,7 +1362,7 @@ export const SubAgentBlock = memo(function SubAgentBlock({
     } catch (e) {
       console.error('Failed to run sub-agent:', e)
     }
-  }, [workspaceId, blockId, files, buildMessage, taskId])
+  }, [workspaceId, blockId, displayFiles, buildMessage, taskId])
 
   const run = useRunRegistration(handleRun, blockId != null ? `sub-agent:${blockId}` : undefined, blockId != null)
 
@@ -1348,8 +1374,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
             <ListChecks size={12} />
             SUB-AGENT {taskId}
           </span>
-          <span className="md-sub-agent-file-count" title={files.join(', ')}>
-            {files.length} file{files.length !== 1 ? 's' : ''}
+          <span className="md-sub-agent-file-count" title={displayFiles.join(', ')}>
+            {displayFiles.length} file{displayFiles.length !== 1 ? 's' : ''}
           </span>
         </div>
         <div className="md-file-header-actions">
@@ -1369,8 +1395,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
         </div>
       </div>
       <div className="md-sub-agent-files-list">
-        {files.length > 0 ? (
-          files.map((f, i) => (
+        {displayFiles.length > 0 ? (
+          displayFiles.map((f, i) => (
             <span key={i} className="md-sub-agent-file-chip" title={f}>
               <FilePathDisplay path={f} />
             </span>

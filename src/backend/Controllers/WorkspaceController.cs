@@ -580,6 +580,25 @@ public static class WorkspaceController
             }
         });
 
+        fsGroup.MapPost("/expand-paths", async (HttpRequest request, FileSystemService fs, WorkspaceService ws, ILoggerFactory loggerFactory) =>
+        {
+            try
+            {
+                var body = await MessagePackHelper.ReadAsync<ExpandPathsRequest>(request);
+                if (body.WorkspaceId <= 0 || body.Patterns == null || body.Patterns.Count == 0)
+                    return Results.BadRequest("Invalid workspaceId or patterns");
+                string? workspacePath = await ws.GetWorkspacePath(body.WorkspaceId);
+                if (workspacePath == null) return Results.NotFound();
+                List<string> paths = fs.ExpandGlobs(workspacePath, body.Patterns);
+                return MessagePackHelper.Result(new { paths });
+            }
+            catch (Exception ex)
+            {
+                loggerFactory.CreateLogger("WorkspaceController").LogError(ex, "Failed to expand paths");
+                return Results.StatusCode(500);
+            }
+        });
+
         fsGroup.MapPost("/browse", async (HttpRequest request, ILoggerFactory loggerFactory) =>
         {
             try
@@ -670,6 +689,8 @@ public static class WorkspaceController
     public record CountLinesRequest(long WorkspaceId, List<string> RelativePaths);
 
     public record FileExistsRequest(long WorkspaceId, string RelativePath);
+
+    public record ExpandPathsRequest(long WorkspaceId, List<string> Patterns);
 
     public record BrowseRequest(string? Path = null);
 }

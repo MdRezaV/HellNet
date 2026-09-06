@@ -408,9 +408,7 @@ public class OutputParserService
             if (!inDescription && line.TrimStart().StartsWith("Files:", StringComparison.OrdinalIgnoreCase))
             {
                 string filesStr = line.TrimStart()["Files:".Length..].Trim();
-                files = filesStr.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
-                    .Select(NormalizePath)
-                    .ToList();
+                files = ParseFileList(filesStr, result);
             }
             else if (!inDescription && line.TrimStart().StartsWith("Description:", StringComparison.OrdinalIgnoreCase))
             {
@@ -431,6 +429,33 @@ public class OutputParserService
 
         result.Blocks.Add(new ContentBlockInput(ContentBlockType.SubAgent, data, searchText));
         return nextIndex;
+    }
+
+    private static List<string> ParseFileList(string value, ParseResult result)
+    {
+        if (value.StartsWith('['))
+        {
+            try
+            {
+                List<string>? parsed = JsonSerializer.Deserialize<List<string>>(value);
+                if (parsed != null)
+                {
+                    return [.. parsed
+                        .Where(f => !string.IsNullOrWhiteSpace(f))
+                        .Select(f => NormalizePath(f.Trim()))];
+                }
+            }
+            catch (JsonException)
+            {
+                result.Errors.Add(new ParseError
+                {
+                    Message = "Invalid JSON array in Files: — falling back to comma-separated"
+                });
+            }
+        }
+
+        return [.. value.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries)
+            .Select(NormalizePath)];
     }
 
     // ── @@SHELL ──────────────────────────────────────────────────────

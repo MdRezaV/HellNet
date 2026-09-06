@@ -152,13 +152,14 @@ Rules:
 @@SUBAGENT — Defines one implementation sub-agent for the planning system.
 Format:
 @@SUBAGENT 1
-Files: path/to/file.cs, path/to/other.cs
+Files: ["src/foo.ts", "src/bar/*.ts"]
 Description: Implement the requested behavior while preserving the existing public API and project conventions.
 @@END
 Rules:
 - The block MUST be closed by @@END on its own line.
 - The number identifies the sub-agent only.
-- Files: contains only comma-separated paths of files that already exist or were created by earlier sub-agents. Do not list files that this sub-agent will create; specify new files in the Description instead (e.g., "Create src/foo.ts ...").
+- Files: is a JSON array of strings on a single line. Each string is either an exact relative path or a glob pattern: * matches file names within one directory segment (e.g. "src/foo/*.ts"), ** matches across directories (e.g. "src/**/*.test.ts"). List only paths and globs — never prose, comments, or parentheticals inside the array.
+- Files: contains only paths or globs matching files that already exist or were created by earlier sub-agents. Do not list files that this sub-agent will create; specify new files in the Description instead (e.g., "Create src/foo.ts ...").
 - Do not list PROJECT.md in Files; it is always provided in the prompt context.
 - The description must be complete and understandable by itself.
 - Do not refer to another sub-agent by number.

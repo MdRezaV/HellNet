@@ -53,9 +53,9 @@ export function buildRawTextFromBlocks(blocks: RawBlock[]): string {
         parts.push(`@@INCLUDE ${parsed.path ?? ''}`)
         break
       case 11: { // SubAgent
-        const files = Array.isArray(parsed.files) ? (parsed.files as string[]).join(', ') : ''
+        const files = Array.isArray(parsed.files) ? (parsed.files as string[]) : []
         parts.push(
-          `@@SUBAGENT ${parsed.number ?? ''}\nFiles: ${files}\nDescription: ${parsed.description ?? ''}\n@@END`
+          `@@SUBAGENT ${parsed.number ?? ''}\nFiles: ${JSON.stringify(files)}\nDescription: ${parsed.description ?? ''}\n@@END`
         )
         break
       }
