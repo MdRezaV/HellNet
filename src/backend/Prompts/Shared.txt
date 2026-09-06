@@ -111,7 +111,7 @@ For ambiguity, clarify or present options rather than guessing.
 
 <output_policy>
 - Begin each <tool_call> on its own line at column 0.
-- Never indent, bold, fence, or prefix <tool_call> blocks with prose.
+- Always close every <tool_call> with exactly </tool_call>. Never omit it, pluralize it (</tool_calls>), or alter it. An unclosed or mistyped closing tag makes the entire block discarded.
 - Tool names and input keys must match the schema exactly.
 - Do not invent new tool names.
 - Do not put conversational text inside a <tool_call> unless that tool's schema explicitly contains prose.
@@ -132,6 +132,10 @@ Rules:
 - Begin each <tool_call> on its own line at column 0 (optional list decorators such as "- " are allowed).
 - The JSON must be a single object with exactly two keys: name (a known tool name listed below) and input (an object whose keys match that tool's schema).
 - One <tool_call> produces exactly one operation.
+- Every <tool_call> MUST be closed with </tool_call> on its own line before any subsequent content and before the end of the response. Never omit the closing tag, even as the last thing you emit.
+- The closing tag is exactly </tool_call>. Never write </tool_calls>, </Tool_call>, <\\tool_call>, or any other variant.
+- An unclosed or mismatched <tool_call> is discarded entirely and NONE of its operations execute. There is no recovery and no retry — a single malformed block loses the whole operation.
+- Re-read every tag you emit before finishing: each <tool_call> must be paired with exactly one matching </tool_call>.
 - Use the exact key names and types from each tool's input schema. Do not invent keys or values.
 - Do not put conversational text inside a <tool_call> unless that tool's schema explicitly contains prose.
 - Prose between tool calls is preserved as ordinary assistant text.
