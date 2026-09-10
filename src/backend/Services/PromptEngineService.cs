@@ -87,9 +87,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
+        // AGENTS.md is always included, regardless of feature flags
+        string? agentsMdBody = null;
+        FileReadResult agentsMdResult = await fileSystemService.ReadFileContentAsync(workspace, "AGENTS.md");
+        if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
+
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
-        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, userMessage, shellResults);
+        string contextSection = FormatContext(environment, projectMdBody, agentsMdBody, dirStructure, files, userMessage, shellResults);
         var data = new Dictionary<string, object> { ["Context"] = contextSection };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
@@ -182,8 +187,13 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
+        // AGENTS.md is always included, regardless of feature flags
+        string? agentsMdBody = null;
+        FileReadResult agentsMdResult = await fileSystemService.ReadFileContentAsync(workspacePath, "AGENTS.md");
+        if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
+
         string environment = BuildEnvironmentInfo();
-        string contextSection = FormatContext(environment, projectMdBody, dirStructure, files, "", null);
+        string contextSection = FormatContext(environment, projectMdBody, agentsMdBody, dirStructure, files, "", null);
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, 0);
@@ -458,12 +468,20 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return entries.Count == 0 ? null : string.Join("\n\n", entries);
     }
 
-    private static string FormatContext(string? environment, string? projectMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
+    private static string FormatContext(string? environment, string? projectMd, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
     {
         var sb = new StringBuilder();
 
         if (!string.IsNullOrWhiteSpace(environment))
             sb.Append(environment);
+
+        if (!string.IsNullOrWhiteSpace(agentsMd))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append("<agents_md>\n");
+            sb.Append(agentsMd);
+            sb.Append("\n</agents_md>");
+        }
 
         if (!string.IsNullOrWhiteSpace(projectMd))
         {
