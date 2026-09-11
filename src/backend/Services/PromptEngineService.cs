@@ -79,11 +79,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             dirStructure = FileSystemService.FormatTreeText(tree);
         }
 
-        // PROJECT.md based on feature flag
+        // Project rules file (CLAUDE.md when present, otherwise PROJECT.md) based on feature flag
+        string projectRulesFile = fileSystemService.FileExists(workspace, "CLAUDE.md") ? "CLAUDE.md" : "PROJECT.md";
+        string projectRulesTag = projectRulesFile == "CLAUDE.md" ? "claude_md" : "project_md";
+
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
         {
-            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspace, "PROJECT.md");
+            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspace, projectRulesFile);
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
@@ -94,8 +97,13 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
-        string contextSection = FormatContext(environment, projectMdBody, agentsMdBody, dirStructure, files, userMessage, shellResults);
-        var data = new Dictionary<string, object> { ["Context"] = contextSection };
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, userMessage, shellResults);
+        var data = new Dictionary<string, object>
+        {
+            ["Context"] = contextSection,
+            ["ProjectRulesFile"] = projectRulesFile,
+            ["ProjectRulesTag"] = projectRulesTag
+        };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
 
@@ -179,10 +187,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             dirStructure = FileSystemService.FormatTreeText(tree);
         }
 
+        // Project rules file (CLAUDE.md when present, otherwise PROJECT.md) based on feature flag
+        string projectRulesFile = fileSystemService.FileExists(workspacePath, "CLAUDE.md") ? "CLAUDE.md" : "PROJECT.md";
+        string projectRulesTag = projectRulesFile == "CLAUDE.md" ? "claude_md" : "project_md";
+
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
         {
-            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspacePath, "PROJECT.md");
+            FileReadResult projectMdResult = await fileSystemService.ReadFileContentAsync(workspacePath, projectRulesFile);
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content))
                 projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
@@ -193,7 +205,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
 
         string environment = BuildEnvironmentInfo();
-        string contextSection = FormatContext(environment, projectMdBody, agentsMdBody, dirStructure, files, "", null);
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, "", null);
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, 0);
@@ -201,7 +213,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         PromptTemplate? template = FindPromptTemplate(mode.Prompts, 0);
         if (template == null) return (null, 0);
 
-        var data = new Dictionary<string, object> { ["Context"] = contextSection };
+        var data = new Dictionary<string, object>
+        {
+            ["Context"] = contextSection,
+            ["ProjectRulesFile"] = projectRulesFile,
+            ["ProjectRulesTag"] = projectRulesTag
+        };
         var settings = new RenderSettings();
         string prompt = await _stubble.RenderAsync(template.Template, data, settings);
 
@@ -468,7 +485,7 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return entries.Count == 0 ? null : string.Join("\n\n", entries);
     }
 
-    private static string FormatContext(string? environment, string? projectMd, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
+    private static string FormatContext(string? environment, string? projectMd, string projectRulesTag, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
     {
         var sb = new StringBuilder();
 
@@ -486,9 +503,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (!string.IsNullOrWhiteSpace(projectMd))
         {
             if (sb.Length > 0) sb.Append("\n\n");
-            sb.Append("<project_md>\n");
+            sb.Append('<').Append(projectRulesTag).Append(">\n");
             sb.Append(projectMd);
-            sb.Append("\n</project_md>");
+            sb.Append("\n</").Append(projectRulesTag).Append('>');
         }
 
         if (!string.IsNullOrWhiteSpace(dirStructure))

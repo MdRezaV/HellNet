@@ -65,7 +65,7 @@ public enum FeatureFlags
     /// <summary>Directory structure tree is included in prompt context.</summary>
     DirectoryStructure = 1 << 0,
 
-    /// <summary>PROJECT.md content is injected into prompts.</summary>
+    /// <summary>Project rules file (CLAUDE.md when present, otherwise PROJECT.md) content is injected into prompts.</summary>
     ProjectMd = 1 << 1,
 
     /// <summary>All known features enabled.</summary>

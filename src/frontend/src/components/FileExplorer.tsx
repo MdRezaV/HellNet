@@ -298,7 +298,7 @@ function filterTree(nodes: FileNode[], q: string, contentMatches?: Set<string>):
 
 const FEATURES: Array<{ bit: number; label: string }> = [
   { bit: 1, label: 'Dir Structure' },
-  { bit: 2, label: 'Project.md' },
+  { bit: 2, label: 'Claude.md / Project.md' },
 ]
 
 export interface FileExplorerHandle {
