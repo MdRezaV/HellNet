@@ -123,9 +123,47 @@ Description: Implement the requested behavior while preserving existing conventi
 
 - `number` is required and must be an integer; otherwise an `Invalid @@SUBAGENT number`
   error is recorded.
-- A `Files:` line is comma-separated and each path is normalized.
+- A `Files:` line is a comma-separated list on a single line; each path is normalized.
+  Never use JSON arrays, brackets, or quotes here. Each entry is an exact relative path
+  or a glob (`*` one segment, `**` recursive). Use complete file names with extensions —
+  never truncated fragments like `backend/Services/.cs`. (A legacy `[...]` JSON form
+  still parses for backwards compatibility, but must not be emitted.)
 - A `Description:` line begins the description; all following lines are appended to it.
 - The payload keys are `number`, `files`, and `description`.
+
+Planning and Automatic-planning responses write the plan to `docs/plan_<kebab-topic>.md`
+via `@@FILE` in the same response, then fan out `@@SUBAGENT` blocks:
+
+```text
+@@FILE docs/plan_token-refresh.md
+## Context
+...
+## Plan
+...
+## Tasks
+- [ ] Task 1: backend token refresh
+- [ ] Task 2: frontend retry wiring
+@@END
+@@SUBAGENT 1
+Files: docs/plan_token-refresh.md, src/backend/Auth/*.cs
+Description: Read docs/plan_token-refresh.md, then do Task 1 (backend token refresh). ...
+@@END
+```
+
+- Every planning sub-agent lists the plan file FIRST in `Files:`, followed by only
+  existing files/globs the task needs. New files to create are named in `Description`,
+  never in `Files:`.
+- Every `Description:` names the plan file explicitly, plus the task brief and
+  done-criteria. It starts with a role label when relevant: `EXPLORE AGENT ONLY`
+  (explore via `@@INCLUDE`/`@@FEATURE`, append findings to the plan file via `@@EDIT`,
+  may ask questions, no product edits), `PLAN AGENT` (consolidate findings into the
+  plan, then emit further `@@SUBAGENT`s), or nothing/`IMPLEMENT AGENT` (execute one
+  task as the smallest complete change).
+- For complex problems the planner writes a partial plan (only what is known, plus
+  `## Open Questions`) and emits EXPLORE/PLAN agents instead of implementers; simple
+  problems get the full plan plus implementers directly.
+- The frontend round-trip serializer (`buildRawTextFromBlocks`) emits this same
+  comma-separated shape, so copy/round-trip stays in agreement with the parser.
 
 ### `@@SHELL`
 
@@ -195,6 +233,10 @@ Emits a `FeatureRequest` block with `{ "feature": "..." }` and adds the name to
 ```text
 @@COMMIT Add output format documentation
 ```
+
+Single line only: the message goes inline on the same line. `@@COMMIT` takes no body
+and MUST NOT be followed by `@@END` — a stray `@@END` after it is a parse error
+(`Unexpected @@END outside of a valid block context`).
 
 Sets `ParseResult.CommitMessage` and emits a `Commit` block. If multiple `@@COMMIT` tags
 appear, each block is kept but `CommitMessage` reflects the last one.

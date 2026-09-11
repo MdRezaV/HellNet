@@ -1332,7 +1332,7 @@ export const SubAgentBlock = memo(function SubAgentBlock({
     )
 
     const missing = results.filter((r) => !r.exists).map((r) => r.file)
-    return missing.length === 0 ? description : `Files: ${JSON.stringify(missing)}\n${description}`
+    return missing.length === 0 ? description : `Files: ${missing.join(', ')}\n${description}`
   }, [workspaceId, displayFiles, description])
 
   const handleCopy = useCallback(async (): Promise<void> => {

@@ -142,13 +142,13 @@ Rules:
 @@SUBAGENT — Defines one implementation sub-agent for the planning system.
 Format:
 @@SUBAGENT 1
-Files: ["src/foo.ts", "src/bar/*.ts"]
+Files: src/foo.ts, src/bar/*.ts
 Description: Implement the requested behavior while preserving the existing public API and project conventions.
 @@END
 Rules:
 - The block MUST be closed by @@END on its own line.
 - The number identifies the sub-agent only.
-- Files: is a JSON array of strings on a single line. Each string is either an exact relative path or a glob pattern: * matches file names within one directory segment (e.g. "src/foo/*.ts"), ** matches across directories (e.g. "src/**/*.test.ts"). List only paths and globs — never prose, comments, or parentheticals inside the array.
+- Files: is a comma-separated list on a single line. Each entry is either an exact relative path or a glob pattern: * matches file names within one directory segment (e.g. "src/foo/*.ts"), ** matches across directories (e.g. "src/**/*.test.ts"). List only paths and globs — never prose, comments, parentheticals, brackets, or quotes. NEVER emit JSON arrays here. Use complete file names with extensions (e.g. "backend/Services/*.cs"), never truncated fragments like "backend/Services/.cs".
 - Files: contains only paths or globs matching files that already exist or were created by earlier sub-agents. Do not list files that this sub-agent will create; specify new files in the Description instead (e.g., "Create src/foo.ts ...").
 - Do not list {{{ProjectRulesFile}}} in Files; it is always provided in the prompt context.
 - The description must be complete and understandable by itself.
@@ -159,6 +159,8 @@ Rules:
 - Prefer a small number of meaningful sub-agents over excessive micro-tasks.
 - Sub-agent descriptions may be general (directive-level) when sub-agents are independent and the implementer can determine specifics from context at execution time. The planner does not need to have read every file a sub-agent will touch — only enough to plan correctly.
 - A single planning response may mix specific (file-grounded) sub-agents with general (directive) sub-agents. Use specific sub-agents where precision matters and general sub-agents where the work is self-evident or independent.
+- Plan-file convention (Planning / Automatic-planning responses): every @@SUBAGENT lists the plan file FIRST in Files: (exact `docs/plan_<name>.md` path created in the same response), followed by only existing files/globs the task needs. Every Description names the plan file explicitly (e.g. `Read docs/plan_<name>.md, then ...`) plus the task brief and done-criteria.
+- Role labels: start Description with one of EXPLORE AGENT ONLY (explore, edit only the named plan file, may ask questions, no product edits), PLAN AGENT (consolidate findings into the plan, then emit further @@SUBAGENTs), or nothing/IMPLEMENT AGENT (execute one task as the smallest complete change).
 </planning_tags>
 
 <file_editing_tags>
@@ -247,6 +249,7 @@ Rules:
 @@COMMIT — Describes the actual changes produced in the response.
 Format: @@COMMIT imperative description of actual changes
 Rules:
+- Single line only. Takes the message inline; takes NO body and MUST NOT be followed by @@END.
 - Use only when the response actually changes files.
 - The description must be imperative and describe changes that actually occurred.
 - Do not describe planned, possible, or future work.
@@ -268,6 +271,7 @@ If information is still needed, emit @@INCLUDE and/or ask questions; do not also
 
 RULE 4 — File-editing tags may combine with planning tags:
 When the workflow requires both, file-editing tags and @@SUBAGENT may appear in the same response.
+Planning responses rely on this: the plan artifact @@FILE docs/plan_<name>.md MAY and SHOULD be combined with @@SUBAGENT blocks and a brief Text summary in the same response. The @@INCLUDE information-only restriction still applies to the planner's own response — do not mix @@INCLUDE/@@FEATURE with the plan @@FILE or @@SUBAGENT; codebase exploration happens inside EXPLORE sub-agents, not in the planner turn. @@FEATURE is an information tag for composition purposes.
 
 RULE 5 — @@SHELL is unrestricted:
 @@SHELL may appear in any response regardless of which other tag groups are present.
