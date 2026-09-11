@@ -1379,6 +1379,7 @@ public class ChatContextService
             return blockType switch
             {
                 ContentBlockType.ShellCommand => JsonSerializer.Deserialize<ShellCommandBlock>(data, BlockJsonOptions),
+                ContentBlockType.Commit => JsonSerializer.Deserialize<CommitBlock>(data, BlockJsonOptions),
                 ContentBlockType.Include => JsonSerializer.Deserialize<IncludeBlock>(data, BlockJsonOptions),
                 ContentBlockType.SubAgent => JsonSerializer.Deserialize<SubAgentBlock>(data, BlockJsonOptions),
                 ContentBlockType.FeatureRequest => JsonSerializer.Deserialize<FeatureBlock>(data, BlockJsonOptions),

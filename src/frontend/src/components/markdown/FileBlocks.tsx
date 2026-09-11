@@ -22,7 +22,7 @@ import { useCopyToClipboard } from '@/hooks/useCopyToClipboard.ts'
 import { useScrollSync } from '@/hooks/useScrollSync.ts'
 import { useFileContent } from '@/hooks/useFileContent.ts'
 import { useWorkspace } from '../../WorkspaceContext'
-import { getLanguageFromPath } from '@/utils/markdownLanguages.ts'
+import { getLanguageFromPath, trimDisplayEdges } from '@/utils/markdownLanguages.ts'
 import {
   invalidateFileContentCache
 } from '@/utils/fileApply.ts'
@@ -207,9 +207,12 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
 
   const language = useMemo(() => getLanguageFromPath(path), [path])
 
+  const trimmedOldCode = useMemo(() => trimDisplayEdges(oldCode), [oldCode])
+  const trimmedNewCode = useMemo(() => trimDisplayEdges(newCode), [newCode])
+
   const { oldHighlights, newHighlights } = useMemo(
-    () => computeLineDiff(oldCode, newCode),
-    [oldCode, newCode]
+    () => computeLineDiff(trimmedOldCode, trimmedNewCode),
+    [trimmedOldCode, trimmedNewCode]
   )
 
   const handleCopyOld = useCallback(async (): Promise<void> => {
@@ -373,7 +376,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </div>
           <div ref={leftRef} className="md-file-code md-file-diff-code">
             <LinesDisplay
-              code={oldCode}
+              code={trimmedOldCode}
               language={language}
               onScroll={handleLeftScroll}
               isStreaming={isStreaming}
@@ -400,7 +403,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </div>
           <div ref={rightRef} className="md-file-code md-file-diff-code">
             <LinesDisplay
-              code={newCode}
+              code={trimmedNewCode}
               language={language}
               onScroll={handleRightScroll}
               isStreaming={isStreaming}
@@ -772,8 +775,9 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const isVerifyInvalid = effectiveVerifyState === 2
-  const hasBlockContent = blockContent != null && blockContent !== ''
-  const displayContent = blockContent ?? ''
+  const rawContent = blockContent ?? ''
+  const displayContent = useMemo(() => trimDisplayEdges(rawContent), [rawContent])
+  const hasBlockContent = displayContent !== ''
 
   const handleCopy = useCallback(async (): Promise<void> => {
     if (!displayContent || isBinary) return
@@ -1031,6 +1035,7 @@ export const FileBlock = memo(function FileBlock({
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
+  const displayCode = useMemo(() => trimDisplayEdges(code), [code])
 
   const handleCopy = useCallback(async (): Promise<void> => {
     await copy(code)
@@ -1202,7 +1207,7 @@ export const FileBlock = memo(function FileBlock({
         </div>
       </div>
       <div className="md-file-code">
-        <LinesDisplay code={code} language={language} isStreaming={isStreaming} />
+        <LinesDisplay code={displayCode} language={language} isStreaming={isStreaming} />
       </div>
     </div>
   )

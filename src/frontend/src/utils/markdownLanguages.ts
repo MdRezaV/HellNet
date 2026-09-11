@@ -91,6 +91,15 @@ function codeFingerprint(code: string): string {
   return `${code.length}:${(h >>> 0).toString(36)}`
 }
 
+export function trimDisplayEdges(code: string): string {
+  const lines = code.split('\n')
+  let start = 0
+  while (start < lines.length && lines[start].trim() === '') start++
+  let end = lines.length
+  while (end > start && lines[end - 1].trim() === '') end--
+  return lines.slice(start, end).join('\n')
+}
+
 export function detectLanguage(code: string): string {
   // Skip expensive hljs auto-detection for tiny snippets — they are almost
   // always incomplete tokens arriving during streaming.

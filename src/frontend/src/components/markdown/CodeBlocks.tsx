@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { Check, Copy, GitCommit, Play, Terminal } from 'lucide-react'
+import { Braces, Check, Copy, GitCommit, Play, Terminal } from 'lucide-react'
 
 const catppuccinPrism: Record<string, CSSProperties> = {
   'code[class*="language-"]': {
@@ -62,6 +62,7 @@ import { useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
 import { useWorkspace } from '../../WorkspaceContext'
 import { apiPost } from '@/utils/apiClient'
+import { trimDisplayEdges } from '@/utils/markdownLanguages.ts'
 
 function dedentCode(code: string): string {
   const lines = code.split('\n')
@@ -101,7 +102,7 @@ export const LinesDisplay = memo(function LinesDisplay({
   isStreaming?: boolean
   lineHighlights?: LineHighlight[]
 }): React.JSX.Element {
-  const dedentedCode = useMemo(() => dedentCode(code), [code])
+  const dedentedCode = useMemo(() => trimDisplayEdges(dedentCode(code)), [code])
   const lines = useMemo(() => dedentedCode.split('\n'), [dedentedCode])
   const hasSyntax = useMemo(() => language && language !== 'text', [language])
   const gutterRef = useRef<HTMLDivElement>(null)
@@ -191,9 +192,9 @@ export const CommandBlock = memo(function CommandBlock({
 }): React.JSX.Element {
   const { workspaceId } = useWorkspace()
   const { beginTask, endTask } = useLoading()
-  const memoizedCode = useMemo(() => dedentCode(code), [code])
+  const memoizedCode = useMemo(() => trimDisplayEdges(dedentCode(code)), [code])
   const [executed, setExecuted] = useState(initialExecuted)
-  const [output, setOutput] = useState(initialOutput)
+  const [output, setOutput] = useState(() => trimDisplayEdges(initialOutput))
   const [running, setRunning] = useState(false)
 
   const handleRun = useCallback(async (): Promise<void> => {
@@ -210,7 +211,7 @@ export const CommandBlock = memo(function CommandBlock({
       if (data) {
         try {
           const parsed = JSON.parse(data) as { output?: unknown }
-          if (typeof parsed.output === 'string') setOutput(parsed.output)
+          if (typeof parsed.output === 'string') setOutput(trimDisplayEdges(parsed.output))
         } catch {
           // ignore malformed block data
         }
@@ -227,37 +228,45 @@ export const CommandBlock = memo(function CommandBlock({
   const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 
   return (
-    <div className="md-command-block">
-      <div className="md-command-header">
-        <span className="md-command-label">
-          <Terminal size={12} />
-          Command
-        </span>
-        <button
-          type="button"
-          className="md-command-run"
-          onClick={run}
-          disabled={running}
-          title={running ? 'Command running…' : executed ? 'Command executed' : 'Run command'}
-        >
-          {running ? (
-            <span>Running…</span>
-          ) : executed ? (
-            <>
-              <Check size={12} />
-              <span>Executed</span>
-            </>
-          ) : (
-            <>
-              <Play size={12} />
-              <span>Run</span>
-            </>
-          )}
-        </button>
+    <div className="md-file-block md-command-block">
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label command">
+            <Terminal size={12} />
+            Command
+          </span>
+        </div>
+        <div className="md-file-header-actions">
+          <button
+            type="button"
+            className={`md-file-apply${executed ? ' applied' : ''}`}
+            onClick={run}
+            disabled={running || executed}
+            title={running ? 'Command running…' : executed ? 'Command executed' : 'Run command'}
+          >
+            {running ? (
+              <span>Running…</span>
+            ) : executed ? (
+              <>
+                <Check size={12} />
+                <span>Executed</span>
+              </>
+            ) : (
+              <>
+                <Play size={12} />
+                <span>Run</span>
+              </>
+            )}
+          </button>
+        </div>
       </div>
-      <SyntaxHighlighter language="bash" style={catppuccinPrism} className="md-command-syntax">
-        {memoizedCode}
-      </SyntaxHighlighter>
+      <div className="md-file-code">
+        <div className="md-file-code-scroll">
+          <SyntaxHighlighter language="bash" style={catppuccinPrism} className="md-command-syntax">
+            {memoizedCode}
+          </SyntaxHighlighter>
+        </div>
+      </div>
       {output !== '' && (
         <pre className="md-command-output">
           <code>{output}</code>
@@ -269,40 +278,87 @@ export const CommandBlock = memo(function CommandBlock({
 
 export const CommitBlock = memo(function CommitBlock({
   blockId,
-  code
+  code,
+  initialExecuted = false
 }: {
   blockId?: number
   code: string
+  initialExecuted?: boolean
 }): React.JSX.Element {
   const { copied, copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
-  const handleCopy = useCallback(async (): Promise<void> => {
-    if (!workspaceId || blockId == null) return
+  const { beginTask, endTask } = useLoading()
+  const [executed, setExecuted] = useState(initialExecuted)
+  const [running, setRunning] = useState(false)
+
+  const handleCommit = useCallback(async (): Promise<void> => {
+    if (!workspaceId || blockId == null || running) return
+    setRunning(true)
+    beginTask()
     try {
-      await apiPost('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      const result = await apiPost<{ success: boolean }>('/block/run', { BlockId: blockId, WorkspaceId: workspaceId })
+      if (!result.success) throw new Error('Commit failed')
+      setExecuted(true)
     } catch (e) {
       console.error('Failed to run commit:', e)
+      throw e
+    } finally {
+      setRunning(false)
+      endTask()
     }
-    await copy(code)
-  }, [workspaceId, blockId, code, copy])
+  }, [workspaceId, blockId, running, beginTask, endTask])
 
-  const run = useRunRegistration(handleCopy, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
+  const handleCopy = useCallback(async (): Promise<void> => {
+    await copy(code)
+  }, [copy, code])
+
+  const run = useRunRegistration(handleCommit, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
 
   return (
-    <div className="md-commit-block">
-      <span className="md-commit-text" title={code}>
-        <GitCommit size={14} className="md-commit-icon" />
-        {code}
-      </span>
-      <button
-        type="button"
-        className={`md-commit-copy${copied ? ' copied' : ''}`}
-        onClick={run}
-        title={copied ? 'Copied' : 'Copy commit message'}
-        aria-label={copied ? 'Copied' : 'Copy commit message'}
-      >
-        {copied ? <Check size={12} /> : <Copy size={12} />}
-      </button>
+    <div className="md-file-block md-commit-block">
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label commit">
+            <GitCommit size={12} />
+            Commit
+          </span>
+          <span className="md-commit-text" title={code}>
+            {code}
+          </span>
+        </div>
+        <div className="md-file-header-actions">
+          <button
+            type="button"
+            className={`md-file-copy${copied ? ' copied' : ''}`}
+            onClick={handleCopy}
+            title={copied ? 'Copied' : 'Copy commit message'}
+            aria-label={copied ? 'Copied' : 'Copy commit message'}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+          <button
+            type="button"
+            className={`md-file-apply${executed ? ' applied' : ''}`}
+            onClick={run}
+            disabled={running || executed}
+            title={running ? 'Committing…' : executed ? 'Committed (docs/ excluded)' : 'Stage all except docs/ and commit'}
+          >
+            {running ? (
+              <span>Committing…</span>
+            ) : executed ? (
+              <>
+                <Check size={12} />
+                <span>Committed</span>
+              </>
+            ) : (
+              <>
+                <GitCommit size={12} />
+                <span>Commit</span>
+              </>
+            )}
+          </button>
+        </div>
+      </div>
     </div>
   )
 })
@@ -323,35 +379,46 @@ export const GenericCodeBlock = memo(function GenericCodeBlock({
   const containerRef = useRef<HTMLDivElement>(null)
   const highlightReady = useDeferredHighlighting(deferHeavy, containerRef)
   const showPlain = isStreaming || (deferHeavy && !highlightReady)
-  const memoizedCode = useMemo(() => dedentCode(code), [code])
+  const memoizedCode = useMemo(() => trimDisplayEdges(dedentCode(code)), [code])
 
   const handleCopy = useCallback(async (): Promise<void> => {
     await copy(code)
   }, [copy, code])
 
   return (
-    <div className="md-code-block-wrapper" ref={containerRef}>
-      <div className="md-code-block-top">
-        {showLangLabel && <span className="md-code-lang">{language}</span>}
-        <button
-          type="button"
-          className={`md-code-copy${copied ? ' copied' : ''}`}
-          onClick={handleCopy}
-          title={copied ? 'Copied' : 'Copy code'}
-          aria-label={copied ? 'Copied' : 'Copy code'}
-        >
-          {copied ? <Check size={12} /> : <Copy size={12} />}
-        </button>
+    <div className="md-file-block md-code-block" ref={containerRef}>
+      <div className="md-file-header">
+        <div className="md-file-header-left">
+          <span className="md-file-status-label code">
+            <Braces size={12} />
+            {showLangLabel ? language : 'Code'}
+          </span>
+        </div>
+        <div className="md-file-header-actions">
+          <button
+            type="button"
+            className={`md-file-copy${copied ? ' copied' : ''}`}
+            onClick={handleCopy}
+            title={copied ? 'Copied' : 'Copy code'}
+            aria-label={copied ? 'Copied' : 'Copy code'}
+          >
+            {copied ? <Check size={12} /> : <Copy size={12} />}
+          </button>
+        </div>
       </div>
-      {showPlain ? (
-        <pre className="md-syntax-block md-plain-pre">
-          <code>{memoizedCode}</code>
-        </pre>
-      ) : (
-        <SyntaxHighlighter language={language} style={catppuccinPrism} className="md-syntax-block">
-          {memoizedCode}
-        </SyntaxHighlighter>
-      )}
+      <div className="md-file-code">
+        <div className="md-file-code-scroll">
+          {showPlain ? (
+            <pre className="md-code-plain">
+              <code>{memoizedCode}</code>
+            </pre>
+          ) : (
+            <SyntaxHighlighter language={language} style={catppuccinPrism} className="md-code-syntax">
+              {memoizedCode}
+            </SyntaxHighlighter>
+          )}
+        </div>
+      </div>
     </div>
   )
 })

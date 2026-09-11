@@ -81,51 +81,14 @@
   @apply p-0 bg-transparent rounded-none text-text;
 }
 
-.md-code-block-wrapper {
-  @apply relative my-2.5 min-w-0 overflow-hidden bg-background-mute border border-border-subtle rounded-md transition-colors duration-normal hover:border-ctp-overlay0;
-  content-visibility: auto;
-  contain-intrinsic-size: auto 200px;
-  contain: layout style paint;
-}
-
-.md-code-block-top {
-  @apply absolute top-0 right-0 z-10 flex items-center gap-1.5 p-1.5;
-}
-
-.md-code-lang {
-  @apply text-[10px] font-bold uppercase tracking-wider text-text-faint;
-}
-
-.md-code-copy {
-  @apply inline-flex items-center justify-center p-1 rounded-sm cursor-pointer transition-colors duration-fast;
-  background-color: color-mix(in srgb, var(--ctp-blue) 10%, transparent);
-  color: var(--ctp-blue);
-  border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
-}
-
-.md-code-copy:hover {
-  background-color: color-mix(in srgb, var(--ctp-blue) 20%, transparent);
-  border-color: color-mix(in srgb, var(--ctp-blue) 50%, transparent);
-}
-
-.md-code-copy.copied {
-  background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
-  color: var(--ctp-green);
-  border-color: color-mix(in srgb, var(--ctp-green) 40%, transparent);
-}
-
-.md-code-block-wrapper pre {
-  @apply m-0 min-w-0;
-}
-
 .md-command-block {
-  @apply my-2.5 bg-background-mute border border-border-subtle rounded-md overflow-hidden min-w-0 transition-colors duration-normal hover:border-ctp-overlay0;
   content-visibility: auto;
   contain-intrinsic-size: auto 100px;
 }
 
-.md-command-header {
-  @apply flex items-center justify-between px-2.5 py-1.5 bg-surface-0 border-b border-border-subtle;
+.md-code-block {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 200px;
 }
 
 .md-content table {
@@ -165,7 +128,6 @@
   background-color: color-mix(in srgb, var(--ctp-crust) 20%, transparent);
 }
 
-.md-command-label,
 .md-file-replace-label,
 .md-file-status-label {
   @apply inline-flex items-center gap-1 text-[11px] font-mono font-semibold uppercase tracking-wider px-2 py-0.5 rounded-sm leading-snug;
@@ -175,7 +137,6 @@
   @apply flex-shrink-0 whitespace-nowrap;
 }
 
-.md-command-label,
 .md-file-replace-label.new,
 .md-file-status-label.created {
   background-color: color-mix(in srgb, var(--ctp-green) 12%, transparent);
@@ -214,6 +175,42 @@
   border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
 }
 
+.md-file-status-label.copy {
+  background-color: color-mix(in srgb, var(--ctp-teal) 12%, transparent);
+  color: var(--ctp-teal);
+  border: 1px solid color-mix(in srgb, var(--ctp-teal) 30%, transparent);
+}
+
+.md-file-status-label.include {
+  background-color: color-mix(in srgb, var(--ctp-sky) 12%, transparent);
+  color: var(--ctp-sky);
+  border: 1px solid color-mix(in srgb, var(--ctp-sky) 30%, transparent);
+}
+
+.md-file-status-label.feature {
+  background-color: color-mix(in srgb, var(--ctp-lavender) 12%, transparent);
+  color: var(--ctp-lavender);
+  border: 1px solid color-mix(in srgb, var(--ctp-lavender) 30%, transparent);
+}
+
+.md-file-status-label.command {
+  background-color: color-mix(in srgb, var(--ctp-peach) 12%, transparent);
+  color: var(--ctp-peach);
+  border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
+}
+
+.md-file-status-label.commit {
+  background-color: color-mix(in srgb, var(--ctp-mauve) 12%, transparent);
+  color: var(--ctp-mauve);
+  border: 1px solid color-mix(in srgb, var(--ctp-mauve) 30%, transparent);
+}
+
+.md-file-status-label.code {
+  background-color: color-mix(in srgb, var(--ctp-blue) 12%, transparent);
+  color: var(--ctp-blue);
+  border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
+}
+
 .md-verify-badge {
   @apply inline-flex items-center gap-1 text-[10px] font-mono font-semibold uppercase px-1.5 py-0.5 rounded-sm leading-snug whitespace-nowrap max-w-[200px] overflow-hidden text-ellipsis flex-shrink-0;
 }
@@ -224,7 +221,6 @@
   border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
 }
 
-.md-command-run,
 .md-file-apply,
 .md-apply-all {
   @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
@@ -233,7 +229,6 @@
   border: 1px solid color-mix(in srgb, var(--ctp-green) 30%, transparent);
 }
 
-.md-command-run:hover,
 .md-file-apply:hover,
 .md-apply-all:hover {
   background-color: color-mix(in srgb, var(--ctp-green) 20%, transparent);
@@ -316,22 +311,19 @@
   border-color: color-mix(in srgb, var(--ctp-green) 50%, transparent);
 }
 
-.md-file-copy,
-.md-commit-copy {
+.md-file-copy {
   @apply inline-flex items-center justify-center gap-1 p-1 text-[11px] font-mono font-semibold rounded-sm cursor-pointer flex-shrink-0 leading-snug transition-colors duration-fast;
   background-color: color-mix(in srgb, var(--ctp-blue) 10%, transparent);
   color: var(--ctp-blue);
   border: 1px solid color-mix(in srgb, var(--ctp-blue) 30%, transparent);
 }
 
-.md-file-copy:hover,
-.md-commit-copy:hover {
+.md-file-copy:hover {
   background-color: color-mix(in srgb, var(--ctp-blue) 20%, transparent);
   border-color: color-mix(in srgb, var(--ctp-blue) 50%, transparent);
 }
 
-.md-file-copy.copied,
-.md-commit-copy.copied {
+.md-file-copy.copied {
   background-color: color-mix(in srgb, var(--ctp-green) 15%, transparent);
   color: var(--ctp-green);
   border-color: color-mix(in srgb, var(--ctp-green) 40%, transparent);
@@ -438,16 +430,12 @@
   @apply block p-0 bg-transparent rounded-none text-inherit font-[inherit] leading-[inherit];
 }
 
-.md-commit-block {
-  @apply flex items-center justify-between p-1.5 bg-surface-0 border border-border-subtle rounded-md gap-2 leading-snug min-w-0 my-2.5 transition-colors duration-normal hover:border-ctp-overlay0;
-}
-
 .md-commit-text {
-  @apply flex-1 min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis text-text;
+  @apply flex-1 min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis text-[12px] font-semibold text-text tracking-wide;
 }
 
-.md-commit-icon {
-  @apply flex-shrink-0 text-ctp-mauve;
+.md-feature-name {
+  @apply flex-1 min-w-0 inline-flex items-center whitespace-nowrap overflow-hidden text-ellipsis text-[12px] font-semibold text-text tracking-wide;
 }
 
 .md-file-replace-block {
@@ -525,34 +513,37 @@
 }
 
 .md-command-syntax {
-  @apply !m-0 !px-3.5 !py-2.5 !bg-transparent !border-none !rounded-none text-[1em] leading-[1.55];
+  @apply !m-0 !bg-transparent !text-[1em] !leading-[1.55] min-w-max !border-none !overflow-visible;
+  padding: 0 16px !important;
 }
 
-.md-command-output {
-  @apply m-0 px-3.5 py-2.5 border-t border-border-subtle overflow-auto text-[12.5px] leading-[1.55] font-mono whitespace-pre-wrap break-words;
-  background: var(--color-background-mute);
-  color: var(--ctp-subtext0);
+.md-command-syntax code {
+  @apply !font-[inherit] !text-inherit !leading-[inherit] !bg-transparent !p-0 whitespace-pre;
 }
 
-.md-syntax-block {
-  @apply !m-0 !text-[1em] !leading-[1.55] !bg-transparent;
-  border-radius: 0 0 6px 6px !important;
+.md-code-syntax {
+  @apply !m-0 !bg-transparent !text-[1em] !leading-[1.55] min-w-max !border-none !overflow-visible;
+  padding: 0 16px !important;
 }
 
-.md-plain-pre {
-  @apply py-3 px-3.5 overflow-auto whitespace-pre font-mono text-[1em] leading-[1.55];
-  background: var(--color-background-mute);
-  color: var(--ctp-subtext0);
+.md-code-syntax code {
+  @apply !font-[inherit] !text-inherit !leading-[inherit] !bg-transparent !p-0 whitespace-pre;
 }
 
-.md-plain-pre code {
-  @apply bg-transparent text-inherit p-0 font-[inherit];
+.md-code-plain {
+  @apply m-0 px-4 py-0 min-w-max overflow-auto whitespace-pre font-mono text-[1em] leading-[1.55] bg-transparent;
+  color: var(--ctp-text);
+}
+
+.md-code-plain code {
+  @apply bg-transparent text-inherit p-0 font-[inherit] block;
   font-size: inherit;
 }
 
-.md-command-syntax code,
-.md-syntax-block code {
-  @apply !font-[inherit] !text-inherit !leading-[inherit] !bg-transparent;
+.md-command-output {
+  @apply m-0 px-4 py-2.5 border-t border-border-subtle overflow-auto text-[12.5px] leading-[1.55] font-mono whitespace-pre-wrap break-words;
+  background: var(--color-background-mute);
+  color: var(--ctp-subtext0);
 }
 
 .md-apply-all-bar {
@@ -655,20 +646,16 @@
   @apply cursor-default;
 }
 
-.md-sub-agent-block {
-  @apply border-border bg-background-soft;
-}
-
 .md-sub-agent-file-count {
-  @apply text-[11px] text-text-muted ml-2 font-mono;
+  @apply text-[11px] text-text-muted font-mono whitespace-nowrap;
 }
 
 .md-sub-agent-files-list {
-  @apply px-2 py-2 border-t border-border bg-background-soft flex flex-wrap gap-1;
+  @apply px-4 py-2 border-t border-border-subtle bg-background-mute flex flex-wrap gap-1;
 }
 
 .md-sub-agent-file-chip {
-  @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono text-text-secondary bg-background border border-border;
+  @apply inline-flex items-center px-2 py-0.5 rounded text-[11px] font-mono text-text-secondary bg-surface-0 border border-border-subtle;
 }
 
 .md-sub-agent-no-files {
@@ -676,7 +663,7 @@
 }
 
 .md-sub-agent-description {
-  @apply p-3 text-[13px] leading-relaxed text-text border-t border-border bg-background;
+  @apply px-4 py-2.5 text-[13px] leading-relaxed text-text border-t border-border-subtle bg-background-mute;
 }
 
 .md-sub-agent-paragraph {

@@ -139,6 +139,85 @@ public class SubAgentBlock : IRunnableBlock
 }
 
 /// <summary>
+///     Commits the working tree with the block message, never staging docs/.
+///     Data JSON: { "message": "..." }
+/// </summary>
+public class CommitBlock : IRunnableBlock
+{
+    public string Message { get; set; } = "";
+    public bool IsExecuted { get; set; }
+
+    public async Task<bool> Run(BlockRunContext context)
+    {
+        if (string.IsNullOrWhiteSpace(Message)) return false;
+
+        // Unstage anything already staged under docs/, then stage everything
+        // else. The working tree under docs/ is left untouched, and .gitignore
+        // is never modified.
+        await RunGitAsync(context.WorkspacePath, "reset", "-q", "--", "docs");
+        (bool addOk, _) = await RunGitAsync(context.WorkspacePath, "add", "-A", "--", ":!docs");
+        if (!addOk) return false;
+
+        // git diff --cached --quiet exits 0 when nothing is staged.
+        (bool nothingStaged, _) = await RunGitAsync(context.WorkspacePath, "diff", "--cached", "--quiet");
+        if (nothingStaged) return false;
+
+        (bool commitOk, _) = await RunGitAsync(context.WorkspacePath, "commit", "-m", Message);
+        return commitOk;
+    }
+
+    public void Clear()
+    {
+        IsExecuted = false;
+    }
+
+    private static async Task<(bool Success, string Output)> RunGitAsync(string workspace, params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "git",
+                WorkingDirectory = workspace,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string a in args) psi.ArgumentList.Add(a);
+
+            using Process? process = Process.Start(psi);
+            if (process == null) return (false, "");
+
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(60));
+            try
+            {
+                await process.WaitForExitAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(true); } catch { }
+                return (false, "");
+            }
+            string stdout = await stdoutTask;
+            string stderr = await stderrTask;
+            string output = string.IsNullOrWhiteSpace(stderr)
+                ? stdout
+                : string.IsNullOrWhiteSpace(stdout)
+                    ? stderr
+                    : stdout.TrimEnd() + "\n" + stderr;
+            return (process.ExitCode == 0, output);
+        }
+        catch
+        {
+            return (false, "");
+        }
+    }
+}
+
+/// <summary>
 ///     A runnable block representing a feature add request from the assistant.
 ///     Data JSON: { "feature": "ProjectMd" }
 /// </summary>
