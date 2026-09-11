@@ -401,9 +401,6 @@ setWorkspaceFeatures(7)
       activeChatIdRef.current = null
       persistedMsgCountRef.current = 0
       if (workspaceId) {
-        resetPromptSession(workspaceId).catch((e) =>
-          console.error('Failed to reset prompt session:', e)
-        )
         await loadWorkspaceState(workspaceId)
       }
       setChatHistoryKey((k) => k + 1)
