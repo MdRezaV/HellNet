@@ -1,6 +1,6 @@
 import React, { memo, useCallback, useMemo, useRef, useState, type CSSProperties } from 'react'
 import { PrismLight as SyntaxHighlighter } from 'react-syntax-highlighter'
-import { Braces, Check, Copy, GitCommit, Play, Terminal } from 'lucide-react'
+import { Braces, Check, ChevronDown, Copy, GitCommit, Play, Terminal } from 'lucide-react'
 
 const catppuccinPrism: Record<string, CSSProperties> = {
   'code[class*="language-"]': {
@@ -62,7 +62,8 @@ import { useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
 import { useWorkspace } from '../../WorkspaceContext'
 import { apiPost } from '@/utils/apiClient'
-import { trimDisplayEdges } from '@/utils/markdownLanguages.ts'
+import { summarizeCommand, trimDisplayEdges } from '@/utils/markdownLanguages.ts'
+import { handleCollapsibleHeaderClick, useBlockCollapse } from './useBlockCollapse'
 
 function dedentCode(code: string): string {
   const lines = code.split('\n')
@@ -183,23 +184,28 @@ export const CommandBlock = memo(function CommandBlock({
   blockId,
   code,
   initialExecuted = false,
-  initialOutput = ''
+  initialOutput = '',
+  isStreaming = false
 }: {
   blockId?: number
   code: string
   initialExecuted?: boolean
   initialOutput?: string
+  isStreaming?: boolean
 }): React.JSX.Element {
   const { workspaceId } = useWorkspace()
   const { beginTask, endTask } = useLoading()
   const memoizedCode = useMemo(() => trimDisplayEdges(dedentCode(code)), [code])
+  const commandTitle = useMemo(() => summarizeCommand(memoizedCode), [memoizedCode])
   const [executed, setExecuted] = useState(initialExecuted)
   const [output, setOutput] = useState(() => trimDisplayEdges(initialOutput))
   const [running, setRunning] = useState(false)
+  const { collapsed, toggleCollapsed, expand } = useBlockCollapse(isStreaming)
 
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || running) return
     setRunning(true)
+    expand()
     beginTask()
     try {
       const result = await apiPost<{ success: boolean; block?: { data?: string; isExecuted?: boolean } }>(
@@ -223,18 +229,28 @@ export const CommandBlock = memo(function CommandBlock({
       setRunning(false)
       endTask()
     }
-  }, [workspaceId, blockId, running, beginTask, endTask])
+  }, [workspaceId, blockId, running, beginTask, endTask, expand])
 
   const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 
   return (
     <div className="md-file-block md-command-block">
-      <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           <span className="md-file-status-label command">
             <Terminal size={12} />
             Command
           </span>
+          {commandTitle !== '' && (
+            <span className="md-command-title" title={memoizedCode}>
+              {commandTitle}
+            </span>
+          )}
         </div>
         <div className="md-file-header-actions">
           <button
@@ -260,17 +276,21 @@ export const CommandBlock = memo(function CommandBlock({
           </button>
         </div>
       </div>
-      <div className="md-file-code">
-        <div className="md-file-code-scroll">
-          <SyntaxHighlighter language="bash" style={catppuccinPrism} className="md-command-syntax">
-            {memoizedCode}
-          </SyntaxHighlighter>
-        </div>
-      </div>
-      {output !== '' && (
-        <pre className="md-command-output">
-          <code>{output}</code>
-        </pre>
+      {!collapsed && (
+        <>
+          <div className="md-file-code">
+            <div className="md-file-code-scroll">
+              <SyntaxHighlighter language="bash" style={catppuccinPrism} className="md-command-syntax">
+                {memoizedCode}
+              </SyntaxHighlighter>
+            </div>
+          </div>
+          {output !== '' && (
+            <pre className="md-command-output">
+              <code>{output}</code>
+            </pre>
+          )}
+        </>
       )}
     </div>
   )
@@ -380,6 +400,7 @@ export const GenericCodeBlock = memo(function GenericCodeBlock({
   const highlightReady = useDeferredHighlighting(deferHeavy, containerRef)
   const showPlain = isStreaming || (deferHeavy && !highlightReady)
   const memoizedCode = useMemo(() => trimDisplayEdges(dedentCode(code)), [code])
+  const { collapsed, toggleCollapsed } = useBlockCollapse(isStreaming)
 
   const handleCopy = useCallback(async (): Promise<void> => {
     await copy(code)
@@ -387,8 +408,13 @@ export const GenericCodeBlock = memo(function GenericCodeBlock({
 
   return (
     <div className="md-file-block md-code-block" ref={containerRef}>
-      <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           <span className="md-file-status-label code">
             <Braces size={12} />
             {showLangLabel ? language : 'Code'}
@@ -406,6 +432,7 @@ export const GenericCodeBlock = memo(function GenericCodeBlock({
           </button>
         </div>
       </div>
+      {!collapsed && (
       <div className="md-file-code">
         <div className="md-file-code-scroll">
           {showPlain ? (
@@ -419,6 +446,7 @@ export const GenericCodeBlock = memo(function GenericCodeBlock({
           )}
         </div>
       </div>
+      )}
     </div>
   )
 })

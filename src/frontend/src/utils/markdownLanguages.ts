@@ -100,6 +100,29 @@ export function trimDisplayEdges(code: string): string {
   return lines.slice(start, end).join('\n')
 }
 
+const COMMAND_WRAPPERS = new Set(['sudo', 'doas', 'time', 'command', 'nohup', 'nice', 'env', 'xargs', 'watch'])
+
+export function summarizeCommand(code: string): string {
+  const segments = code
+    .split(/\s*(?:&&|\|\||[;|\n])\s*/)
+    .map((s) => s.trim())
+    .filter(Boolean)
+  const names: string[] = []
+  for (const segment of segments) {
+    const tokens = segment.split(/\s+/)
+    for (const raw of tokens) {
+      const token = raw.replace(/^['"]|['"]$/g, '')
+      if (COMMAND_WRAPPERS.has(token)) continue
+      if (/^[A-Za-z_][A-Za-z0-9_]*=/.test(token)) continue
+      if (token.startsWith('-')) continue
+      const name = token.split('/').pop()?.replace(/^\.\//, '')
+      if (name) names.push(name)
+      break
+    }
+  }
+  return names.join(' & ')
+}
+
 export function detectLanguage(code: string): string {
   // Skip expensive hljs auto-detection for tiny snippets — they are almost
   // always incomplete tokens arriving during streaming.

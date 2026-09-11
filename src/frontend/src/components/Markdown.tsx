@@ -213,6 +213,7 @@ function BlockRenderer({ block, isStreaming, verifyOverride, dataOverride }: {
           code={data.command}
           initialExecuted={block.isExecuted}
           initialOutput={typeof data.output === 'string' ? data.output : ''}
+          isStreaming={isStreaming}
         />
       )
     case 5: // Commit

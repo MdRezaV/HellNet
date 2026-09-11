@@ -3,6 +3,7 @@ import { diffLines } from 'diff'
 import {
   ArrowRight,
   Check,
+  ChevronDown,
   CircleAlert,
   Copy,
   FileCode,
@@ -28,6 +29,7 @@ import {
 } from '@/utils/fileApply.ts'
 import { apiPost } from '@/utils/apiClient'
 import { LinesDisplay, type LineHighlight } from './CodeBlocks'
+import { handleCollapsibleHeaderClick, useBlockCollapse } from './useBlockCollapse'
 import { ApplyBlockStatus, useApplyRegistration, useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useFileIncludeContext } from './ApplyAll'
 
@@ -206,6 +208,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
 
   const language = useMemo(() => getLanguageFromPath(path), [path])
+  const { collapsed, toggleCollapsed } = useBlockCollapse(isStreaming)
 
   const trimmedOldCode = useMemo(() => trimDisplayEdges(oldCode), [oldCode])
   const trimmedNewCode = useMemo(() => trimDisplayEdges(newCode), [newCode])
@@ -285,8 +288,13 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
 
   return (
     <div className="md-file-block md-file-replace-block">
-      <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           <span className="md-file-status-label edit">
             <Replace size={12} />
             EDIT
@@ -357,6 +365,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </button>
         </div>
       </div>
+      {!collapsed && (
       <div className="md-file-diff">
         <div className="md-file-diff-side old">
           <div className="md-file-diff-header">
@@ -412,6 +421,7 @@ export const FileReplaceBlock = memo(function FileReplaceBlock({
           </div>
         </div>
       </div>
+      )}
     </div>
   )
 })
@@ -773,6 +783,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
+  const { collapsed, toggleCollapsed } = useBlockCollapse(isStreaming)
 
   const isVerifyInvalid = effectiveVerifyState === 2
   const rawContent = blockContent ?? ''
@@ -901,8 +912,13 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
 
   return (
     <div className="md-file-block">
-              <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           <span className="md-file-status-label deleted">
             <Trash2 size={12} />
             DELETE
@@ -910,7 +926,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
           <FilePathDisplay path={path} />
           <VerifyBadge verifyState={effectiveVerifyState} verifyMessage={effectiveVerifyMessage} />
         </div>
-                                <div className="md-file-header-actions">
+        <div className="md-file-header-actions">
           {!isBinary && (
             <button
               type="button"
@@ -995,7 +1011,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
           </button>
         </div>
       </div>
-      {isBinary ? (
+      {!collapsed && (isBinary ? (
         <div className="md-file-binary-notice">Binary file — content not displayed</div>
       ) : !hasBlockContent && (effectiveVerifyState === 0 || effectiveVerifyState === undefined) ? (
         <div className="md-file-verifying">Verifying…</div>
@@ -1007,7 +1023,7 @@ export const FileDeleteBlock = memo(function FileDeleteBlock({
             isStreaming={isStreaming}
           />
         </div>
-      )}
+      ))}
     </div>
   )
 })
@@ -1035,6 +1051,7 @@ export const FileBlock = memo(function FileBlock({
   const [applyState, setApplyState] = useState<'idle' | 'applied' | 'error'>(initialApplied ? 'applied' : 'idle')
   const language = useMemo(() => getLanguageFromPath(path), [path])
   const { verifyState: effectiveVerifyState, verifyMessage: effectiveVerifyMessage } = useBlockVerifyState(blockId, verifyState, verifyMessage)
+  const { collapsed, toggleCollapsed } = useBlockCollapse(isStreaming)
   const displayCode = useMemo(() => trimDisplayEdges(code), [code])
 
   const handleCopy = useCallback(async (): Promise<void> => {
@@ -1123,8 +1140,13 @@ export const FileBlock = memo(function FileBlock({
 
   return (
     <div className="md-file-block">
-      <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           {isCreated && (
             <span className="md-file-status-label created">
               <FilePlus size={12} />
@@ -1206,9 +1228,11 @@ export const FileBlock = memo(function FileBlock({
           </button>
         </div>
       </div>
+      {!collapsed && (
       <div className="md-file-code">
         <LinesDisplay code={displayCode} language={language} isStreaming={isStreaming} />
       </div>
+      )}
     </div>
   )
 })
@@ -1318,6 +1342,7 @@ export const SubAgentBlock = memo(function SubAgentBlock({
   }, [workspaceId, files])
 
   const displayFiles = useMemo(() => resolvedFiles ?? files, [resolvedFiles, files])
+  const { collapsed, toggleCollapsed } = useBlockCollapse()
 
   const buildMessage = useCallback(async (): Promise<string> => {
     if (!workspaceId) return description
@@ -1373,8 +1398,13 @@ export const SubAgentBlock = memo(function SubAgentBlock({
 
   return (
     <div className="md-file-block md-sub-agent-block">
-      <div className="md-file-header">
+      <div
+        className={`md-file-header md-collapsible${collapsed ? ' collapsed' : ''}`}
+        onClick={(e) => handleCollapsibleHeaderClick(e, toggleCollapsed)}
+        title={collapsed ? 'Expand' : 'Collapse'}
+      >
         <div className="md-file-header-left">
+          <ChevronDown size={12} className={`md-collapse-chevron${collapsed ? ' collapsed' : ''}`} />
           <span className="md-file-status-label sub-agent">
             <ListChecks size={12} />
             SUB-AGENT {taskId}
@@ -1399,6 +1429,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
           </button>
         </div>
       </div>
+      {!collapsed && (
+      <>
       <div className="md-sub-agent-files-list">
         {displayFiles.length > 0 ? (
           displayFiles.map((f, i) => (
@@ -1417,6 +1449,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
           </p>
         ))}
       </div>
+      </>
+      )}
     </div>
   )
 })

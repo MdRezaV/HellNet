@@ -340,6 +340,22 @@
   @apply flex items-center justify-between p-1.5 bg-background-mute border-b border-border-subtle gap-2;
 }
 
+.md-file-header.md-collapsible {
+  @apply cursor-pointer select-none;
+}
+
+.md-file-header.collapsed {
+  border-bottom: none;
+}
+
+.md-collapse-chevron {
+  @apply flex-shrink-0 text-text-muted transition-transform duration-fast;
+}
+
+.md-collapse-chevron.collapsed {
+  transform: rotate(-90deg);
+}
+
 .md-file-header-left {
   @apply flex items-center gap-2 min-w-0;
 }
@@ -434,6 +450,10 @@
   @apply flex-1 min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis text-[12px] font-semibold text-text tracking-wide;
 }
 
+.md-command-title {
+  @apply flex-1 min-w-0 inline-flex items-center gap-1.5 whitespace-nowrap overflow-hidden text-ellipsis text-[12px] font-semibold font-mono text-text-muted tracking-wide;
+}
+
 .md-feature-name {
   @apply flex-1 min-w-0 inline-flex items-center whitespace-nowrap overflow-hidden text-ellipsis text-[12px] font-semibold text-text tracking-wide;
 }
@@ -472,7 +492,7 @@
 }
 
 .md-file-diff-code {
-  @apply bg-transparent flex-1 min-h-0 max-h-none;
+  @apply bg-transparent flex-1 min-h-0 max-h-[404px];
 }
 
 .md-file-diff-code .md-file-gutter,
@@ -540,8 +560,11 @@
   font-size: inherit;
 }
 
-.md-command-output {
-  @apply m-0 px-4 py-2.5 border-t border-border-subtle overflow-auto text-[12.5px] leading-[1.55] font-mono whitespace-pre-wrap break-words;
+.md-content pre.md-command-output {
+  @apply m-0 px-4 py-2.5 overflow-auto text-[12.5px] leading-[1.55] font-mono whitespace-pre-wrap break-words border-t border-border-subtle rounded-none max-h-[404px];
+  border-left: none;
+  border-right: none;
+  border-bottom: none;
   background: var(--color-background-mute);
   color: var(--ctp-subtext0);
 }
