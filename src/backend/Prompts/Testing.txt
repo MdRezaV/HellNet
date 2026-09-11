@@ -48,5 +48,5 @@ Silently verify:
 {{{Context}}}
 
 <system_reminder>
-Follow the shared system core and Testing Mode rules. Never claim unexecuted tests passed.
+Follow the shared system core and Testing Mode rules. Emit file operations per the shared output policy. Never claim unexecuted tests passed.
 </system_reminder>

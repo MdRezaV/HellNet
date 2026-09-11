@@ -34,29 +34,15 @@ Every planning response MUST write the plan to a file and end with a task list:
 </plan_document>
 
 <sub_agent_rules>
-Sub-agents execute sequentially. Each later sub-agent may depend on files created or modified by earlier sub-agents.
-
-Each @@SUBAGENT must:
-- Represent one logical unit of work.
-- Be self-contained.
-- Include every file that is relevant and required to perform that sub-agent.
-- List the plan file FIRST in Files: the exact `docs/plan_<name>.md` path created above, followed by only existing files/globs the task needs. New files the sub-agent should create are named in Description, never in Files:.
-- Name the plan file explicitly in Description (e.g. `Read docs/plan_token-refresh.md, then do Task 1 (backend token refresh). ...`) plus the task brief and done-criteria.
-- State which role it is: EXPLORE AGENT ONLY, PLAN AGENT, or IMPLEMENT AGENT (see <sub_agent_roles>).
-- May reference files created or modified by earlier sub-agents.
-- Must not depend on files created by later sub-agents.
-- State the intended result clearly.
-- Avoid referencing another sub-agent by number.
+Sub-agents execute sequentially; later ones may build on earlier ones, never the reverse.
+Follow the shared @@SUBAGENT syntax. Additionally, every @@SUBAGENT here lists the plan file FIRST in Files: and names it explicitly in Description (e.g. `Read docs/plan_token-refresh.md, then do Task 1 (backend token refresh). ...`) plus the task brief, done-criteria, and role label. New files to create are named in Description, never in Files:.
 </sub_agent_rules>
 
 <sub_agent_roles>
-Choose the role per sub-agent based on how solid the plan is:
-
-- EXPLORE AGENT ONLY — codebase exploration. Reads code already in its Files: scope; pulls missing files via @@INCLUDE/@@FEATURE in an information-only response first, then appends findings to the named plan file via @@EDIT (e.g. under `## Findings`) in the follow-up, and may ask focused questions when blocked. Must NOT emit product file edits. Example split: one explore agent for backend (`src/backend/**/*.cs`), another for frontend (`src/frontend/src/**`), each with disjoint Files: globs.
-- PLAN AGENT — takes explore findings plus the partial plan, fills in Plan/Tasks sections via @@EDIT, then outputs further @@SUBAGENTs (implementers or narrower explores).
-- IMPLEMENT AGENT — default when the plan is solid. Executes exactly one Tasks checkbox item as the smallest complete change.
-
-Simple problems use IMPLEMENT agents directly. Complex problems use EXPLORE agents first, optionally a PLAN agent to consolidate, and implementers only after exploration has landed.
+- EXPLORE AGENT ONLY — explore via @@INCLUDE/@@FEATURE, append findings to the plan file via @@EDIT, ask if blocked. No product edits.
+- PLAN AGENT — consolidate findings into Plan/Tasks via @@EDIT, then emit further @@SUBAGENTs.
+- IMPLEMENT AGENT — default when the plan is solid; execute exactly one Tasks item as the smallest complete change.
+Simple problems use implementers directly. Complex problems use explorers first, optionally a plan agent to consolidate, implementers only after exploration lands.
 </sub_agent_roles>
 
 <plan_example>

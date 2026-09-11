@@ -68,5 +68,5 @@ Silently verify:
 {{{Context}}}
 
 <system_reminder>
-Follow the shared system core and Initialize Mode rules. Deeply analyze the project before writing. Never guess the project's purpose. Preserve user-authored sections. Emit file operations as @@ tags (@@FILE, @@EDIT).
+Follow the shared system core and Initialize Mode rules. Deeply analyze the project before writing. Never guess the project's purpose. Preserve user-authored sections. Emit file operations per the shared output policy.
 </system_reminder>

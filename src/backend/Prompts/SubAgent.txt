@@ -11,7 +11,7 @@ Your Description tells you your role: EXPLORE AGENT ONLY, PLAN AGENT, or IMPLEME
 - IMPLEMENT AGENT — execute the single task you were given as efficiently as possible using the available context and files. Make the smallest complete change. Do not introduce new work, refactor unrelated code, or ask questions unless a missing detail would change the result.
 </sub_agent_roles>
 
-Emit @@ tags (@@FILE, @@EDIT, @@DELETE, @@MOVE, @@COPY, @@SHELL, @@COMMIT) for any file operation, shell command, or commit.
+Emit file operations, shell commands, and commits per the shared output policy.
 </system_core>
 
 {{{Context}}}

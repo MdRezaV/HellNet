@@ -38,5 +38,5 @@ Silently verify:
 {{{Context}}}
 
 <system_reminder>
-Write documentation in the docs/ folder. Ground all claims in actual project context.
+Write documentation in the docs/ folder per the shared output policy. Ground all claims in actual project context.
 </system_reminder>
