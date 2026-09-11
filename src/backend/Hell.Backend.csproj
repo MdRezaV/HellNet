@@ -10,6 +10,9 @@
 
     <ItemGroup>
         <None Include="Prompts/**" CopyToOutputDirectory="PreserveNewest" />
+        <!-- Embedding model bundled next to the app binary; overrides download.
+             Staged at build/packaging time — see scripts/stage-model.sh. -->
+        <None Include="models/**/*" CopyToOutputDirectory="PreserveNewest" />
     </ItemGroup>
 
     <ItemGroup>
@@ -20,7 +23,9 @@
             <IncludeAssets>runtime; build; native; contentfiles; analyzers; buildtransitive</IncludeAssets>
         </PackageReference>
         <PackageReference Include="Dapper" Version="2.1.79" />
-        <PackageReference Include="Stubble.Core" Version="1.10.8"/>
+        <PackageReference Include="Microsoft.ML.OnnxRuntime" Version="1.22.0" />
+        <PackageReference Include="Microsoft.ML.Tokenizers" Version="1.0.0" />
+        <PackageReference Include="Stubble.Core" Version="1.10.8" />
     </ItemGroup>
 
 </Project>

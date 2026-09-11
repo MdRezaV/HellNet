@@ -23,6 +23,10 @@ builder.Services.AddSingleton<PromptEngineService>();
 builder.Services.AddSingleton<OutputParserService>();
 builder.Services.AddSingleton<NotificationHub>();
 builder.Services.AddSingleton<BlockVerificationService>();
+builder.Services.AddHttpClient();
+builder.Services.AddSingleton<GraphifyRunner>();
+builder.Services.AddSingleton<GraphEmbedder>();
+builder.Services.AddSingleton<GraphIndex>();
 
 WebApplication app = builder.Build();
 
@@ -123,5 +127,6 @@ app.MapBlockEndpoints();
 app.MapSettingsEndpoints();
 app.MapClipboardEndpoints();
 app.MapPromptEndpoints();
+app.MapGraphEndpoints();
 
 app.Run();

@@ -122,6 +122,7 @@ const newFeatures = wsInfo.features
       const expSet = new Set<string>(state.expandedDirs)
       setFileStates(fsMap)
       setExpandedDirs(expSet)
+      if (!ftMap.has(4)) ftMap.set(4, 'PND')
       setFeatureTags(ftMap)
       if (newFeatures !== wsInfo.features) {
         apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})
@@ -149,16 +150,16 @@ const newFeatures = wsInfo.features
             } else {
               setFileStates(new Map())
               setExpandedDirs(new Set())
-              setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND']]))
-setWorkspaceFeatures(3)
-apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 3 }).catch(() => {})
+              setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND'], [4, 'PND']]))
+setWorkspaceFeatures(7)
+apiPost('/workspace/update-features', { WorkspaceId: touchResult.id, Features: 7 }).catch(() => {})
             }
           } else {
             setWorkspaceId(null)
             setFileStates(new Map())
             setExpandedDirs(new Set())
-            setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND']]))
-setWorkspaceFeatures(3)
+            setFeatureTags(new Map<number, FileTag>([[1, 'PND'], [2, 'PND'], [4, 'PND']]))
+setWorkspaceFeatures(7)
           }
         } catch (e) {
           console.error('Failed to change workspace:', e)
@@ -668,6 +669,23 @@ const handleFileStateUpdate = useCallback(async () => {
     await loadWorkspaceState(workspaceId)
   }, [workspaceId, loadWorkspaceState])
 
+  const [graphEventTick, setGraphEventTick] = useState(0)
+  const [graphBuilding, setGraphBuilding] = useState(false)
+
+  const handleGraphUpdate = useCallback((data?: unknown) => {
+    const type = (data as { type?: string } | undefined)?.type
+    if (type === 'graph_build_started') {
+      setGraphBuilding(true)
+    } else if (type === 'graph_build_failed') {
+      setGraphBuilding(false)
+      setGraphEventTick((t) => t + 1)
+      console.warn('Code graph build failed', data)
+    } else {
+      setGraphBuilding(false)
+      setGraphEventTick((t) => t + 1)
+    }
+  }, [])
+
   useRealtimeNotifications(workspaceId, workspace, {
     onFileTreeRefresh: handleFileTreeRefresh,
     onFileStateUpdate: handleFileStateUpdate,
@@ -677,6 +695,7 @@ const handleFileStateUpdate = useCallback(async () => {
     onPromptEngineEvent: handlePromptEngineEvent,
     onSettingsReload: reloadSettings,
     onFullReset: handleFullReset,
+    onGraphUpdate: handleGraphUpdate,
   })
 
   useEffect(() => {
@@ -856,6 +875,9 @@ onWorkspaceChange={handleWorkspaceChange}
                 onDirPathsChange={handleDirPathsChange}
                 featureTags={featureTags}
                 onFeatureToggle={handleFeatureToggle}
+                graphEventTick={graphEventTick}
+                graphBuilding={graphBuilding}
+                workspaceIdOverride={workspaceId}
               />
             </div>
             <div

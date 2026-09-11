@@ -12,13 +12,16 @@ public class WorkspaceService
     private readonly NotificationHub _hub;
     private readonly ILogger<WorkspaceService> _logger;
 
+    private readonly GraphIndex _graphIndex;
+
     public WorkspaceService(HellDbContext db, ILogger<WorkspaceService> logger, FileSystemService fs,
-        NotificationHub hub)
+        NotificationHub hub, GraphIndex graphIndex)
     {
         _db = db;
         _logger = logger;
         _fs = fs;
         _hub = hub;
+        _graphIndex = graphIndex;
     }
 
     public static string NormalizeWorkspacePath(string path)
@@ -73,11 +76,26 @@ public class WorkspaceService
                 { WorkspaceId = ws!.Id, Feature = FeatureFlags.DirectoryStructure, Tag = FileStateTag.Pending });
             _db.ContextFeatureStates.Add(new ContextFeatureState
                 { WorkspaceId = ws.Id, Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Pending });
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+                { WorkspaceId = ws.Id, Feature = FeatureFlags.GraphContext, Tag = FileStateTag.Pending });
+            await _db.SaveChangesAsync();
+        }
+        else if (!await _db.ContextFeatureStates.AnyAsync(f => f.WorkspaceId == ws!.Id && f.Feature == FeatureFlags.GraphContext))
+        {
+            _db.ContextFeatureStates.Add(new ContextFeatureState
+                { WorkspaceId = ws!.Id, Feature = FeatureFlags.GraphContext, Tag = FileStateTag.Pending });
             await _db.SaveChangesAsync();
         }
         await PruneWorkspaces();
         _ = _hub.BroadcastAsync(NotificationEvents.WorkspaceTouched,
             new Dictionary<string, object> { ["id"] = ws.Id, ["path"] = workspacePath });
+
+        // Move the heavy code-graph load (ONNX embedding of every node) off the
+        // first copy/prompt request: warm the cache in the background while the
+        // UI shows "Code graph: building…" via graph_build_started/finished.
+        if (System.IO.File.Exists(GraphIndex.GraphJsonPath(workspacePath)))
+            _graphIndex.Warmup(workspacePath, ws.Id);
+
         return ws.Id;
     }
 

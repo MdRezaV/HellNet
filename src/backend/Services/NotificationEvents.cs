@@ -78,6 +78,12 @@ public static class NotificationEvents
     // Clipboard
     public const string ClipboardWritten = "clipboard_written";
 
+    // Code Graph (graphify)
+    public const string GraphBuildStarted = "graph_build_started";
+    public const string GraphBuildFinished = "graph_build_finished";
+    public const string GraphBuildFailed = "graph_build_failed";
+    public const string GraphUpdated = "graph_updated";
+
     // Prompt
     public const string PromptModeSet = "prompt_mode_set";
     public const string PromptSessionReset = "prompt_session_reset";

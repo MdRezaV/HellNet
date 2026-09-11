@@ -18,6 +18,8 @@ export interface RealtimeNotificationCallbacks {
   onSettingsReload?: (data?: unknown) => void
   /** Workspace deleted, all data cleared, state pruned, workspace touched/features */
   onFullReset?: (data?: unknown) => void
+  /** Code graph (graphify) build/update lifecycle */
+  onGraphUpdate?: (data?: unknown) => void
 }
 
 // --- Event type constants (mirroring backend NotificationEvents.cs) ---
@@ -108,6 +110,12 @@ const WORKSPACE_DELETED = 'workspace_deleted'
 const WORKSPACE_STATE_PRUNED = 'workspace_state_pruned'
 const ALL_DATA_CLEARED = 'all_data_cleared'
 
+// Code Graph (graphify)
+const GRAPH_BUILD_STARTED = 'graph_build_started'
+const GRAPH_BUILD_FINISHED = 'graph_build_finished'
+const GRAPH_BUILD_FAILED = 'graph_build_failed'
+const GRAPH_UPDATED = 'graph_updated'
+
 // --- Category groupings ---
 
 const FILE_TREE_EVENTS: string[] = [
@@ -193,6 +201,13 @@ const FULL_RESET_EVENTS: string[] = [
   ALL_DATA_CLEARED,
 ]
 
+const GRAPH_EVENTS: string[] = [
+  GRAPH_BUILD_STARTED,
+  GRAPH_BUILD_FINISHED,
+  GRAPH_BUILD_FAILED,
+  GRAPH_UPDATED,
+]
+
 function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHandlers {
   const handlerMap: Record<string, Array<(data?: unknown) => void>> = {}
 
@@ -214,6 +229,7 @@ function buildHandlers(callbacks: RealtimeNotificationCallbacks): NotificationHa
   bind(PROMPT_ENGINE_EVENTS, callbacks.onPromptEngineEvent)
   bind(SETTINGS_EVENTS, callbacks.onSettingsReload)
   bind(FULL_RESET_EVENTS, callbacks.onFullReset)
+  bind(GRAPH_EVENTS, callbacks.onGraphUpdate)
 
   const handlers: NotificationHandlers = {}
   for (const [event, fns] of Object.entries(handlerMap)) {
@@ -255,6 +271,7 @@ export function useRealtimeNotifications(
       callbacks.onPromptEngineEvent,
       callbacks.onSettingsReload,
       callbacks.onFullReset,
+      callbacks.onGraphUpdate,
     ]
   )
 

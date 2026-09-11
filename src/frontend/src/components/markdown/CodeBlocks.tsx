@@ -57,6 +57,7 @@ const catppuccinPrism: Record<string, CSSProperties> = {
   italic: { fontStyle: 'italic' }
 }
 import { useCopyToClipboard } from '@renderer/hooks/useCopyToClipboard.ts'
+import { useLoading } from '../../LoadingContext'
 import { useRunRegistration } from '@renderer/hooks/useApplyAll'
 import { useDeferHeavyRendering, useDeferredHighlighting } from './DeferredHighlighting'
 import { useWorkspace } from '../../WorkspaceContext'
@@ -190,6 +191,7 @@ export const CommandBlock = memo(function CommandBlock({
 }): React.JSX.Element {
   const { copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
+  const { beginTask, endTask } = useLoading()
   const memoizedCode = useMemo(() => dedentCode(code), [code])
   const [executed, setExecuted] = useState(initialExecuted)
   const [output, setOutput] = useState(initialOutput)
@@ -198,6 +200,7 @@ export const CommandBlock = memo(function CommandBlock({
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || blockId == null || running) return
     setRunning(true)
+    beginTask()
     try {
       const result = await apiPost<{ success: boolean; block?: { data?: string; isExecuted?: boolean } }>(
         '/block/run',
@@ -219,8 +222,9 @@ export const CommandBlock = memo(function CommandBlock({
       console.error('Failed to run command:', e)
     } finally {
       setRunning(false)
+      endTask()
     }
-  }, [workspaceId, blockId, code, copy, running])
+  }, [workspaceId, blockId, code, copy, running, beginTask, endTask])
 
   const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 

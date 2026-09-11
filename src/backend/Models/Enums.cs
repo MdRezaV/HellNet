@@ -68,6 +68,9 @@ public enum FeatureFlags
     /// <summary>Project rules file (CLAUDE.md when present, otherwise PROJECT.md) content is injected into prompts.</summary>
     ProjectMd = 1 << 1,
 
+    /// <summary>Code graph context (graphify knowledge graph) is injected into prompts.</summary>
+    GraphContext = 1 << 2,
+
     /// <summary>All known features enabled.</summary>
-    All = DirectoryStructure | ProjectMd
+    All = DirectoryStructure | ProjectMd | GraphContext
 }

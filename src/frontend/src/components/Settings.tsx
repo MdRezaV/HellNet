@@ -470,6 +470,19 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
     updateSettings({ autoCopy: !settings.autoCopy })
   }, [settings.autoCopy, updateSettings])
 
+  const handleGraphifyToggle = useCallback(() => {
+    updateSettings({ graphify: { ...settings.graphify, enabled: !settings.graphify.enabled } })
+  }, [settings.graphify, updateSettings])
+
+  const handleGraphifyField = useCallback(
+    (field: 'binPath' | 'modelPath' | 'budgetTokens') =>
+      (e: React.ChangeEvent<HTMLInputElement>) => {
+        const value = field === 'budgetTokens' ? Number(e.target.value) : e.target.value
+        updateSettings({ graphify: { ...settings.graphify, [field]: value } })
+      },
+    [settings.graphify, updateSettings]
+  )
+
   const handleReset = useCallback(() => {
     resetSettings()
     setAccentHex(MOCHA.blue)
@@ -535,6 +548,55 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
                       onChange={handleWhipVolumeChange}
                     />
                     <span className="settings-scale-value">{settings.whipVolume}%</span>
+                  </div>
+                </section>
+                <section className="settings-section">
+                  <h3>Code Graph</h3>
+                  <div className="settings-toggle-row">
+                    <div className="settings-toggle-info">
+                      <label>Enable Code Graph</label>
+                      <span className="settings-toggle-desc">
+                        Inject relevant code-graph context (graphify) into prompts
+                      </span>
+                    </div>
+                    <button
+                      type="button"
+                      className={`settings-toggle ${settings.graphify.enabled ? 'active' : ''}`}
+                      onClick={handleGraphifyToggle}
+                      role="switch"
+                      aria-checked={settings.graphify.enabled}
+                    >
+                      <span className="settings-toggle-knob" />
+                    </button>
+                  </div>
+                  <div className="settings-field">
+                    <label>graphify binary</label>
+                    <input
+                      type="text"
+                      value={settings.graphify.binPath}
+                      onChange={handleGraphifyField('binPath')}
+                      placeholder="graphify"
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Embedding model path (blank = auto-download)</label>
+                    <input
+                      type="text"
+                      value={settings.graphify.modelPath}
+                      onChange={handleGraphifyField('modelPath')}
+                      placeholder="~/.hell/models/..."
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Context budget (tokens)</label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={4000}
+                      step={100}
+                      value={settings.graphify.budgetTokens}
+                      onChange={handleGraphifyField('budgetTokens')}
+                    />
                   </div>
                 </section>
               </>

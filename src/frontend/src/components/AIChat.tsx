@@ -23,6 +23,7 @@ import {
 import {buildRawTextFromBlocks} from '../utils/markdownParser'
 import {useWorkspace} from '../WorkspaceContext'
 import {useSettings} from '../SettingsContext'
+import {useLoading} from '../LoadingContext'
 import {clipboardReadText, clipboardWriteText} from '../utils/clipboard'
 import {apiGet, apiPost, verifyContextBlocks} from '../utils/apiClient'
 
@@ -675,6 +676,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     const resizeTextarea = useAutoResizeTextarea()
     const {workspace, workspaceId} = useWorkspace()
     const {settings} = useSettings()
+    const {withLoading} = useLoading()
     const settingsRef = useRef(settings)
     const workspaceRef = useRef({workspace, workspaceId})
     useEffect(() => {
@@ -996,7 +998,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         setMessages(newMessages)
                         setTimeout(() => onUserSendRef.current?.(), 0)
 
-                        const {prompt: promptText} = await buildPrompt(wsId, result.contextId)
+                        const {prompt: promptText} = await withLoading(() => buildPrompt(wsId, result.contextId))
                         await clipboardWriteText(promptText)
                         return true
                     } catch {
@@ -1006,7 +1008,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
 
                 try {
                     const currentCtxId = chatIdRef.current ? parseInt(chatIdRef.current, 10) : null
-                    const {prompt: promptText} = await buildPrompt(wsId, currentCtxId)
+                    const {prompt: promptText} = await withLoading(() => buildPrompt(wsId, currentCtxId))
                     await clipboardWriteText(promptText)
                     return true
                 } catch {
@@ -1055,7 +1057,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                     setMessages(newMessages)
                     setIsAwaitingResponse(true)
 
-                    const {prompt: promptText} = await buildPrompt(wsId, sent.contextId)
+                    const {prompt: promptText} = await withLoading(() => buildPrompt(wsId, sent.contextId))
                     await clipboardWriteText(promptText)
                     return true
                 } catch {
@@ -1171,7 +1173,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         setMessages(newMessages)
         if (settings.autoCopy) {
           try {
-            const { prompt: promptText } = await buildPrompt(wsId, resolvedCtxId)
+            const { prompt: promptText } = await withLoading(() => buildPrompt(wsId, resolvedCtxId))
             await clipboardWriteText(promptText)
           } catch (e) {
             console.error('Failed to build/copy prompt:', e)

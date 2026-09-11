@@ -10,7 +10,7 @@ using Stubble.Core.Settings;
 
 namespace Hell.Backend.Services;
 
-public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger, NotificationHub hub)
+public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger, NotificationHub hub, GraphIndex graphIndex, GraphifyRunner graphifyRunner, SettingsService settingsService)
 {
     private readonly List<ChatModeConfig> _modes = BuildModes();
 
@@ -97,7 +97,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
-        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, userMessage, shellResults);
+        string? codeGraph = await BuildCodeGraphSectionAsync(workspace, context.WorkspaceId, features, userMessage);
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, userMessage, shellResults, codeGraph);
         var data = new Dictionary<string, object>
         {
             ["Context"] = contextSection,
@@ -205,7 +206,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
 
         string environment = BuildEnvironmentInfo();
-        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, "", null);
+        string? codeGraph = await BuildCodeGraphSectionAsync(workspacePath, request.WorkspaceId, features, "");
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, "", null, codeGraph);
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, 0);
@@ -485,7 +487,121 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         return entries.Count == 0 ? null : string.Join("\n\n", entries);
     }
 
-    private static string FormatContext(string? environment, string? projectMd, string projectRulesTag, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults)
+    private async Task<string?> BuildCodeGraphSectionAsync(string workspacePath, long workspaceId, FeatureFlags features, string userMessage)
+    {
+        if (!features.HasFlag(FeatureFlags.GraphContext)) return null;
+        GraphSettings settings;
+        try
+        {
+            settings = settingsService.LoadGraphSettings();
+        }
+        catch
+        {
+            return null;
+        }
+
+        if (!settings.Enabled) return null;
+
+        try
+        {
+            GraphIndex.GraphCache? cache = await graphIndex.GetOrLoadAsync(workspacePath);
+            if (cache == null)
+            {
+                _ = Task.Run(async () =>
+                {
+                    try
+                    {
+                        bool ok = await graphifyRunner.RunInitialAsync(workspacePath, workspaceId);
+                        if (ok) graphIndex.Invalidate(workspacePath);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Background graph init failed for workspace {Id}", workspaceId);
+                    }
+                });
+                return null;
+            }
+
+            GraphSectionResult section = graphIndex.Retrieve(cache, userMessage, settings.TopKSeeds, settings.BfsHops, settings.BudgetTokens);
+            if (section.Seeds.Count == 0) return null;
+            return FormatCodeGraphSection(section, cache);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to build code graph section for workspace {Id}", workspaceId);
+            return null;
+        }
+    }
+
+    private static string FormatCodeGraphSection(GraphSectionResult section, GraphIndex.GraphCache cache)
+    {
+        var sb = new StringBuilder();
+        sb.Append("<code_graph>\n<seeds>\n");
+        foreach (GraphNode node in section.Seeds)
+        {
+            section.SeedSources.TryGetValue(node.Id, out string? why);
+            sb.Append($"<seed label=\"{EscapeAttr(node.Label)}\" kind=\"{EscapeAttr(KindOf(node))}\" path=\"{EscapeAttr(node.SourceFile)}\"");
+            string? line = LineOf(node);
+            if (line != null) sb.Append($" line=\"{line}\"");
+            sb.Append($" why=\"{EscapeAttr(why ?? "kw")}\" />\n");
+        }
+
+        sb.Append("</seeds>\n<nodes>\n");
+        var seedIds = new HashSet<string>(section.Seeds.Select(s => s.Id), StringComparer.Ordinal);
+        var byId = new Dictionary<string, GraphNode>(StringComparer.Ordinal);
+        foreach (GraphNode n in section.Nodes) byId[n.Id] = n;
+        foreach (GraphNode node in section.Nodes)
+        {
+            if (seedIds.Contains(node.Id)) continue;
+            sb.Append($"<node label=\"{EscapeAttr(node.Label)}\" path=\"{EscapeAttr(node.SourceFile)}\"");
+            string? line = LineOf(node);
+            if (line != null) sb.Append($" line=\"{line}\"");
+            var edges = section.Edges.Where(e => string.Equals(e.From, node.Id, StringComparison.Ordinal)).ToList();
+            if (edges.Count == 0)
+            {
+                sb.Append(" />\n");
+            }
+            else
+            {
+                sb.Append(">\n");
+                foreach ((string from, string to, string rel) in edges)
+                    if (byId.TryGetValue(to, out GraphNode? target))
+                        sb.Append($"<edge to=\"{EscapeAttr(target.Label)}\" relation=\"{EscapeAttr(rel)}\" />\n");
+                sb.Append("</node>\n");
+            }
+        }
+
+        sb.Append("</nodes>\n");
+        if (section.GodNodeLabels.Count > 0)
+        {
+            sb.Append("<god_nodes>");
+            sb.Append(string.Join(", ", section.GodNodeLabels.Select(EscapeText)));
+            sb.Append("</god_nodes>\n");
+        }
+
+        sb.Append("</code_graph>");
+        return sb.ToString();
+    }
+
+    private static string KindOf(GraphNode node)
+    {
+        if (!string.IsNullOrEmpty(node.Kind)) return node.Kind;
+        return string.Equals(node.Label, node.SourceFile, StringComparison.OrdinalIgnoreCase) ? "file" : "symbol";
+    }
+
+    private static string? LineOf(GraphNode node)
+    {
+        string? loc = node.SourceLocation;
+        if (string.IsNullOrEmpty(loc)) return null;
+        loc = loc.TrimStart('L');
+        return loc.Length > 0 && loc.All(char.IsDigit) ? loc : null;
+    }
+
+    private static string EscapeAttr(string s) => s.Replace("&", "&amp;").Replace("\"", "&quot;").Replace("<", "&lt;");
+
+    private static string EscapeText(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
+
+    private static string FormatContext(string? environment, string? projectMd, string projectRulesTag, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults, string? codeGraph = null)
     {
         var sb = new StringBuilder();
 
@@ -530,6 +646,12 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             sb.Append("<command_results>\n");
             sb.Append(NormalizeLineEndings(shellResults).Trim());
             sb.Append("\n</command_results>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(codeGraph))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(NormalizeLineEndings(codeGraph).Trim());
         }
 
         if (!string.IsNullOrWhiteSpace(userMessage))

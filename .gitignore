@@ -19,6 +19,12 @@ src/backend/wwwroot/
 .DS_Store
 Thumbs.db
 
+# graphify knowledge-graph output (per-workspace, regenerated via /api/graph/build)
+graphify-out/
+
+# Bundled embedding model (staged from ~/.hell via scripts/stage-model.sh)
+src/backend/models/
+
 # Sandbox /dev/null stand-ins (recreated by Claude Code sandbox on each shell)
 .bashrc
 .bash_profile

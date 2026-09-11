@@ -38,6 +38,13 @@ export interface CatppuccinPalette {
   crust: string
 }
 
+export interface GraphifySettings {
+  enabled: boolean
+  binPath: string
+  modelPath: string
+  budgetTokens: number
+}
+
 export interface SettingsState {
   accentColor: string
   bgColor: string
@@ -46,6 +53,7 @@ export interface SettingsState {
   palette: CatppuccinPalette | null
   autoCopy: boolean
   whipVolume: number
+  graphify: GraphifySettings
 }
 
 const MOCHA_PALETTE: CatppuccinPalette = {
@@ -77,6 +85,13 @@ const MOCHA_PALETTE: CatppuccinPalette = {
   crust: '#11111b'
 }
 
+const DEFAULT_GRAPHIFY: GraphifySettings = {
+  enabled: true,
+  binPath: 'graphify',
+  modelPath: '',
+  budgetTokens: 800
+}
+
 const DEFAULT_SETTINGS: SettingsState = {
   accentColor: '#89b4fa',
   bgColor: '#1e1e2e',
@@ -84,7 +99,8 @@ const DEFAULT_SETTINGS: SettingsState = {
   scale: 100,
   palette: MOCHA_PALETTE,
   autoCopy: false,
-  whipVolume: 50
+  whipVolume: 50,
+  graphify: DEFAULT_GRAPHIFY
 }
 
 const STORAGE_KEY = 'hell-settings'
@@ -93,12 +109,13 @@ function loadSettings(): SettingsState {
   try {
     const raw = localStorage.getItem(STORAGE_KEY)
     if (raw) {
-      return { ...DEFAULT_SETTINGS, ...JSON.parse(raw) }
+      const parsed = JSON.parse(raw)
+      return { ...DEFAULT_SETTINGS, ...parsed, graphify: { ...DEFAULT_GRAPHIFY, ...(parsed.graphify ?? {}) } }
     }
   } catch {
     /* ignore */
   }
-  return { ...DEFAULT_SETTINGS }
+  return { ...DEFAULT_SETTINGS, graphify: { ...DEFAULT_GRAPHIFY } }
 }
 
 interface SettingsContextValue {
@@ -288,7 +305,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }): R
         ipcLoadedRef.current = true
         if (saved) {
           const parsed = JSON.parse(saved) as Partial<SettingsState>
-          setSettings((prev) => ({ ...prev, ...parsed }))
+          setSettings((prev) => ({ ...prev, ...parsed, graphify: { ...DEFAULT_GRAPHIFY, ...(parsed.graphify ?? {}) } }))
         }
       })
       .catch((e) => {
@@ -354,7 +371,7 @@ export function SettingsProvider({ children }: { children: React.ReactNode }): R
       .then((saved) => {
         if (saved) {
           const parsed = JSON.parse(saved) as Partial<SettingsState>
-          setSettings((prev) => ({ ...prev, ...parsed }))
+          setSettings((prev) => ({ ...prev, ...parsed, graphify: { ...DEFAULT_GRAPHIFY, ...(parsed.graphify ?? {}) } }))
         }
       })
       .catch((e) => {
