@@ -1,4 +1,4 @@
-import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useState } from 'react'
+import { createContext, type ReactNode, useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Check, Eraser, Play, Stamp, Undo2 } from 'lucide-react'
 import {
   ApplyAllContext,
@@ -200,10 +200,17 @@ export function ApplyAllBar(): React.JSX.Element | null {
     }
   }, [runBusy, runnableBlocks, runnableCount])
 
+  const runStateRef = useRef({ runBusy, runnableCount })
+  runStateRef.current = { runBusy, runnableCount }
+
   useEffect(() => {
     const listener = (e: Event): void => {
-      const detail = (e as CustomEvent).detail as { handled?: boolean } | undefined
-      if (detail) detail.handled = true
+      const detail = (e as CustomEvent).detail as { handled?: boolean; pending?: number } | undefined
+      if (!detail) return
+      const state = runStateRef.current
+      if (state.runBusy || state.runnableCount === 0) return
+      detail.handled = true
+      detail.pending = (detail.pending ?? 0) + 1
       void (async () => {
         try {
           await handleRunAll()

@@ -1290,20 +1290,29 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     await new Promise<void>((resolve) => {
       let settled = false
       let timeoutId: number | undefined
+      let pending = 0
       const finish = (): void => {
         if (settled) return
+        pending--
+        if (pending > 0) return
         settled = true
         window.removeEventListener('run-all-complete', finish)
         if (timeoutId !== undefined) window.clearTimeout(timeoutId)
         resolve()
       }
       window.addEventListener('run-all-complete', finish)
-      const detail: { handled?: boolean } = {}
+      const detail: { handled?: boolean; pending?: number } = {}
       window.dispatchEvent(new CustomEvent('trigger-run-all', { detail }))
-      if (!detail.handled) {
+      pending = detail.pending ?? 0
+      if (pending === 0) {
         finish()
       } else {
-        timeoutId = window.setTimeout(finish, 30000)
+        timeoutId = window.setTimeout(() => {
+          if (settled) return
+          settled = true
+          window.removeEventListener('run-all-complete', finish)
+          resolve()
+        }, 30000)
       }
     })
 
@@ -1338,8 +1347,14 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     const newMessages = [...messagesRef.current, userMessage]
     messagesRef.current = newMessages
     setMessages(newMessages)
+    try {
+      const { prompt: promptText } = await withLoading(() => buildPrompt(wsId, resolvedCtxId))
+      await clipboardWriteText(promptText)
+    } catch (e) {
+      console.error('Failed to build/copy prompt:', e)
+    }
     setTimeout(() => onUserSendRef.current?.(), 0)
-  }, [])
+  }, [withLoading])
 
     const isChatMode = messages.length > 0
     const typedWelcome = useTypingAnimation(WELCOME_LINES, !isChatMode)

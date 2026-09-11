@@ -189,7 +189,6 @@ export const CommandBlock = memo(function CommandBlock({
   initialExecuted?: boolean
   initialOutput?: string
 }): React.JSX.Element {
-  const { copy } = useCopyToClipboard()
   const { workspaceId } = useWorkspace()
   const { beginTask, endTask } = useLoading()
   const memoizedCode = useMemo(() => dedentCode(code), [code])
@@ -216,7 +215,6 @@ export const CommandBlock = memo(function CommandBlock({
           // ignore malformed block data
         }
       }
-      await copy(code)
       setExecuted(true)
     } catch (e) {
       console.error('Failed to run command:', e)
@@ -224,7 +222,7 @@ export const CommandBlock = memo(function CommandBlock({
       setRunning(false)
       endTask()
     }
-  }, [workspaceId, blockId, code, copy, running, beginTask, endTask])
+  }, [workspaceId, blockId, running, beginTask, endTask])
 
   const run = useRunRegistration(handleRun, blockId != null ? `command:${blockId}` : undefined, blockId != null)
 
