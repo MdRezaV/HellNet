@@ -187,7 +187,8 @@ Emits an `Include` block and also adds the normalized path to `ParseResult.Inclu
 ```
 
 Emits a `FeatureRequest` block with `{ "feature": "..." }` and adds the name to
-`ParseResult.Features`. Supported feature names are `ProjectMd` and `DirectoryStructure`.
+`ParseResult.Features`. Supported feature names are `ProjectMd`, `DirectoryStructure`,
+`GraphContext`, `CommitHistory`, `UncommittedDiff`, `GitStatus`, and `SymbolOutline`.
 
 ### `@@COMMIT message`
 

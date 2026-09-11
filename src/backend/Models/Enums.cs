@@ -71,6 +71,18 @@ public enum FeatureFlags
     /// <summary>Code graph context (graphify knowledge graph) is injected into prompts.</summary>
     GraphContext = 1 << 2,
 
+    /// <summary>Recent git commit history (git log) is injected into prompts.</summary>
+    CommitHistory = 1 << 3,
+
+    /// <summary>Uncommitted changes (git diff HEAD) are injected into prompts.</summary>
+    UncommittedDiff = 1 << 4,
+
+    /// <summary>Current branch and working-tree status (git status) is injected into prompts.</summary>
+    GitStatus = 1 << 5,
+
+    /// <summary>Symbol outline (classes/functions per included file) is injected into prompts.</summary>
+    SymbolOutline = 1 << 6,
+
     /// <summary>All known features enabled.</summary>
-    All = DirectoryStructure | ProjectMd | GraphContext
+    All = DirectoryStructure | ProjectMd | GraphContext | CommitHistory | UncommittedDiff | GitStatus | SymbolOutline
 }

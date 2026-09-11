@@ -1,3 +1,4 @@
+using System.Diagnostics;
 using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
@@ -103,7 +104,11 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
         string? codeGraph = await BuildCodeGraphSectionAsync(workspace, context.WorkspaceId, features, userMessage);
-        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, userMessage, shellResults, codeGraph);
+        string? commitHistory = await BuildCommitHistorySectionAsync(workspace, features);
+        string? gitStatus = await BuildGitStatusSectionAsync(workspace, features);
+        string? uncommittedDiff = await BuildUncommittedDiffSectionAsync(workspace, features);
+        string? symbolOutline = await BuildSymbolOutlineSectionAsync(workspace, context.WorkspaceId, files, features);
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, commitHistory, gitStatus, uncommittedDiff, files, symbolOutline, userMessage, shellResults, codeGraph);
         var data = new Dictionary<string, object>
         {
             ["Context"] = contextSection,
@@ -213,7 +218,11 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         string environment = BuildEnvironmentInfo();
         string? codeGraph = await BuildCodeGraphSectionAsync(workspacePath, request.WorkspaceId, features, "");
-        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, files, "", null, codeGraph);
+        string? commitHistory = await BuildCommitHistorySectionAsync(workspacePath, features);
+        string? gitStatus = await BuildGitStatusSectionAsync(workspacePath, features);
+        string? uncommittedDiff = await BuildUncommittedDiffSectionAsync(workspacePath, features);
+        string? symbolOutline = await BuildSymbolOutlineSectionAsync(workspacePath, request.WorkspaceId, files, features);
+        string contextSection = FormatContext(environment, projectMdBody, projectRulesTag, agentsMdBody, dirStructure, commitHistory, gitStatus, uncommittedDiff, files, symbolOutline, "", null, codeGraph);
 
         ChatModeConfig? mode = _modes.FirstOrDefault(m => string.Equals(m.Id, workspace.Mode.ToString(), StringComparison.OrdinalIgnoreCase));
         if (mode == null) return (null, 0);
@@ -619,7 +628,235 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
     private static string EscapeText(string s) => s.Replace("&", "&amp;").Replace("<", "&lt;");
 
-    private static string FormatContext(string? environment, string? projectMd, string projectRulesTag, string? agentsMd, string? dirStructure, List<FileContextDto> files, string userMessage, string? shellResults, string? codeGraph = null)
+    private async Task<string?> RunGitAsync(string workspace, params string[] args)
+    {
+        try
+        {
+            var psi = new ProcessStartInfo
+            {
+                FileName = "git",
+                WorkingDirectory = workspace,
+                RedirectStandardOutput = true,
+                RedirectStandardError = true,
+                UseShellExecute = false,
+                CreateNoWindow = true
+            };
+            foreach (string a in args) psi.ArgumentList.Add(a);
+
+            using var process = Process.Start(psi);
+            if (process == null) return null;
+
+            Task<string> stdoutTask = process.StandardOutput.ReadToEndAsync();
+            Task<string> stderrTask = process.StandardError.ReadToEndAsync();
+            using var cts = new CancellationTokenSource(TimeSpan.FromSeconds(15));
+            try
+            {
+                await process.WaitForExitAsync(cts.Token);
+            }
+            catch (OperationCanceledException)
+            {
+                try { process.Kill(true); } catch { }
+                return null;
+            }
+            await Task.WhenAll(stdoutTask, stderrTask);
+            if (process.ExitCode != 0) return null;
+            string stdout = await stdoutTask;
+            return string.IsNullOrWhiteSpace(stdout) ? null : stdout;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private async Task<string?> BuildCommitHistorySectionAsync(string workspace, FeatureFlags features)
+    {
+        if (!features.HasFlag(FeatureFlags.CommitHistory)) return null;
+        string? log = await RunGitAsync(workspace, "log", "--oneline", "-20", "--no-color");
+        if (log == null) return null;
+        return "<commit_history>\n" + NormalizeLineEndings(log).Trim() + "\n</commit_history>";
+    }
+
+    private async Task<string?> BuildGitStatusSectionAsync(string workspace, FeatureFlags features)
+    {
+        if (!features.HasFlag(FeatureFlags.GitStatus)) return null;
+        string? branch = (await RunGitAsync(workspace, "branch", "--show-current", "--no-color"))?.Trim();
+        if (string.IsNullOrEmpty(branch))
+        {
+            string? head = (await RunGitAsync(workspace, "rev-parse", "--short", "HEAD", "--no-color"))?.Trim();
+            branch = string.IsNullOrEmpty(head) ? null : "detached@" + head;
+        }
+        if (branch == null) return null;
+        string? status = await RunGitAsync(workspace, "status", "--short", "--no-color");
+        var sb = new StringBuilder();
+        sb.Append("<git_status>\n<branch>");
+        sb.Append(EscapeText(branch));
+        sb.Append("</branch>\n<status>\n");
+        if (string.IsNullOrWhiteSpace(status))
+        {
+            sb.Append("(clean)");
+        }
+        else
+        {
+            string[] lines = NormalizeLineEndings(status).Trim().Split('\n');
+            const int maxLines = 50;
+            sb.Append(string.Join("\n", lines.Take(maxLines)));
+            if (lines.Length > maxLines) sb.Append($"\n... ({lines.Length - maxLines} more)");
+        }
+        sb.Append("\n</status>\n</git_status>");
+        return sb.ToString();
+    }
+
+    private async Task<string?> BuildUncommittedDiffSectionAsync(string workspace, FeatureFlags features)
+    {
+        if (!features.HasFlag(FeatureFlags.UncommittedDiff)) return null;
+        string? stat = await RunGitAsync(workspace, "diff", "HEAD", "--stat", "--no-color");
+        string? diff = await RunGitAsync(workspace, "diff", "HEAD", "--no-color", "--no-ext-diff", "--unified=3");
+        if (stat == null && diff == null) return null;
+        const int maxChars = 8000;
+        var sb = new StringBuilder();
+        sb.Append("<uncommitted_changes>\n");
+        if (!string.IsNullOrWhiteSpace(stat)) sb.Append(NormalizeLineEndings(stat).Trim()).Append('\n');
+        if (!string.IsNullOrWhiteSpace(diff))
+        {
+            string body = NormalizeLineEndings(diff).Trim();
+            if (body.Length > maxChars) body = body[..maxChars] + $"\n... (truncated, {body.Length - maxChars} more chars)";
+            sb.Append(body).Append('\n');
+        }
+        sb.Append("</uncommitted_changes>");
+        return sb.ToString();
+    }
+
+    private async Task<string?> BuildSymbolOutlineSectionAsync(string workspacePath, long workspaceId, List<FileContextDto> files, FeatureFlags features)
+    {
+        if (!features.HasFlag(FeatureFlags.SymbolOutline)) return null;
+        if (files.Count == 0) return null;
+
+        GraphIndex.GraphCache? cache;
+        try
+        {
+            cache = await graphIndex.GetOrLoadAsync(workspacePath);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to load code graph for symbol outline in workspace {Id}", workspaceId);
+            return null;
+        }
+
+        if (cache == null)
+        {
+            _ = Task.Run(async () =>
+            {
+                try
+                {
+                    bool ok = await graphifyRunner.RunInitialAsync(workspacePath, workspaceId);
+                    if (ok) graphIndex.Invalidate(workspacePath);
+                }
+                catch (Exception ex)
+                {
+                    logger.LogWarning(ex, "Background graph init failed for workspace {Id}", workspaceId);
+                }
+            });
+            return null;
+        }
+
+        var sb = new StringBuilder();
+        foreach (FileContextDto f in files)
+        {
+            List<string> lines = BuildFileOutline(cache, f.Path);
+            if (lines.Count == 0) continue;
+            sb.Append("<file path=\"").Append(f.Path).Append("\">\n");
+            const int maxPerFile = 150;
+            foreach (string line in lines.Take(maxPerFile))
+                sb.Append(line).Append('\n');
+            if (lines.Count > maxPerFile) sb.Append($"... ({lines.Count - maxPerFile} more)\n");
+            sb.Append("</file>\n");
+        }
+
+        if (sb.Length == 0) return null;
+        const int maxChars = 12000;
+        string body = sb.ToString().TrimEnd();
+        if (body.Length > maxChars) body = body[..maxChars] + "\n... (truncated)";
+        return "<symbol_outline>\n" + body + "\n</symbol_outline>";
+    }
+
+    private static List<string> BuildFileOutline(GraphIndex.GraphCache cache, string relPath)
+    {
+        string? fileName = Path.GetFileName(relPath);
+        var symbols = new List<(int Line, string Id)>();
+        foreach (GraphNode node in cache.Nodes.Values)
+        {
+            if (!string.Equals(node.SourceFile, relPath, StringComparison.Ordinal)) continue;
+            if (string.Equals(node.Label, fileName, StringComparison.Ordinal)) continue;
+            string? line = LineOf(node);
+            if (line == null || !int.TryParse(line, out int lineNo)) continue;
+            symbols.Add((lineNo, node.Id));
+        }
+        if (symbols.Count == 0) return [];
+
+        var methodParent = new Dictionary<string, string>(StringComparer.Ordinal);
+        var classIds = new HashSet<string>(StringComparer.Ordinal);
+        foreach (GraphEdge e in cache.Links)
+        {
+            if (e.Relation != "method") continue;
+            if (!cache.Nodes.TryGetValue(e.Target, out GraphNode? target)
+                || !string.Equals(target.SourceFile, relPath, StringComparison.Ordinal)) continue;
+            methodParent[e.Target] = e.Source;
+            classIds.Add(e.Source);
+        }
+
+        var methodsByClass = new Dictionary<string, List<string>>(StringComparer.Ordinal);
+        foreach ((string target, string parent) in methodParent)
+        {
+            if (!methodsByClass.TryGetValue(parent, out List<string>? list))
+                methodsByClass[parent] = list = [];
+            list.Add(target);
+        }
+        foreach (List<string> list in methodsByClass.Values)
+            list.Sort((a, b) => LineNoOf(cache, a).CompareTo(LineNoOf(cache, b)));
+
+        var emitted = new HashSet<string>(StringComparer.Ordinal);
+        var lines = new List<string>();
+        foreach ((int _, string id) in symbols.OrderBy(s => s.Line))
+        {
+            if (!emitted.Add(id)) continue;
+            if (methodParent.ContainsKey(id)) continue;
+            lines.Add(OutlineLine(cache, id, classIds, methodParent, 0));
+            if (methodsByClass.TryGetValue(id, out List<string>? methods))
+                foreach (string m in methods)
+                    if (emitted.Add(m))
+                        lines.Add(OutlineLine(cache, m, classIds, methodParent, 1));
+        }
+        foreach ((int _, string id) in symbols.OrderBy(s => s.Line))
+        {
+            if (emitted.Add(id))
+                lines.Add(OutlineLine(cache, id, classIds, methodParent, 1));
+        }
+        return lines;
+    }
+
+    private static int LineNoOf(GraphIndex.GraphCache cache, string id)
+    {
+        if (cache.Nodes.TryGetValue(id, out GraphNode? node))
+        {
+            string? line = LineOf(node);
+            if (line != null && int.TryParse(line, out int lineNo)) return lineNo;
+        }
+        return int.MaxValue;
+    }
+
+    private static string OutlineLine(GraphIndex.GraphCache cache, string id, HashSet<string> classIds, Dictionary<string, string> methodParent, int indent)
+    {
+        cache.Nodes.TryGetValue(id, out GraphNode? node);
+        string label = (node?.Label ?? id).TrimStart('.');
+        string kind = !string.IsNullOrEmpty(node?.Kind) ? node.Kind
+            : classIds.Contains(id) ? "class"
+            : methodParent.ContainsKey(id) ? "method" : "symbol";
+        string? line = node == null ? null : LineOf(node);
+        return new string(' ', indent * 2) + "L" + (line ?? "?") + " " + EscapeText(kind) + " " + EscapeText(label);
+    }
+
+    private static string FormatContext(string? environment, string? projectMd, string projectRulesTag, string? agentsMd, string? dirStructure, string? commitHistory, string? gitStatus, string? uncommittedDiff, List<FileContextDto> files, string? symbolOutline, string userMessage, string? shellResults, string? codeGraph = null)
     {
         var sb = new StringBuilder();
 
@@ -650,12 +887,36 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             sb.Append("\n</directory_structure>");
         }
 
+        if (!string.IsNullOrWhiteSpace(commitHistory))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(NormalizeLineEndings(commitHistory).Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(gitStatus))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(NormalizeLineEndings(gitStatus).Trim());
+        }
+
+        if (!string.IsNullOrWhiteSpace(uncommittedDiff))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(NormalizeLineEndings(uncommittedDiff).Trim());
+        }
+
         if (files.Count > 0)
         {
             if (sb.Length > 0) sb.Append("\n\n");
             sb.Append("<context>\n");
             sb.Append(string.Join("\n", files.Select(f => $"<file path=\"{f.Path}\">\n{NormalizeLineEndings(f.Content)}\n</file>")));
             sb.Append("\n</context>");
+        }
+
+        if (!string.IsNullOrWhiteSpace(symbolOutline))
+        {
+            if (sb.Length > 0) sb.Append("\n\n");
+            sb.Append(NormalizeLineEndings(symbolOutline).Trim());
         }
 
         if (!string.IsNullOrWhiteSpace(shellResults))

@@ -321,6 +321,10 @@ const FEATURES: Array<{ bit: number; label: string }> = [
   { bit: 1, label: 'Dir Structure' },
   { bit: 2, label: 'Claude.md / Project.md' },
   { bit: 4, label: 'Code Graph' },
+  { bit: 8, label: 'Commit History' },
+  { bit: 16, label: 'Uncommitted Diff' },
+  { bit: 32, label: 'Branch / Status' },
+  { bit: 64, label: 'Symbol Outline' },
 ]
 
 export interface FileExplorerHandle {
