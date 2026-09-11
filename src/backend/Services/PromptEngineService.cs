@@ -66,8 +66,10 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
 
         var includeVariantContext = true;
 
-        // Resolve features from context
-        FeatureFlags features = await ResolveFeaturesForPrompt(db, chatService, contextId, context.WorkspaceId);
+        // Resolve features from context — mirror file lifecycle:
+        // PND → INQ (included immediately), INQ always included,
+        // ADD only from the current message's variant.
+        FeatureFlags features = await ResolveFeaturesForPrompt(db, chatService, contextId, context.WorkspaceId, includeVariantContext);
 
         // Resolve files from context-level file states
         List<FileContextDto> files = await ResolveFilesForPrompt(db, chatService, contextId, request.WorkspaceId, workspace, includeVariantContext);
@@ -90,10 +92,13 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             if (projectMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(projectMdResult.Content)) projectMdBody = NormalizeLineEndings(projectMdResult.Content.Trim());
         }
 
-        // AGENTS.md is always included, regardless of feature flags
+        // AGENTS.md is included only on the initial prompt (index 0), regardless of feature flags
         string? agentsMdBody = null;
-        FileReadResult agentsMdResult = await fileSystemService.ReadFileContentAsync(workspace, "AGENTS.md");
-        if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
+        if (index == 0)
+        {
+            FileReadResult agentsMdResult = await fileSystemService.ReadFileContentAsync(workspace, "AGENTS.md");
+            if (agentsMdResult is { Exists: true, Error: false } && !string.IsNullOrWhiteSpace(agentsMdResult.Content)) agentsMdBody = NormalizeLineEndings(agentsMdResult.Content.Trim());
+        }
 
         string? environment = index == 0 ? BuildEnvironmentInfo() : null;
         string? shellResults = await BuildShellCommandResultsSection(db, lastUserVariant?.ParentAssistantVariantId);
@@ -132,8 +137,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         {
             if (fs.Tag == FileStateTag.Pending)
                 featuresToMarkInQueue.Add(fs.Feature);
-            if (fs.Tag is FileStateTag.Pending or FileStateTag.InQueue or FileStateTag.Added)
+            if (fs.Tag is FileStateTag.Pending or FileStateTag.InQueue)
                 features |= fs.Feature;
+            // Added intentionally excluded — matches file behavior in this path.
         }
 
         if (featuresToMarkInQueue.Count > 0)
@@ -306,11 +312,14 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
     }
 
     /// <summary>
-    ///     Resolves the feature flags that should be active for the prompt
-    ///     by accumulating AddedFeatures from all active message variants.
-    ///     Only features tagged InQueue or Added are included.
+    ///     Resolves the feature flags that should be active for the prompt,
+    ///     mirroring ResolveFilesForPrompt:
+    ///     1. Converts all Pending → InQueue.
+    ///     2. Includes all InQueue features.
+    ///     3. When the last message is assistant, also includes Added features
+    ///        attached to the last user message's active variant (current message only).
     /// </summary>
-    public async Task<FeatureFlags> ResolveFeaturesForPrompt(HellDbContext db, ChatContextService chatService, long contextId, long workspaceId)
+    public async Task<FeatureFlags> ResolveFeaturesForPrompt(HellDbContext db, ChatContextService chatService, long contextId, long workspaceId, bool includeVariantFeatures)
     {
         List<(FeatureFlags Feature, FileStateTag Tag)> states = await chatService.GetAggregateFeatureStates(contextId);
 
@@ -326,7 +335,6 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                     result |= feature;
                     break;
                 case FileStateTag.InQueue:
-                case FileStateTag.Added:
                     result |= feature;
                     break;
             }
@@ -344,6 +352,16 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.InQueue));
 
             _ = hub.BroadcastAsync(NotificationEvents.FileStatesBatchSet, new { workspaceId });
+        }
+
+        // Include features attached to the last user message's active variant (Added features)
+        if (includeVariantFeatures)
+        {
+            UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, contextId);
+            if (activeVariant != null)
+                foreach (MessageFeature mf in activeVariant.FeatureStates)
+                    if (mf.Tag == FileStateTag.Added)
+                        result |= mf.Feature;
         }
 
         return result;
