@@ -230,3 +230,7 @@
 .settings-playground-label {
   @apply text-[13px] text-text font-medium;
 }
+
+.settings-playground-vector {
+  @apply text-[11px] font-mono text-text-secondary break-all mt-1;
+}

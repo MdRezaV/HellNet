@@ -60,7 +60,7 @@ public static class GraphController
                 probe.Ready, probe.ModelPath, probe.EmbeddingDim));
         });
 
-        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings) =>
+        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings, GraphEmbedder embedder) =>
         {
             var body = await MessagePackHelper.ReadAsync<QueryGraphRequest>(request);
             if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
@@ -82,12 +82,22 @@ public static class GraphController
             GraphIndex.GraphCache? cache = await index.GetOrLoadAsync(path);
             if (cache == null) return Results.StatusCode(503);
             string text = body.Text.Length > 2000 ? body.Text[..2000] : body.Text;
+            float[]? queryVector = null;
+            try
+            {
+                queryVector = embedder.EmbedText(text);
+            }
+            catch
+            {
+            }
+
             GraphSectionResult section = index.Retrieve(cache, text,
                 body.TopKSeeds is > 0 ? body.TopKSeeds.Value : graphSettings.TopKSeeds,
                 body.BfsHops is >= 0 ? body.BfsHops.Value : graphSettings.BfsHops,
                 body.BudgetTokens is > 0 ? body.BudgetTokens.Value : graphSettings.BudgetTokens);
 
             return MessagePackHelper.Result(new GraphQueryResultDto(
+                queryVector, embedder.IsAvailable,
                 section.Seeds.Select(s => MapQueryNode(s, section.SeedSources.GetValueOrDefault(s.Id))).ToList(),
                 section.Nodes.Select(n => MapQueryNode(n, null)).ToList(),
                 section.Edges.Select(e => new GraphQueryEdgeDto(e.From, e.To, e.Relation)).ToList(),
@@ -122,7 +132,7 @@ public static class GraphController
 
     public record GraphQueryEdgeDto(string From, string To, string Relation);
 
-    public record GraphQueryResultDto(List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels);
+    public record GraphQueryResultDto(float[]? QueryVector, bool ModelUsed, List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels);
 
     public record GraphBuildResultDto(long WorkspaceId, bool Ok);
 

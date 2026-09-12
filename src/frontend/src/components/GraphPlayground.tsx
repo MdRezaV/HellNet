@@ -27,6 +27,8 @@ interface GraphQueryEdge {
 }
 
 interface GraphQueryResult {
+  queryVector: number[] | null
+  modelUsed: boolean
   seeds: GraphQueryNode[]
   nodes: GraphQueryNode[]
   edges: GraphQueryEdge[]
@@ -130,6 +132,25 @@ function GraphPlayground(): React.JSX.Element {
         {!workspaceId && <p className="settings-playground-error">Open a workspace to query its graph.</p>}
         {error && <p className="settings-playground-error">{error}</p>}
       </section>
+      {result && (
+        <section className="settings-section">
+          <h3>ONNX output</h3>
+          {!result.modelUsed || !result.queryVector ? (
+            <p className="settings-toggle-desc">Model unavailable — ranking used keywords only.</p>
+          ) : (
+            <>
+              <p className="settings-toggle-desc">
+                {result.queryVector.length}d vector · norm{' '}
+                {Math.sqrt(result.queryVector.reduce((s, v) => s + v * v, 0)).toFixed(4)}
+              </p>
+              <p className="settings-playground-vector">
+                [{result.queryVector.slice(0, 12).map((v) => v.toFixed(4)).join(', ')}
+                {result.queryVector.length > 12 ? ', …' : ''}]
+              </p>
+            </>
+          )}
+        </section>
+      )}
       {result && (
         <section className="settings-section">
           <h3>Seeds ({result.seeds.length})</h3>
