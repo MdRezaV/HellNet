@@ -15,6 +15,12 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
 
     private readonly ConcurrentDictionary<string, SemaphoreSlim> _gates = new(StringComparer.Ordinal);
     private readonly ConcurrentDictionary<string, GraphCache> _caches = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, CancellationTokenSource> _embedCts = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, Task> _embedTasks = new(StringComparer.Ordinal);
+    private readonly ConcurrentDictionary<string, long> _workspaceIds = new(StringComparer.Ordinal);
+
+    private const int EmbeddingsMagic = 0x48454D42; // "HEMB"
+    private const int EmbeddingsVersion = 1;
 
     public static string WorkspaceHash(string workspacePath)
     {
@@ -26,7 +32,10 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
         Path.Combine(workspacePath, "graphify-out", "graph.json");
 
     public static string CacheDir(string workspacePath) =>
-        Path.Combine(GraphifyRunner.GraphsDir, WorkspaceHash(workspacePath));
+        Path.Combine(workspacePath, "graphify-out", ".hell-cache");
+
+    public static string EmbeddingsPath(string workspacePath) =>
+        Path.Combine(CacheDir(workspacePath), "embeddings.bin");
 
     public async Task<GraphCache?> GetOrLoadAsync(string workspacePath, CancellationToken ct = default)
     {
@@ -65,8 +74,16 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
     public void Warmup(string workspacePath, long workspaceId)
     {
         string key = WorkspaceHash(workspacePath);
+        _workspaceIds[key] = workspaceId;
         if (_caches.TryGetValue(key, out GraphCache? cached) && cached.IsFresh)
+        {
+            // Graph loaded but vectors may still be embedding after a restart.
+            // Report "embedding" instead of "ready" via a status refresh.
+            if (!cached.EmbeddingsComplete)
+                _ = hub.BroadcastAsync(NotificationEvents.GraphBuildStarted,
+                    new { workspaceId, kind = "embeddings" });
             return;
+        }
 
         _ = Task.Run(async () =>
         {
@@ -106,16 +123,13 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
     public void Invalidate(string workspacePath)
     {
         string key = WorkspaceHash(workspacePath);
+        if (_embedCts.TryRemove(key, out CancellationTokenSource? cts))
+        {
+            try { cts.Cancel(); } catch { }
+            cts.Dispose();
+        }
+
         _caches.TryRemove(key, out _);
-        try
-        {
-            string dir = CacheDir(workspacePath);
-            if (Directory.Exists(dir)) Directory.Delete(dir, true);
-        }
-        catch (Exception ex)
-        {
-            logger.LogWarning(ex, "Failed to delete graph cache for {Path}", workspacePath);
-        }
     }
 
     private GraphCache? Load(string workspacePath)
@@ -185,29 +199,72 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
                         set.Add(i);
             }
 
-            // Embeddings are expensive (ONNX inference per node). Fill them in the
-            // background so prompt builds return immediately with keyword-only
-            // retrieval; later prompts transparently upgrade to emb+kw fusion.
-            _ = Task.Run(() =>
+            int embeddable = CountEmbeddable(cache);
+            cache.EmbeddingsTotal = embeddable;
+            cache.EmbeddingsCompleted = TryLoadEmbeddings(workspacePath, cache, mtime);
+
+            // Embeddings are expensive (ONNX inference per node) and persisted to
+            // graphify-out/.hell-cache/embeddings.bin, so restarts only embed new
+            // nodes. Missing vectors fill in the background; later prompts
+            // transparently upgrade to emb+kw fusion.
+            string key = WorkspaceHash(workspacePath);
+            if (_embedCts.TryRemove(key, out CancellationTokenSource? staleCts))
             {
+                try { staleCts.Cancel(); } catch { }
+                staleCts.Dispose();
+            }
+
+            var cts = new CancellationTokenSource();
+            _embedCts[key] = cts;
+            CancellationToken embedCt = cts.Token;
+            _embedTasks[key] = Task.Run(() =>
+            {
+                string[] indexToId = new string[cache.Index.Count];
+                foreach ((string id, int i) in cache.Index) indexToId[i] = id;
                 try
                 {
-                    foreach ((string id, int i) in cache.Index)
+                    var fresh = new List<(string Id, int Idx, float[] Vec)>();
+                    for (int i = 0; i < indexToId.Length; i++)
                     {
-                        GraphNode node = cache.Nodes[id];
-                        if (!ShouldEmbed(node) || string.IsNullOrWhiteSpace(node.SourceFile)) continue;
+                        if (embedCt.IsCancellationRequested) return;
                         if (cache.Embeddings.ContainsKey(i)) continue;
+                        string nodeId = indexToId[i];
+                        GraphNode node = cache.Nodes[nodeId];
+                        if (!ShouldEmbed(node) || string.IsNullOrWhiteSpace(node.SourceFile)) continue;
                         float[]? vec = embedder.EmbedNode(node);
-                        if (vec != null) cache.Embeddings[i] = vec;
+                        if (vec != null)
+                        {
+                            cache.Embeddings[i] = vec;
+                            cache.EmbeddingsCompleted++;
+                            fresh.Add((nodeId, i, vec));
+                            if (fresh.Count >= 16)
+                            {
+                                AppendEmbeddings(workspacePath, mtime, fresh);
+                                fresh.Clear();
+                            }
+                        }
                     }
 
+                    if (fresh.Count > 0 && !embedCt.IsCancellationRequested)
+                        AppendEmbeddings(workspacePath, mtime, fresh);
+
+                    if (!embedCt.IsCancellationRequested && cache.EmbeddingsComplete)
+                        _ = hub.BroadcastAsync(NotificationEvents.GraphBuildFinished,
+                            new { workspaceId = _workspaceIds.GetValueOrDefault(key, 0), kind = "embeddings", durationMs = 0 });
                     logger.LogInformation("Embedded code graph for {Path}: {Count} vectors", workspacePath, cache.Embeddings.Count);
                 }
                 catch (Exception ex)
                 {
                     logger.LogWarning(ex, "Background graph embedding failed for {Path}", workspacePath);
                 }
-            });
+                finally
+                {
+                    _embedTasks.TryRemove(key, out _);
+                    if (_embedCts.TryGetValue(key, out CancellationTokenSource? cur) && ReferenceEquals(cur, cts))
+                        _embedCts.TryRemove(key, out _);
+                    cts.Dispose();
+                }
+            }, embedCt);
 
             try
             {
@@ -251,6 +308,101 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
         {
             logger.LogWarning(ex, "Failed to load graph.json for {Path}", workspacePath);
             return null;
+        }
+    }
+
+    private static int CountEmbeddable(GraphCache cache)
+    {
+        int n = 0;
+        foreach ((_, GraphNode node) in cache.Nodes)
+            if (ShouldEmbed(node) && !string.IsNullOrWhiteSpace(node.SourceFile)) n++;
+        return n;
+    }
+
+    private int TryLoadEmbeddings(string workspacePath, GraphCache cache, DateTime mtime)
+    {
+        string path = EmbeddingsPath(workspacePath);
+        int loaded = 0;
+        try
+        {
+            if (!File.Exists(path)) return 0;
+            using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read);
+            using var br = new BinaryReader(fs);
+            if (br.ReadInt32() != EmbeddingsMagic || br.ReadInt32() != EmbeddingsVersion) return 0;
+            if (br.ReadInt64() != mtime.Ticks) return 0;
+            int dim = br.ReadInt32();
+            if (dim <= 0 || dim > 4096) return 0;
+            var buf = new byte[dim * 4];
+            while (fs.Position < fs.Length)
+            {
+                string id = br.ReadString();
+                int len = br.ReadInt32();
+                if (len != buf.Length) return loaded;
+                int read = 0;
+                while (read < len)
+                {
+                    int r = br.Read(buf, read, len - read);
+                    if (r == 0) return loaded;
+                    read += r;
+                }
+
+                var vec = new float[dim];
+                Buffer.BlockCopy(buf, 0, vec, 0, len);
+                if (cache.Index.TryGetValue(id, out int idx)) { cache.Embeddings[idx] = vec; loaded++; }
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to load cached embeddings for {Path}", workspacePath);
+        }
+
+        return loaded;
+    }
+
+    private void AppendEmbeddings(string workspacePath, DateTime mtime, List<(string Id, int Idx, float[] Vec)> vecs)
+    {
+        if (vecs.Count == 0) return;
+        try
+        {
+            string path = EmbeddingsPath(workspacePath);
+            Directory.CreateDirectory(CacheDir(workspacePath));
+            bool compatible = false;
+            if (File.Exists(path))
+            {
+                try
+                {
+                    using var fs = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.ReadWrite);
+                    using var br = new BinaryReader(fs);
+                    compatible = br.ReadInt32() == EmbeddingsMagic
+                        && br.ReadInt32() == EmbeddingsVersion
+                        && br.ReadInt64() == mtime.Ticks
+                        && br.ReadInt32() == vecs[0].Vec.Length;
+                }
+                catch { }
+            }
+
+            if (!compatible)
+            {
+                using var fs = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.Read);
+                using var bw = new BinaryWriter(fs);
+                bw.Write(EmbeddingsMagic);
+                bw.Write(EmbeddingsVersion);
+                bw.Write(mtime.Ticks);
+                bw.Write(vecs[0].Vec.Length);
+            }
+
+            using var afs = new FileStream(path, FileMode.Append, FileAccess.Write, FileShare.Read);
+            using var abw = new BinaryWriter(afs);
+            foreach ((string id, _, float[] vec) in vecs)
+            {
+                abw.Write(id);
+                abw.Write(vec.Length * 4);
+                foreach (float f in vec) abw.Write(f);
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to persist embeddings for {Path}", workspacePath);
         }
     }
 
@@ -447,6 +599,9 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
         public Dictionary<string, List<GraphEdge>> Adj { get; } = new(StringComparer.Ordinal);
         public List<GraphEdge> Links { get; } = [];
         public ConcurrentDictionary<int, float[]> Embeddings { get; } = new();
+        public int EmbeddingsTotal { get; set; }
+        public int EmbeddingsCompleted;
+        public bool EmbeddingsComplete => EmbeddingsCompleted >= EmbeddingsTotal;
         public Dictionary<string, HashSet<int>> KeywordIndex { get; } = new(StringComparer.Ordinal);
         public List<GodNodeInfo> GodNodes { get; set; } = [];
 

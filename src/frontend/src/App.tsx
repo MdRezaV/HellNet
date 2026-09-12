@@ -670,13 +670,18 @@ const handleFileStateUpdate = useCallback(async () => {
   const [graphEventTick, setGraphEventTick] = useState(0)
   const [graphBuilding, setGraphBuilding] = useState(false)
   const graphStatus = useGraphStatus(workspaceId, graphEventTick)
-  const graphState = graphBuilding ? 'building' : graphStatus
+  const graphState = graphBuilding && graphStatus !== 'embedding' ? 'building' : graphStatus
 
   const handleGraphUpdate = useCallback((data?: unknown) => {
-    const type = (data as { type?: string } | undefined)?.type
-    if (type === 'graph_build_started') {
-      setGraphBuilding(true)
-    } else if (type === 'graph_build_failed') {
+    const msg = data as { type?: string; data?: { kind?: string } } | undefined
+    if (msg?.type === 'graph_build_started') {
+      const kind = msg.data?.kind
+      if (kind === 'embeddings' || kind === 'load') {
+        setGraphEventTick((t) => t + 1)
+      } else {
+        setGraphBuilding(true)
+      }
+    } else if (msg?.type === 'graph_build_failed') {
       setGraphBuilding(false)
       setGraphEventTick((t) => t + 1)
       console.warn('Code graph build failed', data)

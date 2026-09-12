@@ -18,10 +18,12 @@ public static class GraphController
             bool exists = File.Exists(GraphIndex.GraphJsonPath(path));
             GraphIndex.GraphCache? cache = exists ? await index.GetOrLoadAsync(path) : null;
             string modelSource = GraphEmbedder.ResolveModelPath(settings.LoadGraphSettings().ModelPath);
+            string status = !exists || cache == null ? (!exists ? "absent" : "building")
+                : cache.EmbeddingsComplete ? "ready" : "embedding";
             return MessagePackHelper.Result(new GraphStatusDto(workspaceId, exists, cache?.Nodes.Count ?? 0,
                 cache?.Links.Count ?? 0, cache?.Embeddings.Count ?? 0,
-                !exists ? "absent" : cache != null ? "ready" : "building",
-                modelSource));
+                cache?.EmbeddingsCompleted ?? 0, cache?.EmbeddingsTotal ?? 0,
+                status, modelSource));
         });
 
         group.MapPost("/build", async (HttpRequest request, HellDbContext db, GraphifyRunner runner, GraphIndex index) =>
@@ -132,7 +134,7 @@ public static class GraphController
 
     public record InvalidateGraphRequest(long WorkspaceId);
 
-    public record GraphStatusDto(long WorkspaceId, bool Exists, int NodeCount, int EdgeCount, int EmbeddingCount, string Status, string ModelPath);
+    public record GraphStatusDto(long WorkspaceId, bool Exists, int NodeCount, int EdgeCount, int EmbeddingCount, int EmbeddingsDone, int EmbeddingsTotal, string Status, string ModelPath);
 
     public record GraphToolingDto(bool BinFound, string BinPath, bool ModelReady, string ModelPath, int? EmbeddingDim);
 

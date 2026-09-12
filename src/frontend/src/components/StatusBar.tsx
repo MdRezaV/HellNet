@@ -34,6 +34,7 @@ function formatStats(lineCount: number | null, tokenCount: number | null): strin
 function formatGraph(graphState: GraphState | null | undefined): string | null {
   if (!graphState || graphState === 'absent') return null
   if (graphState === 'building') return 'Code graph: building…'
+  if (graphState === 'embedding') return 'Code graph: embedding…'
   if (graphState === 'error') return 'Code graph: error'
   return 'Code graph: ready'
 }
