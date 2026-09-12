@@ -332,7 +332,8 @@ export const CommitBlock = memo(function CommitBlock({
     await copy(code)
   }, [copy, code])
 
-  const run = useRunRegistration(handleCommit, blockId != null ? `commit:${blockId}` : undefined, blockId != null)
+  // Manual-only: never registered as runnable, so Run All / Continue skip it.
+  const run = useCallback((): Promise<void> => handleCommit().catch(() => {}), [handleCommit])
 
   return (
     <div className="md-file-block md-commit-block">

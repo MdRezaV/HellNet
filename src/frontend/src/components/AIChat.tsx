@@ -49,7 +49,7 @@ function generateId(): string {
 
 const NEAR_BOTTOM_THRESHOLD = 100
 
-const RUNNABLE_BLOCK_TYPES = new Set([4, 5, 10])
+const RUNNABLE_BLOCK_TYPES = new Set([4, 10])
 
 export async function conversationToMessages(conversation: ConversationVariant[]): Promise<ChatMessage[]> {
   const siblingLists = await Promise.all(

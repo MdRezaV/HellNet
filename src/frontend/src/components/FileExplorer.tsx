@@ -26,27 +26,6 @@ import FileIcon from './FileIcon'
 import '../styles/FileExplorer.css'
 import { apiPost, apiGet } from '../utils/apiClient'
 import { useWorkspace } from '../WorkspaceContext'
-import { useGraphStatus } from '../hooks/useGraphStatus'
-
-function GraphStatusBadge({
-  workspaceId,
-  graphEventTick,
-  graphBuilding
-}: {
-  workspaceId: number | null | undefined
-  graphEventTick: number
-  graphBuilding: boolean
-}): React.JSX.Element {
-  const status = useGraphStatus(workspaceId ?? null, graphEventTick)
-  if (graphBuilding) {
-    return <div className="explorer-footer-feature"><span>Code graph: building…</span></div>
-  }
-  if (status === 'absent') return <></>
-  if (status === 'error') {
-    return <div className="explorer-footer-feature"><span>Code graph: error</span></div>
-  }
-  return <div className="explorer-footer-feature"><span>Code graph: ready</span></div>
-}
 
 export type FileTag = 'PND' | 'INQ' | 'ADD'
 
@@ -344,9 +323,6 @@ interface FileExplorerProps {
   featureTags: Map<number, FileTag>
   onFeatureToggle: (feature: number, checked: boolean) => void
   refreshTrigger: number
-  graphEventTick?: number
-  graphBuilding?: boolean
-  workspaceIdOverride?: number | null
 }
 
 const FileExplorer = forwardRef(function FileExplorer(
@@ -363,9 +339,6 @@ const FileExplorer = forwardRef(function FileExplorer(
     featureTags,
     onFeatureToggle,
     refreshTrigger,
-    graphEventTick = 0,
-    graphBuilding = false,
-    workspaceIdOverride = null
   }: FileExplorerProps,
   ref: ForwardedRef<FileExplorerHandle>
 ): React.JSX.Element {
@@ -987,11 +960,6 @@ const FileExplorer = forwardRef(function FileExplorer(
           </div>
           {footerExpanded && (
             <div className="explorer-footer-features">
-              <GraphStatusBadge
-                workspaceId={workspaceIdOverride ?? workspaceId}
-                graphEventTick={graphEventTick}
-                graphBuilding={graphBuilding}
-              />
               {FEATURES.map((f) => {
                 const tag = featureTags.get(f.bit) ?? null
                 return (

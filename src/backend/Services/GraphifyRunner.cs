@@ -50,6 +50,11 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
 
     public async Task<bool> RunInitialAsync(string workspacePath, long workspaceId, CancellationToken ct = default)
     {
+        // Skip when a graph already exists — updates own that path. Full
+        // extract is only for first-time builds.
+        if (File.Exists(GraphIndex.GraphJsonPath(workspacePath)))
+            return await RunUpdateAsync(workspacePath, workspaceId, ct);
+
         bool ok = await RunLockedAsync(workspacePath, workspaceId, "initial", ["extract", workspacePath, "--code-only"],
             TimeSpan.FromMinutes(30), ct);
         if (ok)

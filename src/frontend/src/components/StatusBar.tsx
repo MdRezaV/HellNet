@@ -1,10 +1,12 @@
 import React, { memo } from 'react'
 import { Settings } from 'lucide-react'
+import type { GraphState } from '../hooks/useGraphStatus'
 import '../styles/StatusBar.css'
 
 interface StatusBarProps {
   lineCount: number | null
   tokenCount: number | null
+  graphState?: GraphState | null
   onCopy: () => void
   onPaste: () => void
   onSettings: () => void
@@ -29,16 +31,26 @@ function formatStats(lineCount: number | null, tokenCount: number | null): strin
   return `${formatLineCount(lineCount)} - ${formatTokenCount(tokenCount)}`
 }
 
+function formatGraph(graphState: GraphState | null | undefined): string | null {
+  if (!graphState || graphState === 'absent') return null
+  if (graphState === 'building') return 'Code graph: building…'
+  if (graphState === 'error') return 'Code graph: error'
+  return 'Code graph: ready'
+}
+
 const StatusBar = memo(function StatusBar({
   lineCount,
   tokenCount,
+  graphState,
   onCopy,
   onPaste,
   onSettings
 }: StatusBarProps): React.JSX.Element {
+  const graphText = formatGraph(graphState)
   return (
     <div className="statusbar">
       <span className="statusbar-item">{formatStats(lineCount, tokenCount)}</span>
+      {graphText && <span className="statusbar-item">{graphText}</span>}
       <span className="statusbar-spacer"></span>
       <div className="statusbar-btn-group">
         <button onClick={onPaste} className="statusbar-btn">

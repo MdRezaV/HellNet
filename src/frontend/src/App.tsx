@@ -16,6 +16,7 @@ import { FileIncludeProvider } from './components/markdown/ApplyAll'
 import Whip from './components/Whip'
 import { apiPost, apiGet } from './utils/apiClient'
 import { useRealtimeNotifications } from './hooks/useRealtimeNotifications'
+import { useGraphStatus } from './hooks/useGraphStatus'
 
 type FileStates = Map<string, FileTag>
 
@@ -668,6 +669,8 @@ const handleFileStateUpdate = useCallback(async () => {
 
   const [graphEventTick, setGraphEventTick] = useState(0)
   const [graphBuilding, setGraphBuilding] = useState(false)
+  const graphStatus = useGraphStatus(workspaceId, graphEventTick)
+  const graphState = graphBuilding ? 'building' : graphStatus
 
   const handleGraphUpdate = useCallback((data?: unknown) => {
     const type = (data as { type?: string } | undefined)?.type
@@ -872,9 +875,6 @@ onWorkspaceChange={handleWorkspaceChange}
                 onDirPathsChange={handleDirPathsChange}
                 featureTags={featureTags}
                 onFeatureToggle={handleFeatureToggle}
-                graphEventTick={graphEventTick}
-                graphBuilding={graphBuilding}
-                workspaceIdOverride={workspaceId}
               />
             </div>
             <div
@@ -916,6 +916,7 @@ onWorkspaceChange={handleWorkspaceChange}
           <StatusBar
             lineCount={workspace ? (lineCount ?? 0) : null}
             tokenCount={workspace ? (tokenCount ?? 0) : null}
+            graphState={graphState}
             onCopy={handleCopy}
             onPaste={handlePaste}
             onSettings={() => setShowSettings(true)}
