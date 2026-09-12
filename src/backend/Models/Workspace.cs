@@ -23,7 +23,7 @@ public class Workspace
     ///     Current set of enabled features for this workspace.
     ///     Acts as the baseline that ChatContexts inherit or override.
     /// </summary>
-    public FeatureFlags Features { get; set; } = FeatureFlags.None;
+    public FeatureFlags Features { get; set; } = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd | FeatureFlags.GraphContext;
 
     /// <summary>Persisted chat mode for this workspace.</summary>
     public ChatMode Mode { get; set; } = ChatMode.Coding;

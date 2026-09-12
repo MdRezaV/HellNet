@@ -123,7 +123,6 @@ const newFeatures = wsInfo.features
       const expSet = new Set<string>(state.expandedDirs)
       setFileStates(fsMap)
       setExpandedDirs(expSet)
-      if (!ftMap.has(4)) ftMap.set(4, 'PND')
       setFeatureTags(ftMap)
       if (newFeatures !== wsInfo.features) {
         apiPost('/workspace/update-features', { WorkspaceId: wsId, Features: newFeatures }).catch(() => {})

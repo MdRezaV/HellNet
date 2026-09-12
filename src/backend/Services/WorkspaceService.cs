@@ -61,7 +61,12 @@ public class WorkspaceService
         bool isNew = ws == null;
         if (isNew)
         {
-            ws = new Workspace { Path = workspacePath, LastOpened = now };
+            ws = new Workspace
+            {
+                Path = workspacePath,
+                LastOpened = now,
+                Features = FeatureFlags.DirectoryStructure | FeatureFlags.ProjectMd | FeatureFlags.GraphContext
+            };
             _db.Workspaces.Add(ws);
         }
         else
@@ -78,12 +83,6 @@ public class WorkspaceService
                 { WorkspaceId = ws.Id, Feature = FeatureFlags.ProjectMd, Tag = FileStateTag.Pending });
             _db.ContextFeatureStates.Add(new ContextFeatureState
                 { WorkspaceId = ws.Id, Feature = FeatureFlags.GraphContext, Tag = FileStateTag.Pending });
-            await _db.SaveChangesAsync();
-        }
-        else if (!await _db.ContextFeatureStates.AnyAsync(f => f.WorkspaceId == ws!.Id && f.Feature == FeatureFlags.GraphContext))
-        {
-            _db.ContextFeatureStates.Add(new ContextFeatureState
-                { WorkspaceId = ws!.Id, Feature = FeatureFlags.GraphContext, Tag = FileStateTag.Pending });
             await _db.SaveChangesAsync();
         }
         await PruneWorkspaces();
