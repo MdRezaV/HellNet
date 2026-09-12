@@ -144,7 +144,7 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
             (int exit, string stdout, string stderr) = await RunProcessAsync(bin, args, workspacePath,
                 env ?? new Dictionary<string, string?>
                 {
-                    ["GRAPHIFY_VIZ_NODE_LIMIT"] = "0",
+                    ["GRAPHIFY_VIZ_NODE_LIMIT"] = "5000",
                     ["GRAPHIFY_NO_TIPS"] = "1"
                 }, timeout, ct);
             sw.Stop();
