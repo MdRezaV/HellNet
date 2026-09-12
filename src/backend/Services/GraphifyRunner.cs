@@ -55,7 +55,7 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
         if (ok)
             await RunLockedAsync(workspacePath, workspaceId, "html",
                 ["export", "html", "--graph", Path.Combine(workspacePath, "graphify-out", "graph.json")],
-                TimeSpan.FromMinutes(5), ct);
+                TimeSpan.FromMinutes(5), ct, []);
         return ok;
     }
 
@@ -99,7 +99,7 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
         return result;
     }
 
-    private async Task<bool> RunLockedAsync(string workspacePath, long workspaceId, string kind, string[] args, TimeSpan timeout, CancellationToken ct)
+    private async Task<bool> RunLockedAsync(string workspacePath, long workspaceId, string kind, string[] args, TimeSpan timeout, CancellationToken ct, Dictionary<string, string?>? env = null)
     {
         string? bin = ResolveBin();
         if (bin == null)
@@ -116,7 +116,7 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
             _ = hub.BroadcastAsync(NotificationEvents.GraphBuildStarted, new { workspaceId, kind });
             var sw = Stopwatch.StartNew();
             (int exit, string stdout, string stderr) = await RunProcessAsync(bin, args, workspacePath,
-                new Dictionary<string, string?>
+                env ?? new Dictionary<string, string?>
                 {
                     ["GRAPHIFY_VIZ_NODE_LIMIT"] = "0",
                     ["GRAPHIFY_NO_TIPS"] = "1"
