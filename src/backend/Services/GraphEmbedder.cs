@@ -24,8 +24,64 @@ public class GraphEmbedder(SettingsService settingsService, ILogger<GraphEmbedde
     private string _inputIdsName = "input_ids";
     private string? _maskName = "attention_mask";
     private string? _tokenTypeName;
+    private int? _embeddingDim;
 
     public bool IsAvailable => _session != null;
+
+    public sealed record ModelProbe(bool Ready, string ModelPath, bool ModelFileExists, bool TokenizerFileExists, int? EmbeddingDim);
+
+    /// <summary>
+    ///     Cheap status probe: never downloads or runs inference. Loads the
+    ///     session only if model + tokenizer files are already on disk.
+    /// </summary>
+    public ModelProbe Probe()
+    {
+        string path = ModelPath;
+        bool modelFile = File.Exists(path);
+        bool tokenizerFile = File.Exists(TokenizerJsonPath);
+        if (!modelFile || !tokenizerFile)
+            return new ModelProbe(false, path, modelFile, tokenizerFile, _embeddingDim);
+
+        if (_session == null)
+        {
+            lock (_loadLock)
+            {
+                if (_session == null)
+                {
+                    try
+                    {
+                        PrepareTokenizerFiles();
+                        if (!File.Exists(VocabPath) || !File.Exists(MergesPath))
+                            return new ModelProbe(false, path, modelFile, tokenizerFile, _embeddingDim);
+
+                        _tokenizer ??= BpeTokenizer.Create(VocabPath, MergesPath,
+                            RobertaPreTokenizer.Instance, normalizer: null,
+                            new Dictionary<string, int>
+                            {
+                                ["<s>"] = 0, ["<pad>"] = 1, ["</s>"] = 2, ["<unk>"] = 3, ["<mask>"] = 4
+                            },
+                            unknownToken: "<unk>", continuingSubwordPrefix: null, endOfWordSuffix: null,
+                            fuseUnknownTokens: false);
+                        _session ??= new OrtSession(path,
+                            new OrtSessionOptions { IntraOpNumThreads = 1, LogSeverityLevel = OrtLoggingLevel.ORT_LOGGING_LEVEL_WARNING });
+                        ResolveInputNames();
+                        logger.LogInformation("Loaded code embedding model from {Path}", path);
+                    }
+                    catch (Exception ex)
+                    {
+                        logger.LogWarning(ex, "Failed to load code embedding model");
+                        _session?.Dispose();
+                        _session = null;
+                        (_tokenizer as IDisposable)?.Dispose();
+                        _tokenizer = null;
+                        return new ModelProbe(false, path, modelFile, tokenizerFile, _embeddingDim);
+                    }
+                }
+            }
+        }
+
+        return new ModelProbe(true, path, modelFile, tokenizerFile, _embeddingDim);
+    }
 
     public void Dispose()
     {
@@ -248,6 +304,7 @@ public class GraphEmbedder(SettingsService settingsService, ILogger<GraphEmbedde
                 int seq = output.Dimensions[1];
                 int dim = output.Dimensions[2];
                 if (seq <= 0 || dim <= 0) return null;
+                _embeddingDim ??= dim;
 
                 var vec = new float[dim];
                 for (int s = 0; s < seq; s++)

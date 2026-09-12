@@ -189,3 +189,44 @@
 .settings-ok-btn {
   @apply px-5 py-1.5 text-[13px] font-medium bg-accent text-accent-text border border-accent rounded-md cursor-pointer transition-colors duration-fast hover:bg-accent-hover hover:border-accent-hover;
 }
+
+.settings-ok-btn:disabled {
+  @apply opacity-50 cursor-not-allowed;
+}
+
+.settings-status-pill {
+  @apply px-2 py-0.5 text-[11px] font-semibold rounded-full flex-shrink-0;
+}
+
+.settings-status-pill.ok {
+  @apply bg-accent text-accent-text;
+}
+
+.settings-status-pill.missing {
+  @apply bg-surface-1 text-text-muted;
+}
+
+.settings-playground-input {
+  @apply w-full px-2.5 py-2 mb-3 text-[13px] text-text bg-surface-0 border border-border rounded-md resize-y;
+}
+
+.settings-playground-input:focus {
+  @apply outline-none border-accent;
+}
+
+.settings-playground-error {
+  @apply text-[12px] mt-2;
+  color: var(--ctp-red);
+}
+
+.settings-playground-node {
+  @apply flex flex-col gap-0.5 py-1.5 border-b border-border;
+}
+
+.settings-playground-node:last-child {
+  @apply border-b-0;
+}
+
+.settings-playground-label {
+  @apply text-[13px] text-text font-medium;
+}

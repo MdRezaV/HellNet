@@ -50,6 +50,62 @@ public static class GraphController
             index.Invalidate(path);
             return MessagePackHelper.Result(new GraphBuildResultDto(body.WorkspaceId, true));
         });
+
+        group.MapGet("/tooling", (GraphifyRunner runner, GraphEmbedder embedder, SettingsService settings) =>
+        {
+            string? bin = runner.ResolveBin();
+            GraphEmbedder.ModelProbe probe = embedder.Probe();
+            return MessagePackHelper.Result(new GraphToolingDto(
+                bin != null, bin ?? settings.LoadGraphSettings().BinPath,
+                probe.Ready, probe.ModelPath, probe.EmbeddingDim));
+        });
+
+        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings) =>
+        {
+            var body = await MessagePackHelper.ReadAsync<QueryGraphRequest>(request);
+            if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
+            if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
+            string? path = await db.Workspaces.Where(w => w.Id == body.WorkspaceId).Select(w => w.Path).FirstOrDefaultAsync();
+            if (path == null) return Results.NotFound("Workspace not found");
+            if (!File.Exists(GraphIndex.GraphJsonPath(path))) return Results.NotFound("No graph for workspace");
+
+            GraphSettings graphSettings;
+            try
+            {
+                graphSettings = settings.LoadGraphSettings();
+            }
+            catch
+            {
+                graphSettings = new GraphSettings();
+            }
+
+            GraphIndex.GraphCache? cache = await index.GetOrLoadAsync(path);
+            if (cache == null) return Results.StatusCode(503);
+            string text = body.Text.Length > 2000 ? body.Text[..2000] : body.Text;
+            GraphSectionResult section = index.Retrieve(cache, text,
+                body.TopKSeeds is > 0 ? body.TopKSeeds.Value : graphSettings.TopKSeeds,
+                body.BfsHops is >= 0 ? body.BfsHops.Value : graphSettings.BfsHops,
+                body.BudgetTokens is > 0 ? body.BudgetTokens.Value : graphSettings.BudgetTokens);
+
+            return MessagePackHelper.Result(new GraphQueryResultDto(
+                section.Seeds.Select(s => MapQueryNode(s, section.SeedSources.GetValueOrDefault(s.Id))).ToList(),
+                section.Nodes.Select(n => MapQueryNode(n, null)).ToList(),
+                section.Edges.Select(e => new GraphQueryEdgeDto(e.From, e.To, e.Relation)).ToList(),
+                section.GodNodeLabels));
+        });
+    }
+
+    private static GraphQueryNodeDto MapQueryNode(GraphNode node, string? why)
+    {
+        string? line = null;
+        string? loc = node.SourceLocation;
+        if (!string.IsNullOrEmpty(loc))
+        {
+            loc = loc.TrimStart('L');
+            if (loc.Length > 0 && loc.All(char.IsDigit)) line = loc;
+        }
+
+        return new GraphQueryNodeDto(node.Id, node.Label, node.Kind, node.SourceFile, line, why);
     }
 
     public record BuildGraphRequest(long WorkspaceId);
@@ -57,6 +113,16 @@ public static class GraphController
     public record InvalidateGraphRequest(long WorkspaceId);
 
     public record GraphStatusDto(long WorkspaceId, bool Exists, int NodeCount, int EdgeCount, int EmbeddingCount, string Status, string ModelPath);
+
+    public record GraphToolingDto(bool BinFound, string BinPath, bool ModelReady, string ModelPath, int? EmbeddingDim);
+
+    public record QueryGraphRequest(long WorkspaceId, string Text, int? TopKSeeds, int? BfsHops, int? BudgetTokens);
+
+    public record GraphQueryNodeDto(string Id, string Label, string? Kind, string SourceFile, string? Line, string? Why);
+
+    public record GraphQueryEdgeDto(string From, string To, string Relation);
+
+    public record GraphQueryResultDto(List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels);
 
     public record GraphBuildResultDto(long WorkspaceId, bool Ok);
 

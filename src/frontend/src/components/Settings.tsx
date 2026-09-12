@@ -1,6 +1,7 @@
 import React, { memo, useCallback, useEffect, useRef, useState } from 'react'
 import { RotateCcw, X } from 'lucide-react'
 import { type CatppuccinPalette, useSettings } from '../SettingsContext'
+import GraphPlayground from './GraphPlayground'
 import '../styles/Settings.css'
 
 interface SettingsProps {
@@ -372,7 +373,7 @@ const ColorField = memo(function ColorField({
   )
 })
 
-const SECTIONS = ['Appearance', 'Behavior'] as const
+const SECTIONS = ['Appearance', 'Behavior', 'Graph Playground'] as const
 type Section = (typeof SECTIONS)[number]
 
 function Settings({ onClose }: SettingsProps): React.JSX.Element {
@@ -601,6 +602,8 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
                 </section>
               </>
             )}
+
+            {activeSection === 'Graph Playground' && <GraphPlayground />}
 
             {activeSection === 'Appearance' && (
               <>
