@@ -50,7 +50,12 @@ public class SettingsService
                 BfsHops = g.TryGetProperty("bfsHops", out JsonElement bh) && bh.ValueKind == JsonValueKind.Number && bh.TryGetInt32(out int bhv) ? bhv : defaults.BfsHops,
                 GraphDebounceMs = g.TryGetProperty("graphDebounceMs", out JsonElement gd) && gd.ValueKind == JsonValueKind.Number && gd.TryGetInt32(out int gdv) ? gdv : defaults.GraphDebounceMs,
                 QueryBudget = g.TryGetProperty("queryBudget", out JsonElement qb) && qb.ValueKind == JsonValueKind.Number && qb.TryGetInt32(out int qbv) ? qbv : defaults.QueryBudget,
-                KeywordCount = g.TryGetProperty("keywordCount", out JsonElement kc) && kc.ValueKind == JsonValueKind.Number && kc.TryGetInt32(out int kcv) ? kcv : defaults.KeywordCount
+                KeywordCount = g.TryGetProperty("keywordCount", out JsonElement kc) && kc.ValueKind == JsonValueKind.Number && kc.TryGetInt32(out int kcv) ? kcv : defaults.KeywordCount,
+                AutoSelectTopN = g.TryGetProperty("autoSelectTopN", out JsonElement at) && at.ValueKind == JsonValueKind.Number && at.TryGetInt32(out int atv) ? atv : defaults.AutoSelectTopN,
+                EmbWeight = g.TryGetProperty("embWeight", out JsonElement ew) && ew.ValueKind == JsonValueKind.Number && ew.TryGetDouble(out double ewv) ? ewv : defaults.EmbWeight,
+                MmrLambda = g.TryGetProperty("mmrLambda", out JsonElement ml) && ml.ValueKind == JsonValueKind.Number && ml.TryGetDouble(out double mlv) ? mlv : defaults.MmrLambda,
+                MinScore = g.TryGetProperty("minScore", out JsonElement ms) && ms.ValueKind == JsonValueKind.Number && ms.TryGetDouble(out double msv) ? msv : defaults.MinScore,
+                TestFilePenalty = g.TryGetProperty("testFilePenalty", out JsonElement tp) && tp.ValueKind == JsonValueKind.Number && tp.TryGetDouble(out double tpv) ? tpv : defaults.TestFilePenalty
             };
         }
         catch

@@ -481,11 +481,9 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
             rrf[i] = s;
         }
 
-        var seedLabels = new HashSet<string>(StringComparer.Ordinal);
         List<int> seeds = rrf
             .OrderByDescending(kv => kv.Value)
             .ThenByDescending(kv => cache.Adj.TryGetValue(indexToId[kv.Key], out List<GraphEdge>? adj) ? adj.Count : 0)
-            .Where(kv => seedLabels.Add(cache.Nodes[indexToId[kv.Key]].Label))
             .Take(Math.Max(1, topKSeeds))
             .Select(kv => kv.Key)
             .ToList();
@@ -549,6 +547,11 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
             result.SeedSources[id] = embScores.ContainsKey(s) && kwScores.ContainsKey(s) ? "emb+kw"
                 : embScores.ContainsKey(s) ? "emb" : "kw";
         }
+
+        foreach ((int i, double v) in rrf) result.RrfScores[indexToId[i]] = v;
+        foreach ((int i, double v) in embScores) result.EmbScores[indexToId[i]] = v;
+        foreach ((int i, double v) in kwScores) result.KwScores[indexToId[i]] = v;
+        result.QueryTerms = queryTerms;
 
         foreach (int i in kept.OrderByDescending(i => rrf.GetValueOrDefault(i)))
             result.Nodes.Add(cache.Nodes[indexToId[i]]);

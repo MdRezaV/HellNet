@@ -45,6 +45,11 @@ export interface GraphifySettings {
   budgetTokens: number
   queryBudget: number
   keywordCount: number
+  autoSelectTopN?: number
+  embWeight?: number
+  mmrLambda?: number
+  minScore?: number
+  testFilePenalty?: number
 }
 
 export interface SettingsState {

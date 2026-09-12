@@ -72,14 +72,13 @@ public static class GraphController
                 probe.Ready, probe.ModelPath, probe.EmbeddingDim));
         });
 
-        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings, GraphEmbedder embedder, GraphifyRunner runner, SemanticKeywordExtractor extractor) =>
+        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings, GraphEmbedder embedder, GraphifyRunner runner, SemanticKeywordExtractor extractor, GraphFileRanker ranker) =>
         {
             var body = await MessagePackHelper.ReadAsync<QueryGraphRequest>(request);
             if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
             if (string.IsNullOrWhiteSpace(body.Text)) return Results.BadRequest("Text is required");
             string? path = await db.Workspaces.Where(w => w.Id == body.WorkspaceId).Select(w => w.Path).FirstOrDefaultAsync();
             if (path == null) return Results.NotFound("Workspace not found");
-            if (!File.Exists(GraphIndex.GraphJsonPath(path))) return Results.NotFound("No graph for workspace");
 
             GraphSettings graphSettings;
             try
@@ -91,9 +90,20 @@ public static class GraphController
                 graphSettings = new GraphSettings();
             }
 
+            string text = body.Text.Length > 2000 ? body.Text[..2000] : body.Text;
+
+            if (!File.Exists(GraphIndex.GraphJsonPath(path)))
+            {
+                List<string> fallbackTerms = GraphIndex.KeywordTokenizer.TokenizeQuery(text);
+                FileRankResult fallback = ranker.RankByFilename(path, fallbackTerms, graphSettings);
+                return MessagePackHelper.Result(new GraphQueryResultDto(
+                    null, false, [], [], [], [], null, null, [],
+                    fallback.Files.Select(f => new GraphRankedFileDto(f.Path, f.Score, f.Why, f.MatchedTerms)).ToList(),
+                    true, fallback.LowConfidence));
+            }
+
             GraphIndex.GraphCache? cache = await index.GetOrLoadAsync(path);
             if (cache == null) return Results.StatusCode(503);
-            string text = body.Text.Length > 2000 ? body.Text[..2000] : body.Text;
             float[]? queryVector = null;
             try
             {
@@ -110,15 +120,28 @@ public static class GraphController
 
             List<string> keywords = extractor.Extract(text,
                 graphSettings.KeywordCount is > 0 ? graphSettings.KeywordCount : 8);
-            (bool cliOk, string cliOutput) = await runner.QueryRawAsync(path, keywords, graphSettings.QueryBudget);
-            List<string> cliFiles = ParseFilesFromCliOutput(cliOutput);
+            List<string> cliFiles = [];
+            string? cliOutput = null;
+            bool embeddingsCold = cache.EmbeddingsTotal <= 0
+                || (double)cache.EmbeddingsCompleted / cache.EmbeddingsTotal < 0.3;
+            if (!embeddingsCold)
+            {
+                (bool cliOk, string output) = await runner.QueryRawAsync(path, keywords, graphSettings.QueryBudget);
+                cliFiles = ParseFilesFromCliOutput(output);
+                cliOutput = cliOk ? output : null;
+            }
+
+            FileRankResult ranked = ranker.Rank(cache, section, text, queryVector, graphSettings,
+                new HashSet<string>(cliFiles, StringComparer.Ordinal));
 
             return MessagePackHelper.Result(new GraphQueryResultDto(
                 queryVector, embedder.IsAvailable,
                 section.Seeds.Select(s => MapQueryNode(s, section.SeedSources.GetValueOrDefault(s.Id))).ToList(),
                 section.Nodes.Select(n => MapQueryNode(n, null)).ToList(),
                 section.Edges.Select(e => new GraphQueryEdgeDto(e.From, e.To, e.Relation)).ToList(),
-                section.GodNodeLabels, keywords, cliOk ? cliOutput : null, cliFiles));
+                section.GodNodeLabels, keywords, cliOutput, cliFiles,
+                ranked.Files.Select(f => new GraphRankedFileDto(f.Path, f.Score, f.Why, f.MatchedTerms)).ToList(),
+                false, ranked.LowConfidence));
         });
     }
 
@@ -170,7 +193,9 @@ public static class GraphController
 
     public record GraphQueryEdgeDto(string From, string To, string Relation);
 
-    public record GraphQueryResultDto(float[]? QueryVector, bool ModelUsed, List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels, List<string>? Keywords = null, string? RawText = null, List<string>? Files = null);
+    public record GraphRankedFileDto(string Path, double Score, string Why, List<string> MatchedTerms);
+
+    public record GraphQueryResultDto(float[]? QueryVector, bool ModelUsed, List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels, List<string>? Keywords = null, string? RawText = null, List<string>? Files = null, List<GraphRankedFileDto>? RankedFiles = null, bool Stale = false, bool LowConfidence = false);
 
     public record GraphBuildResultDto(long WorkspaceId, bool Ok);
 

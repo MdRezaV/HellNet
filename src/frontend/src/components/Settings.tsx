@@ -476,12 +476,12 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
   }, [settings.graphify, updateSettings])
 
   const handleGraphifyField = useCallback(
-    (field: 'binPath' | 'modelPath' | 'budgetTokens' | 'queryBudget' | 'keywordCount') =>
+    (field: 'binPath' | 'modelPath' | 'budgetTokens' | 'queryBudget' | 'keywordCount' | 'autoSelectTopN' | 'embWeight' | 'mmrLambda' | 'minScore' | 'testFilePenalty') =>
       (e: React.ChangeEvent<HTMLInputElement>) => {
         const value =
-          field === 'budgetTokens' || field === 'queryBudget' || field === 'keywordCount'
-            ? Number(e.target.value)
-            : e.target.value
+          field === 'binPath' || field === 'modelPath'
+            ? e.target.value
+            : Number(e.target.value)
         updateSettings({ graphify: { ...settings.graphify, [field]: value } })
       },
     [settings.graphify, updateSettings]
@@ -622,6 +622,39 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
                       step={1}
                       value={settings.graphify.keywordCount}
                       onChange={handleGraphifyField('keywordCount')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Auto-select files (top N)</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={settings.graphify.autoSelectTopN ?? 10}
+                      onChange={handleGraphifyField('autoSelectTopN')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Embedding weight (0-1)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.graphify.embWeight ?? 0.55}
+                      onChange={handleGraphifyField('embWeight')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Min auto-select score</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.01}
+                      value={settings.graphify.minScore ?? 0.08}
+                      onChange={handleGraphifyField('minScore')}
                     />
                   </div>
                 </section>

@@ -28,6 +28,7 @@ builder.Services.AddSingleton<GraphifyRunner>();
 builder.Services.AddSingleton<GraphEmbedder>();
 builder.Services.AddSingleton<SemanticKeywordExtractor>();
 builder.Services.AddSingleton<GraphIndex>();
+builder.Services.AddSingleton<GraphFileRanker>();
 
 WebApplication app = builder.Build();
 

@@ -15,6 +15,11 @@ public sealed record GraphSettings
     public int TopKSeeds { get; init; } = 12;
     public int BfsHops { get; init; } = 2;
     public int GraphDebounceMs { get; init; } = 5000;
+    public int AutoSelectTopN { get; init; } = 10;
+    public double EmbWeight { get; init; } = 0.55;
+    public double MmrLambda { get; init; } = 0.7;
+    public double MinScore { get; init; } = 0.08;
+    public double TestFilePenalty { get; init; } = 0.6;
 }
 
 public sealed class GraphNode
@@ -52,6 +57,13 @@ public sealed class GraphSectionResult
     public List<(string From, string To, string Relation)> Edges { get; set; } = [];
     public List<string> GodNodeLabels { get; set; } = [];
     public Dictionary<string, string> SeedSources { get; set; } = new(StringComparer.Ordinal);
+    // Full per-node fusion signals keyed by node id, covering every scored node
+    // (not just the budget-pruned Seeds/Nodes lists) so file-level rankers can
+    // aggregate without the label-dedup losses applied to the context lists.
+    public Dictionary<string, double> RrfScores { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> EmbScores { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> KwScores { get; set; } = new(StringComparer.Ordinal);
+    public List<string> QueryTerms { get; set; } = [];
 }
 
 public enum GraphBuildStatus
