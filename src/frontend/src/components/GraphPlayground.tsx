@@ -53,6 +53,8 @@ function GraphPlayground(): React.JSX.Element {
   const [toolingError, setToolingError] = useState(false)
   const [text, setText] = useState('')
   const [running, setRunning] = useState(false)
+  const [rebuilding, setRebuilding] = useState(false)
+  const [rebuildMsg, setRebuildMsg] = useState<string | null>(null)
   const [error, setError] = useState<string | null>(null)
   const [result, setResult] = useState<GraphQueryResult | null>(null)
 
@@ -88,6 +90,21 @@ function GraphPlayground(): React.JSX.Element {
     }
   }, [workspaceId, text, running])
 
+  const handleRebuild = useCallback(async (): Promise<void> => {
+    if (!workspaceId || rebuilding) return
+    if (!window.confirm('Delete graphify-out and rebuild the graph from scratch? This can take a while.')) return
+    setRebuilding(true)
+    setRebuildMsg(null)
+    try {
+      const res = await apiPost<{ ok: boolean }>('/graph/rebuild', { WorkspaceId: workspaceId })
+      setRebuildMsg(res.ok ? 'Rebuild succeeded.' : 'Rebuild failed — see backend log.')
+    } catch (e) {
+      setRebuildMsg(e instanceof Error ? e.message : 'Rebuild failed')
+    } finally {
+      setRebuilding(false)
+    }
+  }, [workspaceId, rebuilding])
+
   return (
     <>
       <section className="settings-section">
@@ -111,6 +128,15 @@ function GraphPlayground(): React.JSX.Element {
             />
           </>
         )}
+        <button
+          type="button"
+          className="settings-ok-btn"
+          onClick={handleRebuild}
+          disabled={!workspaceId || rebuilding}
+        >
+          {rebuilding ? 'Rebuilding…' : 'Rebuild Graph'}
+        </button>
+        {rebuildMsg && <p className="settings-toggle-desc">{rebuildMsg}</p>}
       </section>
       <section className="settings-section">
         <h3>Query</h3>

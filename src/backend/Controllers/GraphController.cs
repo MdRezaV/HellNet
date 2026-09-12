@@ -42,6 +42,16 @@ public static class GraphController
             return MessagePackHelper.Result(gods.Select(g => new GodNodeDto(g.Id, g.Label, g.Degree)).ToList());
         });
 
+        group.MapPost("/rebuild", async (HttpRequest request, HellDbContext db, GraphifyRunner runner, GraphIndex index) =>
+        {
+            var body = await MessagePackHelper.ReadAsync<BuildGraphRequest>(request);
+            string? path = await db.Workspaces.Where(w => w.Id == body.WorkspaceId).Select(w => w.Path).FirstOrDefaultAsync();
+            if (path == null) return Results.NotFound("Workspace not found");
+            bool ok = await runner.RunRebuildAsync(path, body.WorkspaceId);
+            if (ok) index.Invalidate(path);
+            return MessagePackHelper.Result(new GraphBuildResultDto(body.WorkspaceId, ok));
+        });
+
         group.MapPost("/invalidate", async (HttpRequest request, HellDbContext db, GraphIndex index) =>
         {
             var body = await MessagePackHelper.ReadAsync<InvalidateGraphRequest>(request);

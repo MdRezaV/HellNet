@@ -70,6 +70,27 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
             TimeSpan.FromSeconds(60), ct);
     }
 
+    /// <summary>
+    ///     Full re-extract from scratch: deletes graphify-out and rebuilds.
+    ///     Needed when ignore rules change, since update only touches
+    ///     new/changed files and never drops excluded nodes.
+    /// </summary>
+    public async Task<bool> RunRebuildAsync(string workspacePath, long workspaceId, CancellationToken ct = default)
+    {
+        try
+        {
+            string outDir = Path.Combine(workspacePath, "graphify-out");
+            if (Directory.Exists(outDir)) Directory.Delete(outDir, true);
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "Failed to delete graphify-out for workspace {Id}", workspaceId);
+            return false;
+        }
+
+        return await RunInitialAsync(workspacePath, workspaceId, ct);
+    }
+
     public async Task<List<GodNodeInfo>> GetGodNodesAsync(string workspacePath, CancellationToken ct = default)
     {
         var result = new List<GodNodeInfo>();
