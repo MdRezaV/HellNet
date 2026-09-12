@@ -7,7 +7,7 @@ using Hell.Backend.Models;
 
 namespace Hell.Backend.Services;
 
-public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, NotificationHub hub, SettingsService settingsService, ILogger<GraphIndex> logger)
+public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, NotificationHub hub, SettingsService settingsService, FileSystemService fileSystem, IgnoreRuleService ignoreRules, ILogger<GraphIndex> logger)
 {
     private const int RrfK = 60;
     private static readonly HashSet<string> SkippedFileTypes = new(StringComparer.OrdinalIgnoreCase)
@@ -20,7 +20,7 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
     private readonly ConcurrentDictionary<string, long> _workspaceIds = new(StringComparer.Ordinal);
 
     private const int EmbeddingsMagic = 0x48454D42; // "HEMB"
-    private const int EmbeddingsVersion = 1;
+    private const int EmbeddingsVersion = 2;
 
     public static string WorkspaceHash(string workspacePath)
     {
@@ -152,6 +152,11 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
             int idx = 0;
             foreach (JsonElement n in nodesEl.EnumerateArray())
             {
+                string? ns = null;
+                if (n.TryGetProperty("metadata", out JsonElement meta) && meta.ValueKind == JsonValueKind.Object)
+                    ns = GetStrOrNull(meta, "namespace");
+                bool callable = n.TryGetProperty("_callable", out JsonElement cb)
+                    && cb.ValueKind == JsonValueKind.True;
                 var node = new GraphNode
                 {
                     Id = GetStr(n, "id"),
@@ -159,7 +164,10 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
                     FileType = GetStr(n, "file_type", "code"),
                     SourceFile = GetStr(n, "source_file"),
                     SourceLocation = GetStrOrNull(n, "source_location"),
-                    Kind = GetStrOrNull(n, "type"),
+                    Kind = GetStrOrNull(n, "type") ?? GetStrOrNull(n, "node_kind"),
+                    NodeKind = GetStrOrNull(n, "node_kind"),
+                    Namespace = ns,
+                    IsCallable = callable,
                     CommunityName = GetStrOrNull(n, "community_name")
                 };
                 if (n.TryGetProperty("community", out JsonElement c) && c.ValueKind == JsonValueKind.Number && c.TryGetInt32(out int ci))
@@ -199,6 +207,45 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
                         set.Add(i);
             }
 
+            try
+            {
+                GraphSettings bm25Settings = settingsService.LoadGraphSettings();
+                var nodesByFile = new Dictionary<string, List<GraphNode>>(StringComparer.Ordinal);
+                foreach ((_, GraphNode gn) in cache.Nodes)
+                {
+                    if (string.IsNullOrWhiteSpace(gn.SourceFile)) continue;
+                    if (SkippedFileTypes.Contains(gn.FileType)) continue;
+                    if (!nodesByFile.TryGetValue(gn.SourceFile, out List<GraphNode>? list))
+                        nodesByFile[gn.SourceFile] = list = [];
+                    list.Add(gn);
+                }
+                List<IgnoreRule> rules;
+                try { rules = ignoreRules.LoadIgnoreRules(workspacePath, [], true, workspacePath); }
+                catch { rules = []; }
+                foreach (string f in fileSystem.ListFilesInDirectory(workspacePath, ""))
+                {
+                    string norm = f.Replace('\\', '/');
+                    if (norm.StartsWith("graphify-out/", StringComparison.Ordinal)) continue;
+                    if (norm.Split('/').Any(p => GraphFileRanker.SkippedDirsPublic.Contains(p))) continue;
+                    try
+                    {
+                        if (ignoreRules.IsIgnored(norm, false, rules)) continue;
+                    }
+                    catch { }
+                    if (!GraphBm25Index.IsIndexable(norm)) continue;
+                    if (!nodesByFile.ContainsKey(norm)) nodesByFile[norm] = [];
+                }
+                GraphBm25Index? cachedBm25 = GraphBm25Index.TryLoad(workspacePath, bm25Settings, mtime.Ticks);
+                (GraphBm25Index bm25, bool bm25Dirty) = GraphBm25Index.Build(
+                    workspacePath, nodesByFile, bm25Settings, fileSystem, cachedBm25, mtime.Ticks);
+                cache.Bm25 = bm25;
+                if (bm25Dirty) bm25.Save(workspacePath);
+            }
+            catch (Exception ex)
+            {
+                logger.LogWarning(ex, "Failed to build BM25 index for {Path}", workspacePath);
+            }
+
             int embeddable = CountEmbeddable(cache);
             cache.EmbeddingsTotal = embeddable;
             cache.EmbeddingsCompleted = TryLoadEmbeddings(workspacePath, cache, mtime);
@@ -224,6 +271,29 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
                 try
                 {
                     var fresh = new List<(string Id, int Idx, float[] Vec)>();
+                    var sigCache = new Dictionary<string, string[]>(StringComparer.Ordinal);
+                    string? ReadSignature(GraphNode node)
+                    {
+                        if (string.IsNullOrWhiteSpace(node.SourceLocation)) return null;
+                        string loc = node.SourceLocation.TrimStart('L');
+                        if (!int.TryParse(loc, out int line) || line <= 0) return null;
+                        if (!sigCache.TryGetValue(node.SourceFile, out string[]? lines))
+                        {
+                            try
+                            {
+                                var read = fileSystem.ReadFileContent(workspacePath,
+                                    node.SourceFile.Replace('/', Path.DirectorySeparatorChar));
+                                if (read is not { Exists: true, Error: false, Content: not null }) return null;
+                                lines = read.Content.Split('\n');
+                                if (sigCache.Count > 64) sigCache.Clear();
+                                sigCache[node.SourceFile] = lines;
+                            }
+                            catch { return null; }
+                        }
+                        if (line > lines.Length) return null;
+                        string sig = lines[line - 1].Trim();
+                        return sig.Length == 0 ? null : sig;
+                    }
                     for (int i = 0; i < indexToId.Length; i++)
                     {
                         if (embedCt.IsCancellationRequested) return;
@@ -231,7 +301,7 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
                         string nodeId = indexToId[i];
                         GraphNode node = cache.Nodes[nodeId];
                         if (!ShouldEmbed(node) || string.IsNullOrWhiteSpace(node.SourceFile)) continue;
-                        float[]? vec = embedder.EmbedNode(node);
+                        float[]? vec = embedder.EmbedNode(node, ReadSignature(node));
                         if (vec != null)
                         {
                             cache.Embeddings[i] = vec;
@@ -445,13 +515,28 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
 
         List<string> queryTerms = KeywordTokenizer.TokenizeQuery(query);
         Dictionary<int, double> kwScores = [];
-        foreach (string term in queryTerms)
-            if (cache.KeywordIndex.TryGetValue(term, out HashSet<int>? postings))
-                foreach (int i in postings)
-                {
-                    double w = IsTestPath(cache.Nodes[indexToId[i]].SourceFile) ? 0.3 : 1.0;
-                    kwScores[i] = kwScores.GetValueOrDefault(i) + w;
-                }
+        Dictionary<string, double> bm25FileScores = cache.Bm25?.Score(queryTerms) ?? [];
+        if (bm25FileScores.Count > 0)
+        {
+            foreach ((string id, int i) in cache.Index)
+            {
+                string file = cache.Nodes[id].SourceFile;
+                if (string.IsNullOrWhiteSpace(file)) continue;
+                if (!bm25FileScores.TryGetValue(file, out double s)) continue;
+                double w = IsTestPath(file) ? 0.3 : 1.0;
+                kwScores[i] = kwScores.GetValueOrDefault(i) + s * w;
+            }
+        }
+        else
+        {
+            foreach (string term in queryTerms)
+                if (cache.KeywordIndex.TryGetValue(term, out HashSet<int>? postings))
+                    foreach (int i in postings)
+                    {
+                        double w = IsTestPath(cache.Nodes[indexToId[i]].SourceFile) ? 0.3 : 1.0;
+                        kwScores[i] = kwScores.GetValueOrDefault(i) + w;
+                    }
+        }
 
         if (embScores.Count == 0 && kwScores.Count == 0) return result;
 
@@ -551,6 +636,7 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
         foreach ((int i, double v) in rrf) result.RrfScores[indexToId[i]] = v;
         foreach ((int i, double v) in embScores) result.EmbScores[indexToId[i]] = v;
         foreach ((int i, double v) in kwScores) result.KwScores[indexToId[i]] = v;
+        foreach ((string f, double v) in bm25FileScores) result.Bm25Scores[f] = v;
         result.QueryTerms = queryTerms;
 
         foreach (int i in kept.OrderByDescending(i => rrf.GetValueOrDefault(i)))
@@ -606,6 +692,13 @@ public class GraphIndex(GraphEmbedder embedder, GraphifyRunner runner, Notificat
         public int EmbeddingsCompleted;
         public bool EmbeddingsComplete => EmbeddingsCompleted >= EmbeddingsTotal;
         public Dictionary<string, HashSet<int>> KeywordIndex { get; } = new(StringComparer.Ordinal);
+        public GraphBm25Index? Bm25 { get; set; }
+
+        public IEnumerable<(string File, int DocLen)> Bm25Files()
+        {
+            if (Bm25 == null) yield break;
+            foreach (string f in Bm25.Files) yield return (f, 0);
+        }
         public List<GodNodeInfo> GodNodes { get; set; } = [];
 
         public bool IsFresh

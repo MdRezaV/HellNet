@@ -16,7 +16,13 @@ public sealed record GraphSettings
     public int BfsHops { get; init; } = 2;
     public int GraphDebounceMs { get; init; } = 5000;
     public int AutoSelectTopN { get; init; } = 10;
-    public double EmbWeight { get; init; } = 0.55;
+    public double EmbWeight { get; init; } = 0.45;
+    public double Bm25Weight { get; init; } = 0.40;
+    public double GraphWeight { get; init; } = 0.15;
+    public double Bm25K1 { get; init; } = 1.2;
+    public double Bm25B { get; init; } = 0.75;
+    public int SymbolBodyLines { get; init; } = 30;
+    public int FileHeadLines { get; init; } = 40;
     public double MmrLambda { get; init; } = 0.7;
     public double MinScore { get; init; } = 0.08;
     public double TestFilePenalty { get; init; } = 0.6;
@@ -30,6 +36,9 @@ public sealed class GraphNode
     public string SourceFile { get; set; } = "";
     public string? SourceLocation { get; set; }
     public string? Kind { get; set; }
+    public string? NodeKind { get; set; }
+    public string? Namespace { get; set; }
+    public bool IsCallable { get; set; }
     public int? Community { get; set; }
     public string? CommunityName { get; set; }
     public double Degree { get; set; }
@@ -63,6 +72,7 @@ public sealed class GraphSectionResult
     public Dictionary<string, double> RrfScores { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> EmbScores { get; set; } = new(StringComparer.Ordinal);
     public Dictionary<string, double> KwScores { get; set; } = new(StringComparer.Ordinal);
+    public Dictionary<string, double> Bm25Scores { get; set; } = new(StringComparer.Ordinal);
     public List<string> QueryTerms { get; set; } = [];
 }
 

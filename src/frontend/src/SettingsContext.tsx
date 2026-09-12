@@ -47,6 +47,12 @@ export interface GraphifySettings {
   keywordCount: number
   autoSelectTopN?: number
   embWeight?: number
+  bm25Weight?: number
+  graphWeight?: number
+  bm25K1?: number
+  bm25B?: number
+  symbolBodyLines?: number
+  fileHeadLines?: number
   mmrLambda?: number
   minScore?: number
   testFilePenalty?: number

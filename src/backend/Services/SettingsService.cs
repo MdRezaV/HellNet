@@ -53,6 +53,12 @@ public class SettingsService
                 KeywordCount = g.TryGetProperty("keywordCount", out JsonElement kc) && kc.ValueKind == JsonValueKind.Number && kc.TryGetInt32(out int kcv) ? kcv : defaults.KeywordCount,
                 AutoSelectTopN = g.TryGetProperty("autoSelectTopN", out JsonElement at) && at.ValueKind == JsonValueKind.Number && at.TryGetInt32(out int atv) ? atv : defaults.AutoSelectTopN,
                 EmbWeight = g.TryGetProperty("embWeight", out JsonElement ew) && ew.ValueKind == JsonValueKind.Number && ew.TryGetDouble(out double ewv) ? ewv : defaults.EmbWeight,
+                Bm25Weight = g.TryGetProperty("bm25Weight", out JsonElement bw) && bw.ValueKind == JsonValueKind.Number && bw.TryGetDouble(out double bwv) ? bwv : defaults.Bm25Weight,
+                GraphWeight = g.TryGetProperty("graphWeight", out JsonElement gw) && gw.ValueKind == JsonValueKind.Number && gw.TryGetDouble(out double gwv) ? gwv : defaults.GraphWeight,
+                Bm25K1 = g.TryGetProperty("bm25K1", out JsonElement k1) && k1.ValueKind == JsonValueKind.Number && k1.TryGetDouble(out double k1v) ? k1v : defaults.Bm25K1,
+                Bm25B = g.TryGetProperty("bm25B", out JsonElement bb) && bb.ValueKind == JsonValueKind.Number && bb.TryGetDouble(out double bbv) ? bbv : defaults.Bm25B,
+                SymbolBodyLines = g.TryGetProperty("symbolBodyLines", out JsonElement sb) && sb.ValueKind == JsonValueKind.Number && sb.TryGetInt32(out int sbv) ? sbv : defaults.SymbolBodyLines,
+                FileHeadLines = g.TryGetProperty("fileHeadLines", out JsonElement fh) && fh.ValueKind == JsonValueKind.Number && fh.TryGetInt32(out int fhv) ? fhv : defaults.FileHeadLines,
                 MmrLambda = g.TryGetProperty("mmrLambda", out JsonElement ml) && ml.ValueKind == JsonValueKind.Number && ml.TryGetDouble(out double mlv) ? mlv : defaults.MmrLambda,
                 MinScore = g.TryGetProperty("minScore", out JsonElement ms) && ms.ValueKind == JsonValueKind.Number && ms.TryGetDouble(out double msv) ? msv : defaults.MinScore,
                 TestFilePenalty = g.TryGetProperty("testFilePenalty", out JsonElement tp) && tp.ValueKind == JsonValueKind.Number && tp.TryGetDouble(out double tpv) ? tpv : defaults.TestFilePenalty

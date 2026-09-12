@@ -15,6 +15,8 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
     private static readonly HashSet<string> SkippedDirs = new(StringComparer.OrdinalIgnoreCase)
         { "node_modules", ".git", "graphify-out", "bin", "obj", ".hell-cache", "dist", "build" };
 
+    public static IReadOnlySet<string> SkippedDirsPublic => SkippedDirs;
+
     [GeneratedRegex(@"[\w\-./\\]+\.(ts|tsx|js|jsx|cs|py|rs|go|java|json|css|html)\b")]
     private static partial Regex FileHintRegex();
 
@@ -38,13 +40,11 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
 
         if (byFile.Count == 0) return new FileRankResult([], true);
 
-        int n = cache.Index.Count;
-        var idf = new Dictionary<string, double>(StringComparer.Ordinal);
-        foreach (string t in section.QueryTerms)
-        {
-            if (cache.KeywordIndex.TryGetValue(t, out HashSet<int>? postings) && postings.Count > 0)
-                idf[t] = Math.Log(1.0 + (double)n / postings.Count);
-        }
+        double wSum = settings.EmbWeight + settings.Bm25Weight + settings.GraphWeight;
+        if (wSum <= 0) wSum = 1;
+        double embBase = settings.EmbWeight / wSum;
+        double bm25Base = settings.Bm25Weight / wSum;
+        double graphBase = settings.GraphWeight / wSum;
 
         var godFiles = new HashSet<string>(StringComparer.Ordinal);
         foreach (GodNodeInfo g in cache.GodNodes)
@@ -63,6 +63,15 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
 
         foreach (string t in section.QueryTerms)
             if (t.Contains('.') || t.Contains('/')) fileHints.Add(t);
+
+        var flatTokens = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        var cur = new System.Text.StringBuilder();
+        foreach (char c in queryText)
+        {
+            if (char.IsLetterOrDigit(c)) cur.Append(c);
+            else { if (cur.Length >= 4) flatTokens.Add(cur.ToString()); cur.Clear(); }
+        }
+        if (cur.Length >= 4) flatTokens.Add(cur.ToString());
 
         string[] indexToId = new string[cache.Index.Count];
         foreach ((string id, int i) in cache.Index)
@@ -93,21 +102,23 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
 
         double embFrac = cache.EmbeddingsTotal > 0
             ? (double)cache.EmbeddingsCompleted / cache.EmbeddingsTotal : 0;
-        double embW = embFrac >= 0.7 ? settings.EmbWeight : 0.25;
-        double kwW = embFrac >= 0.7 ? 1.0 - settings.EmbWeight - 0.10 : 0.60;
-        double graphW = embFrac >= 0.7 ? 0.10 : 0.15;
+        bool embReady = embFrac >= 0.7;
+        double embW = embReady ? embBase : 0.25;
+        double bm25W = embReady ? bm25Base : 0.60;
+        double graphW = embReady ? graphBase : 0.15;
 
-        var candidates = new List<(string File, double Emb, double Kw, double Graph, List<string> Terms)>();
+        var candidates = new List<(string File, double Emb, double Bm25, double Graph, List<string> Terms)>();
+        foreach ((string file, _) in cache.Bm25Files())
+            if (!byFile.ContainsKey(file))
+                byFile[file] = [];
         foreach ((string file, List<string> ids) in byFile)
         {
             var nodeEmb = new List<double>();
-            double kw = 0;
-            var terms = new List<string>();
             double graph = 0;
+            var terms = new List<string>();
             foreach (string id in ids)
             {
                 if (embScores.TryGetValue(id, out double e)) nodeEmb.Add(e);
-                if (section.KwScores.TryGetValue(id, out double k)) kw += k;
                 if (section.RrfScores.TryGetValue(id, out double r))
                 {
                     int degree = cache.Adj.TryGetValue(id, out List<GraphEdge>? adj) ? adj.Count : 0;
@@ -123,35 +134,42 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
                 emb = 0.7 * nodeEmb[0] + 0.3 * top3;
             }
 
-            double kwNorm = kw / Math.Log(1 + ids.Count);
+            double bm25 = section.Bm25Scores.GetValueOrDefault(file);
+            if (bm25 == 0 && section.KwScores.Count > 0)
+            {
+                double kw = 0;
+                foreach (string id in ids)
+                    if (section.KwScores.TryGetValue(id, out double k)) kw += k;
+                bm25 = kw / Math.Log(1 + ids.Count);
+            }
             foreach (string t in section.QueryTerms)
             {
-                if (!cache.KeywordIndex.ContainsKey(t)) continue;
                 foreach (string id in ids)
                 {
                     if (!cache.Nodes.TryGetValue(id, out GraphNode? node)) continue;
-                    string hay = $"{node.Label} {node.Kind} {node.SourceFile}";
+                    string hay = $"{node.Label} {node.NodeKind} {node.Kind} {node.Namespace} {node.SourceFile}";
                     if (hay.Contains(t, StringComparison.OrdinalIgnoreCase)) { terms.Add(t); break; }
                 }
             }
 
             if (godFiles.Contains(file)) graph *= 0.5;
-            candidates.Add((file, emb, kwNorm, graph, terms.Distinct(StringComparer.Ordinal).Take(8).ToList()));
+            candidates.Add((file, emb, bm25, graph, terms.Distinct(StringComparer.Ordinal).Take(8).ToList()));
         }
 
         double embMax = candidates.Count > 0 ? candidates.Max(c => c.Emb) : 0;
         double embMin = candidates.Count > 0 ? candidates.Min(c => c.Emb) : 0;
-        double kwMax = candidates.Count > 0 ? candidates.Max(c => c.Kw) : 0;
+        double bm25Max = candidates.Count > 0 ? candidates.Max(c => c.Bm25) : 0;
         var scored = new List<(string File, double Score, string Why, List<string> Terms)>();
-        foreach ((string file, double emb, double kw, double graph, List<string> terms) in candidates)
+        foreach ((string file, double emb, double bm25, double graph, List<string> terms) in candidates)
         {
             double embN = embMax > embMin ? (emb - embMin) / (embMax - embMin) : 0;
-            double kwN = kwMax > 0 ? kw / kwMax : 0;
-            double score = embW * embN + kwW * kwN + graphW * Math.Min(1.0, graph * 10.0);
+            double bm25N = bm25Max > 0 ? bm25 / bm25Max : 0;
+            double score = embW * embN + bm25W * bm25N + graphW * Math.Min(1.0, graph * 10.0);
             if (cliFiles.Contains(file)) score += 0.1;
+            string baseName = file.Split('/').Last();
+            string baseNoExt = baseName.Contains('.') ? baseName[..baseName.LastIndexOf('.')] : baseName;
             if (fileHints.Count > 0)
             {
-                string baseName = file.Split('/').Last();
                 foreach (string h in fileHints)
                 {
                     if (file.EndsWith(h, StringComparison.OrdinalIgnoreCase)
@@ -162,10 +180,19 @@ public partial class GraphFileRanker(GraphEmbedder embedder, FileSystemService f
                     }
                 }
             }
+            foreach (string tok in flatTokens)
+            {
+                if (baseNoExt.Equals(tok, StringComparison.OrdinalIgnoreCase)
+                    || baseNoExt.Contains(tok, StringComparison.OrdinalIgnoreCase))
+                {
+                    score += 0.35;
+                    break;
+                }
+            }
 
             bool isTest = IsTestPath(file);
             if (isTest && !wantsTests) score *= settings.TestFilePenalty;
-            scored.Add((file, score, $"emb:{emb:0.00} kw:{kw:0.0} graph:{graph:0.00}", terms));
+            scored.Add((file, score, $"emb:{emb:0.00} bm25:{bm25:0.0} graph:{graph:0.00}", terms));
         }
 
         scored.Sort((a, b) => b.Score.CompareTo(a.Score));

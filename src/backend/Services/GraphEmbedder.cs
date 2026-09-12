@@ -332,11 +332,51 @@ public class GraphEmbedder(SettingsService settingsService, ILogger<GraphEmbedde
         }
     }
 
-    public float[]? EmbedNode(GraphNode node)
+    public float[]? EmbedNode(GraphNode node, string? signatureLine = null)
     {
-        string text = $"{node.Label} {node.Kind} {node.SourceFile}";
+        string kind = node.NodeKind ?? node.Kind ?? (node.IsCallable ? "callable" : "");
+        var sb = new System.Text.StringBuilder();
+        sb.Append(node.Label).Append(' ').Append(kind).Append(' ');
+        if (!string.IsNullOrWhiteSpace(node.Namespace)) sb.Append(node.Namespace).Append(' ');
+        sb.Append(node.SourceFile);
+        if (!string.IsNullOrWhiteSpace(signatureLine))
+        {
+            sb.Append(' ');
+            sb.Append(signatureLine.Length > 200 ? signatureLine[..200] : signatureLine);
+        }
+        string text = sb.ToString();
         float[] vec = _wordCache.GetOrAdd("node:" + text, _ => EmbedText(text) ?? []);
         return vec.Length == 0 ? null : vec;
+    }
+
+    public float[]? EmbedFileText(string fileText)
+    {
+        float[] vec = _wordCache.GetOrAdd("file:" + fileText, _ => EmbedText(fileText) ?? []);
+        return vec.Length == 0 ? null : vec;
+    }
+
+    public static string BuildFileEmbedText(
+        string file,
+        IEnumerable<GraphNode> nodes,
+        string? headText,
+        int maxSymbols = 20,
+        int maxHeadChars = 2000)
+    {
+        var sb = new System.Text.StringBuilder();
+        sb.Append(file).Append(' ');
+        var namespaces = new HashSet<string>(StringComparer.Ordinal);
+        int symbols = 0;
+        foreach (GraphNode n in nodes)
+        {
+            if (!string.IsNullOrWhiteSpace(n.Namespace)) namespaces.Add(n.Namespace);
+            if (symbols >= maxSymbols || string.IsNullOrWhiteSpace(n.Label)) continue;
+            sb.Append(n.Label).Append(' ');
+            symbols++;
+        }
+        foreach (string ns in namespaces) sb.Append(ns).Append(' ');
+        if (!string.IsNullOrWhiteSpace(headText))
+            sb.Append(headText.Length > maxHeadChars ? headText[..maxHeadChars] : headText);
+        return sb.ToString();
     }
 
     private int SafeTokenId(string token, int fallback)

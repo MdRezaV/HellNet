@@ -476,7 +476,7 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
   }, [settings.graphify, updateSettings])
 
   const handleGraphifyField = useCallback(
-    (field: 'binPath' | 'modelPath' | 'budgetTokens' | 'queryBudget' | 'keywordCount' | 'autoSelectTopN' | 'embWeight' | 'mmrLambda' | 'minScore' | 'testFilePenalty') =>
+    (field: 'binPath' | 'modelPath' | 'budgetTokens' | 'queryBudget' | 'keywordCount' | 'autoSelectTopN' | 'embWeight' | 'bm25Weight' | 'graphWeight' | 'bm25K1' | 'bm25B' | 'symbolBodyLines' | 'fileHeadLines' | 'mmrLambda' | 'minScore' | 'testFilePenalty') =>
       (e: React.ChangeEvent<HTMLInputElement>) => {
         const value =
           field === 'binPath' || field === 'modelPath'
@@ -642,8 +642,74 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
                       min={0}
                       max={1}
                       step={0.05}
-                      value={settings.graphify.embWeight ?? 0.55}
+                      value={settings.graphify.embWeight ?? 0.45}
                       onChange={handleGraphifyField('embWeight')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>BM25 weight (0-1)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.graphify.bm25Weight ?? 0.4}
+                      onChange={handleGraphifyField('bm25Weight')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Graph weight (0-1)</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.graphify.graphWeight ?? 0.15}
+                      onChange={handleGraphifyField('graphWeight')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>BM25 k1</label>
+                    <input
+                      type="number"
+                      min={0.1}
+                      max={3}
+                      step={0.1}
+                      value={settings.graphify.bm25K1 ?? 1.2}
+                      onChange={handleGraphifyField('bm25K1')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>BM25 b</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={1}
+                      step={0.05}
+                      value={settings.graphify.bm25B ?? 0.75}
+                      onChange={handleGraphifyField('bm25B')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Symbol body lines</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={settings.graphify.symbolBodyLines ?? 30}
+                      onChange={handleGraphifyField('symbolBodyLines')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>File head lines</label>
+                    <input
+                      type="number"
+                      min={0}
+                      max={100}
+                      step={5}
+                      value={settings.graphify.fileHeadLines ?? 40}
+                      onChange={handleGraphifyField('fileHeadLines')}
                     />
                   </div>
                   <div className="settings-field">
