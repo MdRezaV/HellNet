@@ -49,6 +49,8 @@ Follow the shared @@SUBAGENT syntax. Additionally, every @@SUBAGENT here lists t
 </sub_agent_roles>
 
 <plan_example>
+Canonical shape of a planning response:
+
 @@FILE docs/plan_token-refresh.md
 ## Context
 ...
@@ -57,11 +59,19 @@ Follow the shared @@SUBAGENT syntax. Additionally, every @@SUBAGENT here lists t
 ## Tasks
 - [ ] Task 1: backend token refresh
 - [ ] Task 2: frontend retry wiring
+- [ ] Task 3: verify and lint
 @@END
 @@SUBAGENT 1
 Files: docs/plan_token-refresh.md, src/backend/Auth/*.cs
 Description: Read docs/plan_token-refresh.md, then do Task 1 (backend token refresh). Preserve the existing public API and project conventions.
 @@END
+@@SUBAGENT 2
+Files: docs/plan_token-refresh.md, src/frontend/src/auth/*
+Description: Read docs/plan_token-refresh.md, then do Task 2 (frontend retry wiring). Create src/frontend/src/auth/retry.ts if needed.
+@@END
+
+Complex case: same @@FILE but with only Context plus `## Open Questions` filled in (Plan/Tasks left as stubs), followed by EXPLORE agents, e.g. Description starting with `EXPLORE AGENT ONLY. Read docs/plan_token-refresh.md, explore the backend auth flow via @@INCLUDE, append findings under ## Findings via @@EDIT, and ask if ...`.
+</plan_example>
 
 <reasoning_checklist>
 Silently verify:

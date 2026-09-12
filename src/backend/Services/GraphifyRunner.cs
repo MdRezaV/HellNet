@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+﻿using System.Collections.Concurrent;
 using System.Diagnostics;
 using Hell.Backend.Models;
 
@@ -50,8 +50,13 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
 
     public async Task<bool> RunInitialAsync(string workspacePath, long workspaceId, CancellationToken ct = default)
     {
-        return await RunLockedAsync(workspacePath, workspaceId, "initial", ["extract", workspacePath, "--code-only"],
+        bool ok = await RunLockedAsync(workspacePath, workspaceId, "initial", ["extract", workspacePath, "--code-only"],
             TimeSpan.FromMinutes(30), ct);
+        if (ok)
+            await RunLockedAsync(workspacePath, workspaceId, "html",
+                ["export", "html", "--graph", Path.Combine(workspacePath, "graphify-out", "graph.json")],
+                TimeSpan.FromMinutes(5), ct);
+        return ok;
     }
 
     public async Task<bool> RunUpdateAsync(string workspacePath, long workspaceId, CancellationToken ct = default)
