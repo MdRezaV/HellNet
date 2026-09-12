@@ -178,9 +178,29 @@
   @apply pt-0 pl-2 flex-shrink-0;
 }
 
+.ai-chat-send-row {
+  @apply flex items-center gap-2 ml-auto;
+}
+
+.ai-chat-send-btn {
+  @apply inline-flex items-center gap-1.5 py-1 px-3 text-[11px] font-semibold text-text bg-transparent border border-border rounded-sm cursor-pointer transition-colors duration-fast hover:border-ctp-overlay0 hover:bg-surface-1 disabled:opacity-50 disabled:cursor-default;
+}
+
+.ai-chat-send-btn-primary {
+  @apply text-ctp-blue;
+  border-color: color-mix(in srgb, var(--ctp-blue) 50%, transparent);
+  background-color: color-mix(in srgb, var(--ctp-blue) 8%, transparent);
+}
+
+.ai-chat-send-btn-primary:hover:not(:disabled) {
+  background-color: color-mix(in srgb, var(--ctp-blue) 14%, transparent);
+}
+
 .ai-chat-continue-btn {
-  @apply inline-flex items-center gap-1.5 py-1 px-3 text-[11px] font-semibold text-ctp-green bg-transparent border border-border rounded-sm cursor-pointer transition-colors duration-fast hover:border-ctp-green hover:bg-surface-1;
+  @apply inline-flex items-center justify-center gap-2 py-2 px-5 mt-1 text-[13px] font-semibold text-ctp-green border border-border rounded-md cursor-pointer transition-colors duration-fast hover:border-ctp-green hover:bg-surface-1;
   background-color: color-mix(in srgb, var(--ctp-green) 8%, transparent);
+  box-shadow: 0 4px 12px rgb(0 0 0 / 0.25);
+  align-self: center;
 }
 
 .ai-chat-continue-btn:hover {

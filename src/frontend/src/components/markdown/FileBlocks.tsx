@@ -1394,7 +1394,8 @@ export const SubAgentBlock = memo(function SubAgentBlock({
     }
   }, [workspaceId, blockId, displayFiles, buildMessage, taskId])
 
-  const run = useRunRegistration(handleRun, blockId != null ? `sub-agent:${blockId}` : undefined, blockId != null)
+  // Manual-only: never registered as runnable, so Run All / Continue skip it (like CommitBlock).
+  const run = useCallback((): Promise<void> => handleRun().catch(() => {}), [handleRun])
 
   return (
     <div className="md-file-block md-sub-agent-block">

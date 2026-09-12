@@ -1,5 +1,5 @@
 import React, {forwardRef, memo, useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState} from 'react'
-import {Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Plus, X} from 'lucide-react'
+import {Bot, Check, ChevronDown, ChevronLeft, ChevronRight, Copy, Pencil, Play, Plus, X} from 'lucide-react'
 import fireAnimation from '../assets/img/fire-animation.gif'
 import {useVirtualizer} from '@tanstack/react-virtual'
 import Markdown, {type ContentBlock} from './Markdown'
@@ -21,6 +21,7 @@ import {
   setVariantActive
 } from '../utils/PromptEngine'
 import {buildRawTextFromBlocks} from '../utils/markdownParser'
+import {queryGraphFiles} from '../utils/graphAutoSelect'
 import {useWorkspace} from '../WorkspaceContext'
 import {useSettings} from '../SettingsContext'
 import {useLoading} from '../LoadingContext'
@@ -512,7 +513,9 @@ const MessageBubble = memo(function MessageBubble({
                                                       onEdit,
                                                       onStartEdit,
                                                       onCancelEdit,
-                                                      onCopy
+                                                      onCopy,
+                                                      showContinue,
+                                                      onContinue
                                                   }: {
     message: ChatMessage
     isEditing: boolean
@@ -522,6 +525,8 @@ const MessageBubble = memo(function MessageBubble({
     onStartEdit: (id: string) => void
     onCancelEdit: () => void
     onCopy: (id: string, content: string) => void
+    showContinue?: boolean
+    onContinue?: () => void
 }): React.JSX.Element {
     const isUser = message.role === 'user'
     const variant = message.variants[message.activeVariant]
@@ -561,6 +566,12 @@ const MessageBubble = memo(function MessageBubble({
                                 </div>
                             )}
                         </div>
+                        {showContinue && (
+                            <button type="button" className="ai-chat-continue-btn" onClick={onContinue}>
+                                <Play size={14} />
+                                <span>Continue</span>
+                            </button>
+                        )}
                         <div className="chat-message-actions">
                             <span className="chat-timestamp">{formatTime(variant.timestamp)}</span>
                             {hasVariants && (
@@ -641,10 +652,13 @@ interface AIChatProps {
     onMessagesChange?: (messages: ChatMessage[], mode: string, taskId: string) => void
     onUserSend?: () => void
     onContextResolved?: (contextId: string) => void | Promise<void>
+    graphAvailable?: boolean
+    onClearSelections?: () => Promise<void>
+    onSelectFiles?: (paths: string[], checked: boolean) => Promise<void>
 }
 
 const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
-    {onNewChat, onMessagesChange, onUserSend, onContextResolved},
+    {onNewChat, onMessagesChange, onUserSend, onContextResolved, graphAvailable, onClearSelections, onSelectFiles},
     ref
 ): React.JSX.Element {
     const [messages, setMessages] = useState<ChatMessage[]>([])
@@ -656,6 +670,7 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
     const [taskId, setTaskId] = useState('')
     const [isAwaitingResponse, setIsAwaitingResponse] = useState(false)
     const [chatId, setChatId] = useState<string | undefined>(undefined)
+    const [isAutoSelecting, setIsAutoSelecting] = useState(false)
     const scrollContainerRef = useRef<HTMLDivElement>(null)
     const inputRef = useRef<HTMLTextAreaElement>(null)
     const copyTimeoutRef = useRef<number | null>(null)
@@ -1274,6 +1289,26 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
         resizeTextarea(e.target)
     }
 
+    const handleAutoSelectAndSend = async (): Promise<void> => {
+        const trimmed = input.trim()
+        if (!trimmed || isAutoSelecting) return
+        const wsId = workspaceRef.current.workspaceId
+        if (!wsId) return
+        setIsAutoSelecting(true)
+        try {
+            await onClearSelections?.()
+            try {
+                const paths = await queryGraphFiles(wsId, trimmed)
+                if (paths.length > 0) await onSelectFiles?.(paths, true)
+            } catch (e) {
+                console.error('Graph auto-select failed, sending anyway:', e)
+            }
+        } finally {
+            setIsAutoSelecting(false)
+        }
+        await handleSend()
+    }
+
     const showContinue = useMemo(() => {
         if (input.trim()) return false
         if (messages.length === 0) return false
@@ -1393,6 +1428,26 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
             />
                         <div className="ai-chat-input-footer">
                             <ModeSelector mode={mode} modes={chatModes} onChange={handleModeChange}/>
+                            <div className="ai-chat-send-row">
+                                <button
+                                    type="button"
+                                    className="ai-chat-send-btn"
+                                    onClick={handleSend}
+                                    disabled={isAutoSelecting || isAwaitingResponse || !input.trim()}
+                                >
+                                    Send
+                                </button>
+                                {graphAvailable && (
+                                    <button
+                                        type="button"
+                                        className="ai-chat-send-btn ai-chat-send-btn-primary"
+                                        onClick={handleAutoSelectAndSend}
+                                        disabled={isAutoSelecting || isAwaitingResponse || !input.trim()}
+                                    >
+                                        {isAutoSelecting ? 'Selecting…' : 'Auto Select & Send'}
+                                    </button>
+                                )}
+                            </div>
                         </div>
                     </div>
                 </div>
@@ -1454,6 +1509,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                                         onStartEdit={setEditingId}
                                         onCancelEdit={handleCancelEdit}
                                         onCopy={handleCopy}
+                                        showContinue={showContinue && !isAwaitingResponse && virtualRow.index === messages.length - 1}
+                                        onContinue={handleContinue}
                                     />
                                 )}
                             </div>
@@ -1472,13 +1529,28 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               onKeyDown={handleKeyDown}
               rows={1}
           />
-                    {showContinue && (
-                        <div className="ai-chat-input-footer">
-                            <button type="button" className="ai-chat-continue-btn" onClick={handleContinue}>
-                                Continue
+                    <div className="ai-chat-input-footer">
+                        <div className="ai-chat-send-row">
+                            <button
+                                type="button"
+                                className="ai-chat-send-btn"
+                                onClick={handleSend}
+                                disabled={isAutoSelecting || isAwaitingResponse || !input.trim()}
+                            >
+                                Send
                             </button>
+                            {graphAvailable && (
+                                <button
+                                    type="button"
+                                    className="ai-chat-send-btn ai-chat-send-btn-primary"
+                                    onClick={handleAutoSelectAndSend}
+                                    disabled={isAutoSelecting || isAwaitingResponse || !input.trim()}
+                                >
+                                    {isAutoSelecting ? 'Selecting…' : 'Auto Select & Send'}
+                                </button>
+                            )}
                         </div>
-                    )}
+                    </div>
                 </div>
             </div>
         </div>

@@ -288,6 +288,68 @@ setWorkspaceFeatures(7)
     setFilePaths(paths)
   }, [])
 
+  const handleBulkSetFiles = useCallback(
+    async (paths: string[]): Promise<void> => {
+      if (!workspaceId || paths.length === 0) return
+      setFileStates((prev) => {
+        const next = new Map(prev)
+        for (const p of paths) {
+          if (!next.has(p)) next.set(p, 'PND')
+        }
+        return next
+      })
+      const ctxId = activeChatIdRef.current
+      try {
+        if (ctxId) {
+          await apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
+            ContextId: parseInt(ctxId, 10),
+            States: paths.map((p) => ({ RelativePath: p, Tag: 0 }))
+          })
+        } else {
+          await apiPost('/workspace/file-state/batch-set', {
+            WorkspaceId: workspaceId,
+            States: paths.map((p) => ({ RelativePath: p, Tag: 0 }))
+          })
+        }
+      } catch (e) {
+        console.error('Failed to bulk set file states:', e)
+      }
+    },
+    [workspaceId]
+  )
+
+  const handleClearSelectionsAwaitable = useCallback(async (): Promise<void> => {
+    if (!workspaceId) return
+    const toRemove: string[] = []
+    fileStatesRef.current.forEach((state, path) => {
+      if (state !== 'ADD') toRemove.push(path)
+    })
+    setFileStates((prev) => {
+      const next = new Map<string, FileTag>()
+      prev.forEach((state, path) => {
+        if (state === 'ADD') next.set(path, 'ADD')
+      })
+      return next
+    })
+    if (toRemove.length === 0) return
+    const ctxId = activeChatIdRef.current
+    try {
+      if (ctxId) {
+        await apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
+          ContextId: parseInt(ctxId, 10),
+          RelativePaths: toRemove
+        })
+      } else {
+        await apiPost('/workspace/file-state/batch-remove', {
+          WorkspaceId: workspaceId,
+          RelativePaths: toRemove
+        })
+      }
+    } catch (e) {
+      console.error('Failed to batch remove file states:', e)
+    }
+  }, [workspaceId])
+
   const handleDirPathsChange = useCallback((paths: Set<string>): void => {
     setAllDirPaths(paths)
   }, [])
@@ -892,6 +954,9 @@ onWorkspaceChange={handleWorkspaceChange}
                 onMessagesChange={handleMessagesChange}
                 onUserSend={handleUserSend}
                 onContextResolved={handleContextResolved}
+                graphAvailable={graphState === 'ready'}
+                onClearSelections={handleClearSelectionsAwaitable}
+                onSelectFiles={handleBulkSetFiles}
               />
             </div>
             <div
