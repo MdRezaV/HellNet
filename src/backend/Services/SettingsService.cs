@@ -48,7 +48,9 @@ public class SettingsService
                 BudgetTokens = g.TryGetProperty("budgetTokens", out JsonElement bt) && bt.ValueKind == JsonValueKind.Number && bt.TryGetInt32(out int btv) ? btv : defaults.BudgetTokens,
                 TopKSeeds = g.TryGetProperty("topKSeeds", out JsonElement tk) && tk.ValueKind == JsonValueKind.Number && tk.TryGetInt32(out int tkv) ? tkv : defaults.TopKSeeds,
                 BfsHops = g.TryGetProperty("bfsHops", out JsonElement bh) && bh.ValueKind == JsonValueKind.Number && bh.TryGetInt32(out int bhv) ? bhv : defaults.BfsHops,
-                GraphDebounceMs = g.TryGetProperty("graphDebounceMs", out JsonElement gd) && gd.ValueKind == JsonValueKind.Number && gd.TryGetInt32(out int gdv) ? gdv : defaults.GraphDebounceMs
+                GraphDebounceMs = g.TryGetProperty("graphDebounceMs", out JsonElement gd) && gd.ValueKind == JsonValueKind.Number && gd.TryGetInt32(out int gdv) ? gdv : defaults.GraphDebounceMs,
+                QueryBudget = g.TryGetProperty("queryBudget", out JsonElement qb) && qb.ValueKind == JsonValueKind.Number && qb.TryGetInt32(out int qbv) ? qbv : defaults.QueryBudget,
+                KeywordCount = g.TryGetProperty("keywordCount", out JsonElement kc) && kc.ValueKind == JsonValueKind.Number && kc.TryGetInt32(out int kcv) ? kcv : defaults.KeywordCount
             };
         }
         catch

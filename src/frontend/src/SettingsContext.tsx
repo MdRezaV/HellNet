@@ -43,6 +43,8 @@ export interface GraphifySettings {
   binPath: string
   modelPath: string
   budgetTokens: number
+  queryBudget: number
+  keywordCount: number
 }
 
 export interface SettingsState {
@@ -89,7 +91,9 @@ const DEFAULT_GRAPHIFY: GraphifySettings = {
   enabled: true,
   binPath: 'graphify',
   modelPath: '',
-  budgetTokens: 800
+  budgetTokens: 800,
+  queryBudget: 2000,
+  keywordCount: 8
 }
 
 const DEFAULT_SETTINGS: SettingsState = {

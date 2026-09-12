@@ -97,6 +97,7 @@ function createWindow() {
     height: 864,
     show: false,
     autoHideMenuBar: true,
+    icon: path.join(__dirname, 'build/icon.png'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,

@@ -125,6 +125,41 @@ public class GraphifyRunner(SettingsService settingsService, NotificationHub hub
         return result;
     }
 
+    public async Task<(bool Ok, string Output)> QueryRawAsync(string workspacePath, List<string> keywords, int budget, CancellationToken ct = default)
+    {
+        string? bin = ResolveBin();
+        if (bin == null || keywords.Count == 0)
+            return (false, "");
+
+        string graphJson = Path.Combine(workspacePath, "graphify-out", "graph.json");
+        if (!File.Exists(graphJson)) return (false, "");
+
+        string[] args = ["query", string.Join(" ", keywords), "--graph", graphJson, "--budget", Math.Max(100, budget).ToString()];
+        try
+        {
+            SemaphoreSlim gate = _locks.GetOrAdd(NormalizeKey(workspacePath), _ => new SemaphoreSlim(1, 1));
+            await gate.WaitAsync(ct);
+            try
+            {
+                (int exit, string stdout, string stderr) = await RunProcessAsync(bin, args, workspacePath,
+                    new Dictionary<string, string?> { ["GRAPHIFY_NO_TIPS"] = "1" }, TimeSpan.FromSeconds(60), ct);
+                string output = (stdout + "\n" + stderr).Trim();
+                const int maxChars = 12000;
+                if (output.Length > maxChars) output = output[..maxChars] + "\n... (truncated)";
+                return (exit == 0 && output.Length > 0, output);
+            }
+            finally
+            {
+                gate.Release();
+            }
+        }
+        catch (Exception ex)
+        {
+            logger.LogWarning(ex, "graphify query failed for {Path}", workspacePath);
+            return (false, "");
+        }
+    }
+
     private async Task<bool> RunLockedAsync(string workspacePath, long workspaceId, string kind, string[] args, TimeSpan timeout, CancellationToken ct, Dictionary<string, string?>? env = null)
     {
         string? bin = ResolveBin();

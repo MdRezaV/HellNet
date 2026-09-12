@@ -72,7 +72,7 @@ public static class GraphController
                 probe.Ready, probe.ModelPath, probe.EmbeddingDim));
         });
 
-        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings, GraphEmbedder embedder) =>
+        group.MapPost("/query", async (HttpRequest request, HellDbContext db, GraphIndex index, SettingsService settings, GraphEmbedder embedder, GraphifyRunner runner, SemanticKeywordExtractor extractor) =>
         {
             var body = await MessagePackHelper.ReadAsync<QueryGraphRequest>(request);
             if (body.WorkspaceId <= 0) return Results.BadRequest("Invalid workspaceId");
@@ -108,13 +108,39 @@ public static class GraphController
                 body.BfsHops is >= 0 ? body.BfsHops.Value : graphSettings.BfsHops,
                 body.BudgetTokens is > 0 ? body.BudgetTokens.Value : graphSettings.BudgetTokens);
 
+            List<string> keywords = extractor.Extract(text,
+                graphSettings.KeywordCount is > 0 ? graphSettings.KeywordCount : 8);
+            (bool cliOk, string cliOutput) = await runner.QueryRawAsync(path, keywords, graphSettings.QueryBudget);
+            List<string> cliFiles = ParseFilesFromCliOutput(cliOutput);
+
             return MessagePackHelper.Result(new GraphQueryResultDto(
                 queryVector, embedder.IsAvailable,
                 section.Seeds.Select(s => MapQueryNode(s, section.SeedSources.GetValueOrDefault(s.Id))).ToList(),
                 section.Nodes.Select(n => MapQueryNode(n, null)).ToList(),
                 section.Edges.Select(e => new GraphQueryEdgeDto(e.From, e.To, e.Relation)).ToList(),
-                section.GodNodeLabels));
+                section.GodNodeLabels, keywords, cliOk ? cliOutput : null, cliFiles));
         });
+    }
+
+    private static List<string> ParseFilesFromCliOutput(string output)
+    {
+        var seen = new HashSet<string>(StringComparer.Ordinal);
+        var files = new List<string>();
+        if (string.IsNullOrWhiteSpace(output)) return files;
+        int idx = 0;
+        while (idx < output.Length && files.Count < 20)
+        {
+            int src = output.IndexOf("src=", idx, StringComparison.Ordinal);
+            if (src < 0) break;
+            src += 4;
+            int end = src;
+            while (end < output.Length && !char.IsWhiteSpace(output[end]) && output[end] != ']') end++;
+            string file = output[src..end].Trim();
+            if (!string.IsNullOrEmpty(file) && seen.Add(file)) files.Add(file);
+            idx = end;
+        }
+
+        return files;
     }
 
     private static GraphQueryNodeDto MapQueryNode(GraphNode node, string? why)
@@ -144,7 +170,7 @@ public static class GraphController
 
     public record GraphQueryEdgeDto(string From, string To, string Relation);
 
-    public record GraphQueryResultDto(float[]? QueryVector, bool ModelUsed, List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels);
+    public record GraphQueryResultDto(float[]? QueryVector, bool ModelUsed, List<GraphQueryNodeDto> Seeds, List<GraphQueryNodeDto> Nodes, List<GraphQueryEdgeDto> Edges, List<string> GodNodeLabels, List<string>? Keywords = null, string? RawText = null, List<string>? Files = null);
 
     public record GraphBuildResultDto(long WorkspaceId, bool Ok);
 

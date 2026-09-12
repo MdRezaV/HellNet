@@ -33,6 +33,9 @@ interface GraphQueryResult {
   nodes: GraphQueryNode[]
   edges: GraphQueryEdge[]
   godNodeLabels: string[]
+  keywords?: string[]
+  rawText?: string | null
+  files?: string[]
 }
 
 function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: string }): React.JSX.Element {
@@ -175,6 +178,12 @@ function GraphPlayground(): React.JSX.Element {
               </p>
             </>
           )}
+        </section>
+      )}
+      {result && result.keywords && result.keywords.length > 0 && (
+        <section className="settings-section">
+          <h3>Keywords ({result.keywords.length})</h3>
+          <p className="settings-toggle-desc">{result.keywords.join(', ')}</p>
         </section>
       )}
       {result && (

@@ -26,6 +26,7 @@ builder.Services.AddSingleton<BlockVerificationService>();
 builder.Services.AddHttpClient();
 builder.Services.AddSingleton<GraphifyRunner>();
 builder.Services.AddSingleton<GraphEmbedder>();
+builder.Services.AddSingleton<SemanticKeywordExtractor>();
 builder.Services.AddSingleton<GraphIndex>();
 
 WebApplication app = builder.Build();

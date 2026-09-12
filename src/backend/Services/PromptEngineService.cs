@@ -11,7 +11,7 @@ using Stubble.Core.Settings;
 
 namespace Hell.Backend.Services;
 
-public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger, NotificationHub hub, GraphIndex graphIndex, GraphifyRunner graphifyRunner, SettingsService settingsService)
+public class PromptEngineService(FileSystemService fileSystemService, IServiceScopeFactory scopeFactory, ILogger<PromptEngineService> logger, NotificationHub hub, GraphIndex graphIndex, GraphifyRunner graphifyRunner, SettingsService settingsService, SemanticKeywordExtractor keywordExtractor)
 {
     private readonly List<ChatModeConfig> _modes = BuildModes();
 
@@ -549,71 +549,18 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
                 return null;
             }
 
-            GraphSectionResult section = graphIndex.Retrieve(cache, userMessage, settings.TopKSeeds, settings.BfsHops, settings.BudgetTokens);
-            if (section.Seeds.Count == 0) return null;
-            return FormatCodeGraphSection(section, cache);
+            List<string> keywords = keywordExtractor.Extract(userMessage,
+                settings.KeywordCount is > 0 ? settings.KeywordCount : 8);
+            if (keywords.Count == 0) return null;
+            (bool ok, string output) = await graphifyRunner.QueryRawAsync(workspacePath, keywords, settings.QueryBudget);
+            if (!ok || string.IsNullOrWhiteSpace(output)) return null;
+            return "<code_graph keywords=\"" + EscapeAttr(string.Join(", ", keywords)) + "\">\n" + output.Trim() + "\n</code_graph>";
         }
         catch (Exception ex)
         {
             logger.LogWarning(ex, "Failed to build code graph section for workspace {Id}", workspaceId);
             return null;
         }
-    }
-
-    private static string FormatCodeGraphSection(GraphSectionResult section, GraphIndex.GraphCache cache)
-    {
-        var sb = new StringBuilder();
-        sb.Append("<code_graph>\n<seeds>\n");
-        foreach (GraphNode node in section.Seeds)
-        {
-            section.SeedSources.TryGetValue(node.Id, out string? why);
-            sb.Append($"<seed label=\"{EscapeAttr(node.Label)}\" kind=\"{EscapeAttr(KindOf(node))}\" path=\"{EscapeAttr(node.SourceFile)}\"");
-            string? line = LineOf(node);
-            if (line != null) sb.Append($" line=\"{line}\"");
-            sb.Append($" why=\"{EscapeAttr(why ?? "kw")}\" />\n");
-        }
-
-        sb.Append("</seeds>\n<nodes>\n");
-        var seedIds = new HashSet<string>(section.Seeds.Select(s => s.Id), StringComparer.Ordinal);
-        var byId = new Dictionary<string, GraphNode>(StringComparer.Ordinal);
-        foreach (GraphNode n in section.Nodes) byId[n.Id] = n;
-        foreach (GraphNode node in section.Nodes)
-        {
-            if (seedIds.Contains(node.Id)) continue;
-            sb.Append($"<node label=\"{EscapeAttr(node.Label)}\" path=\"{EscapeAttr(node.SourceFile)}\"");
-            string? line = LineOf(node);
-            if (line != null) sb.Append($" line=\"{line}\"");
-            var edges = section.Edges.Where(e => string.Equals(e.From, node.Id, StringComparison.Ordinal)).ToList();
-            if (edges.Count == 0)
-            {
-                sb.Append(" />\n");
-            }
-            else
-            {
-                sb.Append(">\n");
-                foreach ((string from, string to, string rel) in edges)
-                    if (byId.TryGetValue(to, out GraphNode? target))
-                        sb.Append($"<edge to=\"{EscapeAttr(target.Label)}\" relation=\"{EscapeAttr(rel)}\" />\n");
-                sb.Append("</node>\n");
-            }
-        }
-
-        sb.Append("</nodes>\n");
-        if (section.GodNodeLabels.Count > 0)
-        {
-            sb.Append("<god_nodes>");
-            sb.Append(string.Join(", ", section.GodNodeLabels.Select(EscapeText)));
-            sb.Append("</god_nodes>\n");
-        }
-
-        sb.Append("</code_graph>");
-        return sb.ToString();
-    }
-
-    private static string KindOf(GraphNode node)
-    {
-        if (!string.IsNullOrEmpty(node.Kind)) return node.Kind;
-        return string.Equals(node.Label, node.SourceFile, StringComparison.OrdinalIgnoreCase) ? "file" : "symbol";
     }
 
     private static string? LineOf(GraphNode node)

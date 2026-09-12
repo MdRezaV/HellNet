@@ -476,9 +476,12 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
   }, [settings.graphify, updateSettings])
 
   const handleGraphifyField = useCallback(
-    (field: 'binPath' | 'modelPath' | 'budgetTokens') =>
+    (field: 'binPath' | 'modelPath' | 'budgetTokens' | 'queryBudget' | 'keywordCount') =>
       (e: React.ChangeEvent<HTMLInputElement>) => {
-        const value = field === 'budgetTokens' ? Number(e.target.value) : e.target.value
+        const value =
+          field === 'budgetTokens' || field === 'queryBudget' || field === 'keywordCount'
+            ? Number(e.target.value)
+            : e.target.value
         updateSettings({ graphify: { ...settings.graphify, [field]: value } })
       },
     [settings.graphify, updateSettings]
@@ -597,6 +600,28 @@ function Settings({ onClose }: SettingsProps): React.JSX.Element {
                       step={100}
                       value={settings.graphify.budgetTokens}
                       onChange={handleGraphifyField('budgetTokens')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Query budget (tokens)</label>
+                    <input
+                      type="number"
+                      min={100}
+                      max={8000}
+                      step={100}
+                      value={settings.graphify.queryBudget}
+                      onChange={handleGraphifyField('queryBudget')}
+                    />
+                  </div>
+                  <div className="settings-field">
+                    <label>Keyword count</label>
+                    <input
+                      type="number"
+                      min={1}
+                      max={20}
+                      step={1}
+                      value={settings.graphify.keywordCount}
+                      onChange={handleGraphifyField('keywordCount')}
                     />
                   </div>
                 </section>

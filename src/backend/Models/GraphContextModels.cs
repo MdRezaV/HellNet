@@ -10,6 +10,8 @@ public sealed record GraphSettings
     public string ModelDownloadUrl { get; init; } = "https://huggingface.co/jinaai/jina-embeddings-v2-base-code/resolve/main/onnx/model_quantized.onnx";
     public string TokenizerDownloadUrl { get; init; } = "https://huggingface.co/jinaai/jina-embeddings-v2-base-code/resolve/main/tokenizer.json";
     public int BudgetTokens { get; init; } = 800;
+    public int QueryBudget { get; init; } = 2000;
+    public int KeywordCount { get; init; } = 8;
     public int TopKSeeds { get; init; } = 12;
     public int BfsHops { get; init; } = 2;
     public int GraphDebounceMs { get; init; } = 5000;
