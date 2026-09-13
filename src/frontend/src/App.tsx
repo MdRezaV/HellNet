@@ -172,6 +172,17 @@ setWorkspaceFeatures(7)
   useEffect(() => {
     let cancelled = false
     withLoading(async () => {
+      if (window.electronAPI?.getInitialWorkspace) {
+        try {
+          const initial = await window.electronAPI.getInitialWorkspace()
+          if (!cancelled && initial) {
+            await handleWorkspaceChange(initial)
+            return
+          }
+        } catch (e) {
+          console.warn('Failed to get initial workspace', e)
+        }
+      }
       const res: { path: string | null } | null = await apiGet('/workspace/last')
       if (!cancelled && res && res.path) {
         await handleWorkspaceChange(res.path)
@@ -183,6 +194,13 @@ setWorkspaceFeatures(7)
       cancelled = true
     }
   }, [handleWorkspaceChange, withLoading])
+
+  useEffect(() => {
+    if (!window.electronAPI?.onOpenWorkspacePath) return
+    window.electronAPI.onOpenWorkspacePath((dir) => {
+      handleWorkspaceChange(dir).catch((e) => console.error('Failed to open workspace:', e))
+    })
+  }, [handleWorkspaceChange])
 
   const handleToggleFile = useCallback(
     (paths: string[], checked: boolean): void => {

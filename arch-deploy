@@ -1,7 +1,11 @@
 #!/usr/bin/env bash
 #
-# arch-deploy — Build Hell (frontend + backend + AppImage), install to /opt/Hell,
+# arch-deploy — Build hell (frontend + backend + AppImage), install to /opt/hell,
 # and register a desktop shortcut. Arch Linux target.
+#
+# The installed `hell` command is a thin launcher that detaches the AppImage
+# (nohup + background) so the terminal is freed immediately, VS Code-style.
+# Passing a directory (`hell .`) opens it as the workspace.
 #
 # Usage:
 #   ./arch-deploy            # full build + system install (needs sudo for /opt)
@@ -37,18 +41,18 @@ ICON_SRC="$ROOT/electron/build/icon.png"
 
 # ── Destinations ────────────────────────────────────────────────────
 if [[ "$USER_MODE" == "true" ]]; then
-  PREFIX="$HOME/.local/opt/Hell"
+  PREFIX="$HOME/.local/opt/hell"
   DESKTOP_DIR="$HOME/.local/share/applications"
   BIN_LINK_DIR="$HOME/.local/bin"
   SUDO=""
 else
-  PREFIX="/opt/Hell"
+  PREFIX="/opt/hell"
   DESKTOP_DIR="/usr/share/applications"
   BIN_LINK_DIR="/usr/local/bin"
   SUDO="sudo"
 fi
-BIN_NAME="Hell"
-BIN_PATH="$PREFIX/$BIN_NAME"
+APPIMAGE_PATH="$PREFIX/hell.AppImage"
+LAUNCHER_PATH="$PREFIX/hell"
 ICON_PATH="$PREFIX/icon.png"
 DESKTOP_FILE="$DESKTOP_DIR/hell.desktop"
 
@@ -72,33 +76,64 @@ APPIMAGE="$(ls -t "$ROOT"/electron/dist/*.AppImage 2>/dev/null | head -n 1 || tr
 [[ -n "$APPIMAGE" ]] || die "No AppImage found in $ROOT/electron/dist (build it first)"
 info "Using AppImage: $APPIMAGE"
 
-# ── Step 3: install to $PREFIX, rename to Hell, fix permissions ─────
+# ── Step 3: install AppImage + VS Code-style background launcher ────
 info "Installing to $PREFIX..."
 $SUDO mkdir -p "$PREFIX"
-$SUDO cp -f "$APPIMAGE" "$BIN_PATH"
+$SUDO cp -f "$APPIMAGE" "$APPIMAGE_PATH"
 $SUDO cp -f "$ICON_SRC" "$ICON_PATH"
-$SUDO chmod 755 "$BIN_PATH"
+$SUDO chmod 755 "$APPIMAGE_PATH"
 $SUDO chmod 644 "$ICON_PATH"
 if [[ "$USER_MODE" == "false" ]]; then
-  $SUDO chown root:root "$BIN_PATH" "$ICON_PATH"
+  $SUDO chown root:root "$APPIMAGE_PATH" "$ICON_PATH"
 fi
-ok "Installed $BIN_PATH"
+ok "Installed $APPIMAGE_PATH"
 
-# ── Step 3b: PATH symlinks (Hell + hell) ─────────────────────────────
+# Launcher: detaches the AppImage (frees the terminal) and forwards an
+# optional workspace directory, e.g. `hell .`
+info "Writing launcher: $LAUNCHER_PATH"
+$SUDO tee "$LAUNCHER_PATH" > /dev/null <<EOF
+#!/usr/bin/env bash
+# hell launcher — detaches the AppImage so the terminal is freed (VS Code-style).
+# Usage: hell [directory]
+set -euo pipefail
+APPIMAGE="$APPIMAGE_PATH"
+TARGET="\${1:-}"
+if [[ -n "\$TARGET" ]]; then
+  if [[ -d "\$TARGET" ]]; then
+    TARGET="\$(cd "\$TARGET" && pwd)"
+  else
+    echo "hell: not a directory: \$TARGET" >&2
+    exit 1
+  fi
+fi
+if [[ -z "\$TARGET" ]]; then
+  nohup "\$APPIMAGE" >/dev/null 2>&1 &
+else
+  nohup "\$APPIMAGE" "\$TARGET" >/dev/null 2>&1 &
+fi
+disown 2>/dev/null || true
+EOF
+$SUDO chmod 755 "$LAUNCHER_PATH"
+if [[ "$USER_MODE" == "false" ]]; then
+  $SUDO chown root:root "$LAUNCHER_PATH"
+fi
+ok "Launcher written"
+
+# ── Step 3b: PATH symlink (hell) + remove legacy Hell symlink ───────
 info "Linking into $BIN_LINK_DIR..."
 $SUDO mkdir -p "$BIN_LINK_DIR"
-$SUDO ln -sf "$BIN_PATH" "$BIN_LINK_DIR/Hell"
-$SUDO ln -sf "$BIN_PATH" "$BIN_LINK_DIR/hell"
-ok "hell and Hell now on PATH"
+$SUDO ln -sf "$LAUNCHER_PATH" "$BIN_LINK_DIR/hell"
+$SUDO rm -f "$BIN_LINK_DIR/Hell"
+ok "hell now on PATH"
 
 # ── Step 4: desktop shortcut ────────────────────────────────────────
 info "Creating desktop entry: $DESKTOP_FILE"
 $SUDO mkdir -p "$DESKTOP_DIR"
 $SUDO tee "$DESKTOP_FILE" > /dev/null <<EOF
 [Desktop Entry]
-Name=Hell
-Comment=Hell — AI-assisted coding agent
-Exec=$BIN_PATH %U
+Name=hell
+Comment=hell — AI-assisted coding agent
+Exec=$LAUNCHER_PATH %U
 Icon=$ICON_PATH
 Terminal=false
 Type=Application
@@ -120,4 +155,4 @@ if command -v update-desktop-database &>/dev/null; then
   fi
 fi
 
-ok "Done. Launch Hell from your app menu or run: hell"
+ok "Done. Launch hell from your app menu or run: hell (optionally: hell <dir>)"

@@ -1,8 +1,42 @@
 const { app, BrowserWindow, clipboard, dialog, ipcMain, session } = require('electron');
 const path = require('path');
+const fs = require('fs');
 const { spawn } = require('child_process');
 const http = require('http');
 const net = require('net');
+
+// First CLI directory argument is the workspace to open (`hell .`).
+// In dev, argv[0] is the electron binary and argv[1] is the app dir;
+// packaged, argv[0] is the AppImage/binary itself.
+function workspaceArgFromArgv(argv) {
+  const args = argv.slice(app.isPackaged ? 1 : 2);
+  for (const arg of args) {
+    if (arg.startsWith('-')) continue;
+    const resolved = path.resolve(arg);
+    try {
+      if (fs.statSync(resolved).isDirectory()) return resolved;
+    } catch { /* not a directory — keep looking */ }
+  }
+  return null;
+}
+
+let initialWorkspace = workspaceArgFromArgv(process.argv);
+
+const gotLock = app.requestSingleInstanceLock();
+if (!gotLock) {
+  app.quit();
+} else {
+  app.on('second-instance', (_, argv) => {
+    const dir = workspaceArgFromArgv(argv);
+    if (mainWindow) {
+      if (mainWindow.isMinimized()) mainWindow.restore();
+      mainWindow.focus();
+      if (dir) mainWindow.webContents.send('open-workspace-path', dir);
+    } else if (dir) {
+      initialWorkspace = dir;
+    }
+  });
+}
 
 const originalStderrWrite = process.stderr.write.bind(process.stderr);
 process.stderr.write = (chunk, encoding, callback) => {
@@ -137,6 +171,8 @@ ipcMain.handle('open-workspace', async () => {
   if (result.canceled || result.filePaths.length === 0) return null;
   return result.filePaths[0];
 });
+
+ipcMain.handle('get-initial-workspace', async () => initialWorkspace);
 
 ipcMain.handle('clipboard-write-text', async (_, text) => {
   clipboard.writeText(text);

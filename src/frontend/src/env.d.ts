@@ -40,6 +40,8 @@ declare module 'react-syntax-highlighter/dist/esm/styles/prism/*' {
 
 interface ElectronAPI {
   openFolder(): Promise<string | null>
+  getInitialWorkspace(): Promise<string | null>
+  onOpenWorkspacePath(callback: (dir: string) => void): void
   clipboard: {
     writeText(text: string): Promise<void>
     readText(): Promise<string>
