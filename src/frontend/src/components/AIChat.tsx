@@ -643,7 +643,8 @@ export interface AIChatHandle {
       taskId?: string,
       contextId?: number,
       files?: string[],
-      mode?: string
+      mode?: string,
+      features?: number[]
     ): Promise<boolean>
 }
 
@@ -1035,7 +1036,8 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
               newTaskId?: string,
               contextId?: number,
               files?: string[],
-              modeLabel?: string
+              modeLabel?: string,
+              features?: number[]
             ): Promise<boolean> {
                 const targetMode = modeLabel || 'Coding'
                 setMode(targetMode)
@@ -1058,6 +1060,13 @@ const AIChat = forwardRef<AIChatHandle, AIChatProps>(function AIChat(
                         await apiPost(`/chat/context/${sent.contextId}/file-state/batch-set`, {
                             ContextId: sent.contextId,
                             States: files.map((p) => ({ RelativePath: p, Tag: 0 }))
+                        })
+                    }
+
+                    if (features && features.length > 0) {
+                        await apiPost(`/chat/context/${sent.contextId}/feature-state/batch-set`, {
+                            ContextId: sent.contextId,
+                            States: features.map((f) => ({ Feature: f, Tag: 0 }))
                         })
                     }
 

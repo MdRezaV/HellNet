@@ -173,7 +173,7 @@ public class BlockVerificationService
             return (BlockVerifyState.Invalid, "No path specified", null);
 
         if (_fileSystem.FileExists(workspacePath, path))
-            return (BlockVerifyState.Invalid, "File already exists, will be overwritten", null);
+            return (BlockVerifyState.Valid, "File already exists, will be overwritten", null);
 
         return (BlockVerifyState.Valid, null, null);
     }

@@ -901,7 +901,11 @@ setWorkspaceFeatures(7)
           setActiveChatId(null)
           activeChatIdRef.current = null
         }
-        setFeatureTags(new Map<number, FileTag>([[1, 'PND']]))
+        const copiedFeatures = [...featureTagsRef.current.keys()]
+        const nextFeatureTags = new Map<number, FileTag>(
+          copiedFeatures.map((f) => [f, 'PND'] as [number, FileTag])
+        )
+        setFeatureTags(nextFeatureTags)
         setChatHistoryKey((k) => k + 1)
 
         // 3. Reset prompt session and clear prior workspace file states
@@ -918,13 +922,14 @@ setWorkspaceFeatures(7)
         }
         setFileStates(nextFileStates)
 
-        // 4. Run the sub-agent in the new sub-context and attach the matched files
+        // 4. Run the sub-agent in the new sub-context and attach the matched files + copied features
         await chatRef.current?.runTask(
           description,
           detail.taskId,
           targetContextId ?? undefined,
           matchedPaths,
-          runMode
+          runMode,
+          copiedFeatures
         )
       } catch (err) {
         console.error(`Failed to run ${runMode.toLowerCase()} block:`, err)

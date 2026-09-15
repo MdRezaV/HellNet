@@ -155,7 +155,15 @@ function VerifyBadge({ verifyState, verifyMessage }: {
   verifyState?: number
   verifyMessage?: string | null
 }): React.JSX.Element | null {
-  if (verifyState !== 2) return null
+  if (verifyState !== 2 && !(verifyState === 1 && verifyMessage)) return null
+  if (verifyState === 1) {
+    return (
+      <span className="md-verify-badge warning" title={verifyMessage || 'Verified with warning'}>
+        <TriangleAlert size={10} />
+        <span>{verifyMessage}</span>
+      </span>
+    )
+  }
   return (
     <span className="md-verify-badge invalid" title={verifyMessage || 'Verification failed'}>
       <TriangleAlert size={10} />

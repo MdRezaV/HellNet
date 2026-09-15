@@ -1,4 +1,4 @@
-const { app, BrowserWindow, clipboard, dialog, ipcMain, session } = require('electron');
+const { app, BrowserWindow, Menu, clipboard, dialog, ipcMain, session } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { spawn } = require('child_process');
@@ -140,6 +140,31 @@ function createWindow() {
   });
 
   mainWindow.once('ready-to-show', () => mainWindow.show());
+
+  mainWindow.webContents.session.setSpellCheckerEnabled(true);
+  mainWindow.webContents.session.setSpellCheckerLanguages(['en-US']);
+  mainWindow.webContents.on('context-menu', (event, params) => {
+    const menuItems = [];
+    if (params.misspelledWord) {
+      for (const suggestion of params.dictionarySuggestions.slice(0, 5)) {
+        menuItems.push({
+          label: suggestion,
+          click: () => mainWindow.webContents.replaceMisspelling(suggestion)
+        });
+      }
+      menuItems.push({
+        label: 'Add to dictionary',
+        click: () => mainWindow.webContents.session.addWordToSpellCheckerDictionary(params.misspelledWord)
+      });
+      menuItems.push({ type: 'separator' });
+    }
+    menuItems.push(
+      { label: 'Cut', role: 'cut', enabled: params.editFlags.canCut },
+      { label: 'Copy', role: 'copy', enabled: params.editFlags.canCopy },
+      { label: 'Paste', role: 'paste', enabled: params.editFlags.canPaste }
+    );
+    Menu.buildFromTemplate(menuItems).popup();
+  });
 
   const isDev = !app.isPackaged;
 

@@ -221,6 +221,12 @@
   border: 1px solid color-mix(in srgb, var(--ctp-peach) 30%, transparent);
 }
 
+.md-verify-badge.warning {
+  background-color: color-mix(in srgb, var(--ctp-yellow) 12%, transparent);
+  color: var(--ctp-yellow);
+  border: 1px solid color-mix(in srgb, var(--ctp-yellow) 30%, transparent);
+}
+
 .md-file-apply,
 .md-apply-all {
   @apply inline-flex items-center gap-1 px-2 py-0.5 text-[11px] font-mono font-semibold rounded-sm cursor-pointer transition-colors duration-fast flex-shrink-0 leading-snug;
