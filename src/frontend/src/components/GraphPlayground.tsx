@@ -50,10 +50,16 @@ function StatusRow({ label, ok, detail }: { label: string; ok: boolean; detail: 
   )
 }
 
+interface GraphStatus {
+  exists: boolean
+  status: string
+}
+
 function GraphPlayground(): React.JSX.Element {
   const { workspaceId } = useWorkspace()
   const [tooling, setTooling] = useState<GraphTooling | null>(null)
   const [toolingError, setToolingError] = useState(false)
+  const [graphExists, setGraphExists] = useState<boolean | null>(null)
   const [text, setText] = useState('')
   const [running, setRunning] = useState(false)
   const [rebuilding, setRebuilding] = useState(false)
@@ -75,6 +81,23 @@ function GraphPlayground(): React.JSX.Element {
     }
   }, [])
 
+  const refreshGraphExists = useCallback(async (): Promise<void> => {
+    if (!workspaceId) {
+      setGraphExists(null)
+      return
+    }
+    try {
+      const res = await apiGet<GraphStatus>(`/graph/status/${workspaceId}`)
+      setGraphExists(res.exists)
+    } catch {
+      setGraphExists(null)
+    }
+  }, [workspaceId])
+
+  useEffect(() => {
+    refreshGraphExists().catch(() => {})
+  }, [refreshGraphExists])
+
   const handleRun = useCallback(async (): Promise<void> => {
     if (!workspaceId || !text.trim() || running) return
     setRunning(true)
@@ -93,20 +116,22 @@ function GraphPlayground(): React.JSX.Element {
     }
   }, [workspaceId, text, running])
 
-  const handleRebuild = useCallback(async (): Promise<void> => {
+  const handleBuildOrRebuild = useCallback(async (): Promise<void> => {
     if (!workspaceId || rebuilding) return
-    if (!window.confirm('Delete graphify-out and rebuild the graph from scratch? This can take a while.')) return
+    const isRebuild = graphExists === true
+    if (isRebuild && !window.confirm('Delete graphify-out and rebuild the graph from scratch? This can take a while.')) return
     setRebuilding(true)
     setRebuildMsg(null)
     try {
-      const res = await apiPost<{ ok: boolean }>('/graph/rebuild', { WorkspaceId: workspaceId })
-      setRebuildMsg(res.ok ? 'Rebuild succeeded.' : 'Rebuild failed — see backend log.')
+      const res = await apiPost<{ ok: boolean }>(isRebuild ? '/graph/rebuild' : '/graph/build', { WorkspaceId: workspaceId })
+      setRebuildMsg(res.ok ? (isRebuild ? 'Rebuild succeeded.' : 'Build succeeded.') : (isRebuild ? 'Rebuild failed — see backend log.' : 'Build failed — see backend log.'))
+      await refreshGraphExists()
     } catch (e) {
-      setRebuildMsg(e instanceof Error ? e.message : 'Rebuild failed')
+      setRebuildMsg(e instanceof Error ? e.message : (isRebuild ? 'Rebuild failed' : 'Build failed'))
     } finally {
       setRebuilding(false)
     }
-  }, [workspaceId, rebuilding])
+  }, [workspaceId, rebuilding, graphExists, refreshGraphExists])
 
   return (
     <>
@@ -131,13 +156,16 @@ function GraphPlayground(): React.JSX.Element {
             />
           </>
         )}
+        {graphExists === false && (
+          <p className="settings-toggle-desc">No graph for this workspace — building one creates graphify-out/.</p>
+        )}
         <button
           type="button"
           className="settings-ok-btn"
-          onClick={handleRebuild}
+          onClick={handleBuildOrRebuild}
           disabled={!workspaceId || rebuilding}
         >
-          {rebuilding ? 'Rebuilding…' : 'Rebuild Graph'}
+          {rebuilding ? (graphExists === true ? 'Rebuilding…' : 'Building…') : (graphExists === true ? 'Rebuild Graph' : 'Build Graph')}
         </button>
         {rebuildMsg && <p className="settings-toggle-desc">{rebuildMsg}</p>}
       </section>

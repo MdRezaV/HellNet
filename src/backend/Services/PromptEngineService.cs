@@ -532,22 +532,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         try
         {
             GraphIndex.GraphCache? cache = await graphIndex.GetOrLoadAsync(workspacePath);
-            if (cache == null)
-            {
-                _ = Task.Run(async () =>
-                {
-                    try
-                    {
-                        bool ok = await graphifyRunner.RunInitialAsync(workspacePath, workspaceId);
-                        if (ok) graphIndex.Invalidate(workspacePath);
-                    }
-                    catch (Exception ex)
-                    {
-                        logger.LogWarning(ex, "Background graph init failed for workspace {Id}", workspaceId);
-                    }
-                });
-                return null;
-            }
+            // No graphify-out means graphify is disabled for this project: never auto-init.
+            if (cache == null) return null;
 
             List<string> keywords = keywordExtractor.Extract(userMessage,
                 settings.KeywordCount is > 0 ? settings.KeywordCount : 8);
@@ -690,22 +676,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             return null;
         }
 
-        if (cache == null)
-        {
-            _ = Task.Run(async () =>
-            {
-                try
-                {
-                    bool ok = await graphifyRunner.RunInitialAsync(workspacePath, workspaceId);
-                    if (ok) graphIndex.Invalidate(workspacePath);
-                }
-                catch (Exception ex)
-                {
-                    logger.LogWarning(ex, "Background graph init failed for workspace {Id}", workspaceId);
-                }
-            });
-            return null;
-        }
+        // No graphify-out means graphify is disabled for this project: never auto-init.
+        if (cache == null) return null;
 
         var sb = new StringBuilder();
         foreach (FileContextDto f in files)
