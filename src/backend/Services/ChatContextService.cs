@@ -1652,11 +1652,14 @@ public class ChatContextService
 
     public async Task BatchRemoveVariantFileStates(long contextId, List<string> relativePaths)
     {
-        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
-        if (activeVariant == null) return;
+        List<long> activeUserVariantIds = (await GetActiveConversation(contextId))
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!.Id)
+            .ToList();
+        if (activeUserVariantIds.Count == 0) return;
 
         await _db.MessageFiles
-            .Where(f => f.UserMessageVariantId == activeVariant.Id && relativePaths.Contains(f.RelativePath))
+            .Where(f => activeUserVariantIds.Contains(f.UserMessageVariantId) && relativePaths.Contains(f.RelativePath))
             .ExecuteDeleteAsync();
 
         long workspaceId = await GetWorkspaceIdForContext(contextId);
@@ -1694,11 +1697,14 @@ public class ChatContextService
 
     public async Task BatchRemoveVariantFeatureStates(long contextId, List<FeatureFlags> features)
     {
-        UserMessageVariant? activeVariant = await GetLastActiveUserVariant(contextId);
-        if (activeVariant == null) return;
+        List<long> activeUserVariantIds = (await GetActiveConversation(contextId))
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!.Id)
+            .ToList();
+        if (activeUserVariantIds.Count == 0) return;
 
         await _db.MessageFeatures
-            .Where(f => f.UserMessageVariantId == activeVariant.Id && features.Contains(f.Feature))
+            .Where(f => activeUserVariantIds.Contains(f.UserMessageVariantId) && features.Contains(f.Feature))
             .ExecuteDeleteAsync();
 
         long workspaceId = await GetWorkspaceIdForContext(contextId);
