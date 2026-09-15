@@ -263,7 +263,10 @@ public class WorkspaceService
                 .FirstOrDefaultAsync(f => f.WorkspaceId == workspaceId && f.RelativePath == entry.RelativePath);
 
             if (existing != null)
+            {
+                if (existing.Tag == FileStateTag.Added && entry.Tag == FileStateTag.Pending) continue;
                 existing.Tag = entry.Tag;
+            }
             else
                 _db.ContextFileStates.Add(new ContextFileState
                     { WorkspaceId = workspaceId, RelativePath = entry.RelativePath, Tag = entry.Tag });

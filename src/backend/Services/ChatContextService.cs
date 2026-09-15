@@ -1508,7 +1508,7 @@ public class ChatContextService
             .ExecuteDeleteAsync();
     }
 
-    public async Task CopyContextFileStatesToWorkspace(long contextId)
+    public async Task CopyContextFileStatesToWorkspace(long contextId, bool resetToPending = true)
     {
         long workspaceId = await _db.ChatContexts
             .Where(c => c.Id == contextId)
@@ -1519,9 +1519,10 @@ public class ChatContextService
 
         await RefreshWorkspaceFileStateCache(workspaceId, contextId);
 
-        await _db.ContextFileStates
-            .Where(f => f.WorkspaceId == workspaceId)
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
+        if (resetToPending)
+            await _db.ContextFileStates
+                .Where(f => f.WorkspaceId == workspaceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
 
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFileStatesCopiedToWorkspace, new { contextId, workspaceId });
     }
@@ -1728,7 +1729,7 @@ public class ChatContextService
         await _db.SaveChangesAsync();
     }
 
-    public async Task CopyContextFeatureStatesToWorkspace(long contextId)
+    public async Task CopyContextFeatureStatesToWorkspace(long contextId, bool resetToPending = true)
     {
         long workspaceId = await _db.ChatContexts
             .Where(c => c.Id == contextId)
@@ -1739,9 +1740,10 @@ public class ChatContextService
 
         await RefreshWorkspaceFeatureStateCache(workspaceId, contextId);
 
-        await _db.ContextFeatureStates
-            .Where(f => f.WorkspaceId == workspaceId)
-            .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
+        if (resetToPending)
+            await _db.ContextFeatureStates
+                .Where(f => f.WorkspaceId == workspaceId)
+                .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Pending));
 
         _ = _hub.BroadcastAsync(NotificationEvents.ContextFeatureStatesCopiedToWorkspace,
             new { contextId, workspaceId });

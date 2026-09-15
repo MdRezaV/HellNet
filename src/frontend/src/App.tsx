@@ -51,6 +51,7 @@ function App(): React.JSX.Element {
   const isNewChatRef = useRef(false)
   const persistedMsgCountRef = useRef(0)
   const isSwitchingChatRef = useRef(false)
+  const needsRefreshAfterSwitchRef = useRef(false)
 
   useEffect(() => {
     fetchChatModes()
@@ -92,33 +93,14 @@ const newFeatures = wsInfo.features
       chatRef.current?.setMode(wsModeLabel)
       setWorkspaceFeatures(newFeatures)
       const fsMap = new Map<string, FileTag>()
-      const batchStates: Array<{ relativePath: string; tag: number }> = []
       for (const { relativePath, tag } of state.fileStates) {
-        const normalizedTag: FileTag = 'PND'
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
         fsMap.set(relativePath, normalizedTag)
-        if (tag !== 0) {
-          batchStates.push({ relativePath, tag: 0 })
-        }
-      }
-      if (batchStates.length > 0) {
-        await apiPost('/workspace/file-state/batch-set', {
-          WorkspaceId: wsId,
-          States: batchStates.map((s) => ({ RelativePath: s.relativePath, Tag: s.tag }))
-        })
       }
       const ftMap = new Map<number, FileTag>()
-      const featureBatchStates: Array<{ feature: number; tag: number }> = []
       for (const { feature, tag } of state.featureStates ?? []) {
-        ftMap.set(feature, 'PND')
-        if (tag !== 0) {
-          featureBatchStates.push({ feature, tag: 0 })
-        }
-      }
-      if (featureBatchStates.length > 0) {
-        await apiPost('/workspace/feature-state/batch-set', {
-          WorkspaceId: wsId,
-          States: featureBatchStates.map((s) => ({ Feature: s.feature, Tag: s.tag }))
-        })
+        const normalizedTag: FileTag = tag === 2 ? 'ADD' : tag === 1 ? 'INQ' : 'PND'
+        ftMap.set(feature, normalizedTag)
       }
       const expSet = new Set<string>(state.expandedDirs)
       setFileStates(fsMap)
@@ -429,15 +411,43 @@ setWorkspaceFeatures(7)
 
   const latestCopyFnRef = useRef<(() => Promise<void>) | undefined>(undefined)
   const latestPasteFnRef = useRef<(() => Promise<void>) | undefined>(undefined)
+  const fileStateUpdateRef = useRef<(() => Promise<void>) | undefined>(undefined)
 
   useEffect(() => {
     latestCopyFnRef.current = async (): Promise<void> => {
+      const prevFiles = new Map(fileStatesRef.current)
+      const prevFeatures = new Map(featureTagsRef.current)
       try {
         if (!workspaceId) return
+        const pndPaths: string[] = []
+        fileStatesRef.current.forEach((t, p) => { if (t === 'PND') pndPaths.push(p) })
+        const pndFeatures: number[] = []
+        featureTagsRef.current.forEach((t, f) => { if (t === 'PND') pndFeatures.push(f) })
+        if (pndPaths.length > 0) {
+          setFileStates((prev) => {
+            const next = new Map(prev)
+            for (const p of pndPaths) if (next.get(p) === 'PND') next.set(p, 'INQ')
+            return next
+          })
+        }
+        if (pndFeatures.length > 0) {
+          setFeatureTags((prev) => {
+            const next = new Map(prev)
+            for (const f of pndFeatures) if (next.get(f) === 'PND') next.set(f, 'INQ')
+            return next
+          })
+        }
         const success = await chatRef.current?.copyByIndex()
-        if (!success) return
+        if (!success) {
+          setFileStates(prevFiles)
+          setFeatureTags(prevFeatures)
+          return
+        }
+        await fileStateUpdateRef.current?.()
       } catch (e) {
         console.error('Failed to copy context:', e)
+        setFileStates(prevFiles)
+        setFeatureTags(prevFeatures)
       }
     }
   }, [workspaceId])
@@ -488,6 +498,10 @@ setWorkspaceFeatures(7)
       console.error('Failed to create new chat:', e)
     } finally {
       isNewChatRef.current = false
+      if (needsRefreshAfterSwitchRef.current) {
+        needsRefreshAfterSwitchRef.current = false
+        fileStateUpdateRef.current?.().catch(() => {})
+      }
     }
   }, [workspaceId, loadWorkspaceState, chatModes])
 
@@ -563,6 +577,10 @@ setWorkspaceFeatures(7)
           console.error('Failed to select chat:', e)
         } finally {
           isSwitchingChatRef.current = false
+          if (needsRefreshAfterSwitchRef.current) {
+            needsRefreshAfterSwitchRef.current = false
+            fileStateUpdateRef.current?.().catch(() => {})
+          }
         }
       })
     },
@@ -571,17 +589,37 @@ setWorkspaceFeatures(7)
 
   useEffect(() => {
     latestPasteFnRef.current = async (): Promise<void> => {
+      const prevFiles = new Map(fileStatesRef.current)
+      const prevFeatures = new Map(featureTagsRef.current)
+      let ok = false
       try {
         if (workspaceId) {
           invalidateWorkspaceFileCache(workspaceId)
         }
-        await chatRef.current?.pasteAsAssistant()
+        setFileStates((prev) => {
+          const next = new Map(prev)
+          next.forEach((t, p) => { if (t === 'INQ') next.set(p, 'ADD') })
+          return next
+        })
+        setFeatureTags((prev) => {
+          const next = new Map(prev)
+          next.forEach((t, f) => { if (t === 'INQ') next.set(f, 'ADD') })
+          return next
+        })
+        const pasted = await chatRef.current?.pasteAsAssistant()
         if (workspaceId) {
           await acknowledgePaste(workspaceId)
         }
+        ok = pasted !== false
       } catch (e) {
         console.error('Failed to paste:', e)
       }
+      if (!ok) {
+        setFileStates(prevFiles)
+        setFeatureTags(prevFeatures)
+        return
+      }
+      await fileStateUpdateRef.current?.().catch(() => {})
     }
   }, [workspaceId])
 
@@ -605,8 +643,8 @@ setWorkspaceFeatures(7)
 
     if (workspaceId) {
       const newFeatures = checked
-        ? (workspaceFeatures | feature)
-        : (workspaceFeatures & ~feature)
+        ? (workspaceFeaturesRef.current | feature)
+        : (workspaceFeaturesRef.current & ~feature)
       setWorkspaceFeatures(newFeatures)
 
       const ctxId = activeChatIdRef.current
@@ -639,7 +677,7 @@ setWorkspaceFeatures(7)
         )
       }
     }
-  }, [workspaceId, workspaceFeatures])
+  }, [workspaceId])
 
 
 
@@ -652,10 +690,13 @@ setWorkspaceFeatures(7)
   }, [])
 
   const fileStateFetchGeneration = useRef(0)
-const handleFileStateUpdate = useCallback(async () => {
-  if (!workspaceId) return
-  if (isSwitchingChatRef.current || isNewChatRef.current) return
-  const generation = ++fileStateFetchGeneration.current
+  const handleFileStateUpdate = useCallback(async () => {
+    if (!workspaceId) return
+    if (isSwitchingChatRef.current || isNewChatRef.current) {
+      needsRefreshAfterSwitchRef.current = true
+      return
+    }
+    const generation = ++fileStateFetchGeneration.current
   try {
     const ctxId = activeChatIdRef.current
     if (ctxId) {
@@ -704,6 +745,10 @@ const handleFileStateUpdate = useCallback(async () => {
     console.error('Failed to refresh file states:', e)
   }
 }, [workspaceId])
+
+  useEffect(() => {
+    fileStateUpdateRef.current = handleFileStateUpdate
+  }, [handleFileStateUpdate])
 
   const handleExpandedDirUpdate = useCallback(async () => {
     if (!workspaceId) return
@@ -885,6 +930,10 @@ const handleFileStateUpdate = useCallback(async () => {
         console.error(`Failed to run ${runMode.toLowerCase()} block:`, err)
       } finally {
         isNewChatRef.current = false
+        if (needsRefreshAfterSwitchRef.current) {
+          needsRefreshAfterSwitchRef.current = false
+          fileStateUpdateRef.current?.().catch(() => {})
+        }
       }
     }
 

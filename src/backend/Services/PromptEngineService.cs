@@ -396,8 +396,8 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         await db.MessageFeatures
             .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
-        await chatService.CopyContextFileStatesToWorkspace(latestContext.Id);
-        await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id);
+        await chatService.CopyContextFileStatesToWorkspace(latestContext.Id, resetToPending: false);
+        await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id, resetToPending: false);
 
         _ = hub.BroadcastAsync(NotificationEvents.PasteAcknowledged, new { workspaceId });
     }
