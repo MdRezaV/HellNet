@@ -386,15 +386,18 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
         if (latestContext == null) return;
 
         var chatService = scope.ServiceProvider.GetRequiredService<ChatContextService>();
-        UserMessageVariant? activeVariant = await GetLastUserMessageActiveVariant(chatService, latestContext.Id);
-        if (activeVariant == null) return;
+        List<long> activeVariantIds = (await chatService.GetActiveConversation(latestContext.Id))
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!.Id)
+            .ToList();
+        if (activeVariantIds.Count == 0) return;
 
                     await db.MessageFiles
-            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+            .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && f.Tag == FileStateTag.InQueue)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
 
         await db.MessageFeatures
-            .Where(f => f.UserMessageVariantId == activeVariant.Id && f.Tag == FileStateTag.InQueue)
+            .Where(f => activeVariantIds.Contains(f.UserMessageVariantId) && f.Tag == FileStateTag.InQueue)
             .ExecuteUpdateAsync(s => s.SetProperty(f => f.Tag, FileStateTag.Added));
         await chatService.CopyContextFileStatesToWorkspace(latestContext.Id, resetToPending: false);
         await chatService.CopyContextFeatureStatesToWorkspace(latestContext.Id, resetToPending: false);

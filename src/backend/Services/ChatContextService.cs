@@ -1056,9 +1056,18 @@ public class ChatContextService
         if (workspacePath != null)
             await _blockVerification.VerifyBlocksOnCreationAsync(createdBlockIds, workspacePath);
 
-        // 4. Transition InQueue MessageFile entries to Added on the user variant
+        // 4. Transition InQueue MessageFile entries to Added on all active user variants.
+        // Files tagged between messages land on an earlier variant (BatchSet targets the
+        // last active variant at tag time), so scoping to userVariantId alone strands them in INQ.
+        List<long> activeUserVariantIds = (await GetActiveConversation(contextId))
+            .Where(v => v.IsUser)
+            .Select(v => v.UserVariant!.Id)
+            .ToList();
+        if (!activeUserVariantIds.Contains(userVariantId))
+            activeUserVariantIds.Add(userVariantId);
+
         List<MessageFile> inQueueFiles = await _db.MessageFiles
-            .Where(f => f.UserMessageVariantId == userVariantId && f.Tag == FileStateTag.InQueue)
+            .Where(f => activeUserVariantIds.Contains(f.UserMessageVariantId) && f.Tag == FileStateTag.InQueue)
             .ToListAsync();
 
         foreach (MessageFile file in inQueueFiles)
@@ -1067,9 +1076,9 @@ public class ChatContextService
         if (inQueueFiles.Count > 0)
             await _db.SaveChangesAsync();
 
-        // 5. Transition InQueue MessageFeature entries to Added on the user variant
+        // 5. Transition InQueue MessageFeature entries to Added on all active user variants
         List<MessageFeature> inQueueFeatures = await _db.MessageFeatures
-            .Where(f => f.UserMessageVariantId == userVariantId && f.Tag == FileStateTag.InQueue)
+            .Where(f => activeUserVariantIds.Contains(f.UserMessageVariantId) && f.Tag == FileStateTag.InQueue)
             .ToListAsync();
 
         foreach (MessageFeature feature in inQueueFeatures)
