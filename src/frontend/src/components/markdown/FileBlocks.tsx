@@ -105,9 +105,10 @@ export function FileIncludeAddButton({ path }: { path: string }): React.JSX.Elem
 
   const handleClick = useCallback(async (): Promise<void> => {
     if (includeCtx?.addedPaths.has(path)) return
-    const detail: { path: string; matched?: boolean } = { path }
+    const detail: { path: string; matched?: boolean; completed?: Promise<void> } = { path }
     const event = new CustomEvent('file-include-add', { detail })
     window.dispatchEvent(event)
+    await detail.completed
     if (detail.matched) {
       setStatus('added')
       markAdded?.(path)

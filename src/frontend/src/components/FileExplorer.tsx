@@ -315,7 +315,7 @@ interface FileExplorerProps {
   onWorkspaceChange: (path: string | null) => void
   fileStates: Map<string, FileTag>
   expandedDirs: Set<string>
-  onToggleFile: (paths: string[], checked: boolean) => void
+  onToggleFile: (paths: string[], checked: boolean) => void | Promise<void>
   onToggleExpand: (path: string, expanded: boolean) => void
   onClearSelections: () => void
   onFilePathsChange: (paths: Set<string>) => void
@@ -580,6 +580,7 @@ const FileExplorer = forwardRef(function FileExplorer(
         | {
             path: string
             matched?: boolean
+            completed?: Promise<void>
           }
         | undefined
       if (!detail?.path) return
@@ -601,7 +602,7 @@ const FileExplorer = forwardRef(function FileExplorer(
 
       const found = (matchedPath: string): void => {
         if (!selectablePathsRef.current.has(matchedPath)) return
-        currentOnToggle([matchedPath], true)
+        detail.completed = Promise.resolve(currentOnToggle([matchedPath], true))
         detail.matched = true
       }
 

@@ -185,7 +185,7 @@ setWorkspaceFeatures(7)
   }, [handleWorkspaceChange])
 
   const handleToggleFile = useCallback(
-    (paths: string[], checked: boolean): void => {
+    async (paths: string[], checked: boolean): Promise<void> => {
       try {
         const filteredPaths = checked
           ? paths
@@ -207,27 +207,27 @@ setWorkspaceFeatures(7)
         const ctxId = activeChatIdRef.current
         if (ctxId) {
           if (checked) {
-            apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
+            await apiPost(`/chat/context/${ctxId}/file-state/batch-set`, {
               ContextId: parseInt(ctxId, 10),
               States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-            }).catch((e) => console.error('Failed to batch set file states:', e))
+            })
           } else {
-            apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
+            await apiPost(`/chat/context/${ctxId}/file-state/batch-remove`, {
               ContextId: parseInt(ctxId, 10),
               RelativePaths: filteredPaths
-            }).catch((e) => console.error('Failed to batch remove file states:', e))
+            })
           }
         } else if (workspaceId) {
           if (checked) {
-            apiPost('/workspace/file-state/batch-set', {
+            await apiPost('/workspace/file-state/batch-set', {
               WorkspaceId: workspaceId,
               States: filteredPaths.map((p) => ({ RelativePath: p, Tag: 0 }))
-            }).catch((e) => console.error('Failed to batch set file states:', e))
+            })
           } else {
-            apiPost('/workspace/file-state/batch-remove', {
+            await apiPost('/workspace/file-state/batch-remove', {
               WorkspaceId: workspaceId,
               RelativePaths: filteredPaths
-            }).catch((e) => console.error('Failed to batch remove file states:', e))
+            })
           }
         }
       } catch (e) {
