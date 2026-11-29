@@ -217,11 +217,11 @@ From `Models/Enums.cs`:
 | `None` | `0` | No features |
 | `DirectoryStructure` | `1 << 0` = `1` | Include directory tree in context |
 | `ProjectMd` | `1 << 1` = `2` | Inject `PROJECT.md` into prompt |
-| `GraphContext` | `1 << 2` = `4` | Inject graphify code-graph section into prompt |
+| `GraphContext` | `1 << 2` = `4` | Inject code-graph section into prompt |
 | `CommitHistory` | `1 << 3` = `8` | Inject recent `git log --oneline -20` as `<commit_history>` |
 | `UncommittedDiff` | `1 << 4` = `16` | Inject `git diff HEAD` stat + diff (truncated at 8000 chars) as `<uncommitted_changes>` |
 | `GitStatus` | `1 << 5` = `32` | Inject branch + `git status --short` as `<git_status>` |
-| `SymbolOutline` | `1 << 6` = `64` | Inject per-file symbol outline (grouped class → methods from the graphify code graph) of included files as `<symbol_outline>` |
+| `SymbolOutline` | `1 << 6` = `64` | Inject per-file symbol outline (grouped class → methods from the code graph) of included files as `<symbol_outline>` |
 | `All` | `127` | All flags |
 
 > **Important:** `BuildPrompt` branches on every flag above. Git-backed sections are omitted when the workspace is not a git repo (or the git call fails); the diff section is also omitted when there is nothing to show.
