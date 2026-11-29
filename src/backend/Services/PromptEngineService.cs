@@ -82,9 +82,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             dirStructure = FileSystemService.FormatTreeText(tree);
         }
 
-        // Project rules file (CLAUDE.md when present, otherwise PROJECT.md) based on feature flag
-        string projectRulesFile = fileSystemService.FileExists(workspace, "CLAUDE.md") ? "CLAUDE.md" : "PROJECT.md";
-        string projectRulesTag = projectRulesFile == "CLAUDE.md" ? "claude_md" : "project_md";
+        // Project rules file (PROJECT.md) based on feature flag
+        string projectRulesFile = "PROJECT.md";
+        string projectRulesTag = "project_md";
 
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))
@@ -199,9 +199,9 @@ public class PromptEngineService(FileSystemService fileSystemService, IServiceSc
             dirStructure = FileSystemService.FormatTreeText(tree);
         }
 
-        // Project rules file (CLAUDE.md when present, otherwise PROJECT.md) based on feature flag
-        string projectRulesFile = fileSystemService.FileExists(workspacePath, "CLAUDE.md") ? "CLAUDE.md" : "PROJECT.md";
-        string projectRulesTag = projectRulesFile == "CLAUDE.md" ? "claude_md" : "project_md";
+        // Project rules file (PROJECT.md) based on feature flag
+        string projectRulesFile = "PROJECT.md";
+        string projectRulesTag = "project_md";
 
         string? projectMdBody = null;
         if (features.HasFlag(FeatureFlags.ProjectMd))

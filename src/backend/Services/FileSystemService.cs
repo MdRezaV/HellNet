@@ -364,7 +364,7 @@ public class FileSystemService
             else
             {
                 bool isBinary = IsBinaryFile(fullPath);
-                bool isHell = entry.Name is "CLAUDE.md" or "PROJECT.md";
+                bool isHell = entry.Name is "AGENTS.md" or "PROJECT.md";
                 result.Add(new FileNode
                 {
                     Name = entry.Name,

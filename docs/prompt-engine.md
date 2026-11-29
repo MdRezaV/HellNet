@@ -216,7 +216,7 @@ From `Models/Enums.cs`:
 |---|---|---|
 | `None` | `0` | No features |
 | `DirectoryStructure` | `1 << 0` = `1` | Include directory tree in context |
-| `ProjectMd` | `1 << 1` = `2` | Inject `PROJECT.md` (or `CLAUDE.md`) into prompt |
+| `ProjectMd` | `1 << 1` = `2` | Inject `PROJECT.md` into prompt |
 | `GraphContext` | `1 << 2` = `4` | Inject graphify code-graph section into prompt |
 | `CommitHistory` | `1 << 3` = `8` | Inject recent `git log --oneline -20` as `<commit_history>` |
 | `UncommittedDiff` | `1 << 4` = `16` | Inject `git diff HEAD` stat + diff (truncated at 8000 chars) as `<uncommitted_changes>` |
