@@ -23,7 +23,7 @@ while [[ "$DIR" != "/" ]]; do
   fi
   DIR="$(dirname "$DIR")"
 done
-[[ -n "$ELECTRON_DIR" ]] || die "node_modules/electron not found (run npm install first)"
+[[ -n "$ELECTRON_DIR" ]] || die "node_modules/electron not found (run pnpm install first)"
 
 # ── Detect version ──────────────────────────────────────────────────
 if [[ $# -ge 1 ]]; then

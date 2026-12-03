@@ -16,16 +16,16 @@ Backend (C# / .NET 10, ASP.NET Core minimal API):
 - Packaged backend: `dotnet publish src/backend -c Release -r linux-x64 --self-contained true -o electron/resources/backend` (also win-x64 / osx-x64)
 
 Frontend (React 19 + Vite, lives in `src/frontend`):
-- `npm run dev` — Vite dev server (proxies `/api` to backend :5158)
-- `npm run lint` — oxlint (`.oxlintrc.json` in `src/frontend`)
-- `npm run build` — `tsc -b && vite build`, outputs to `src/backend/wwwroot`
+- `pnpm dev` — Vite dev server (proxies `/api` to backend :5158)
+- `pnpm lint` — oxlint (`.oxlintrc.json` in `src/frontend`)
+- `pnpm build` — `tsc -b && vite build`, outputs to `src/backend/wwwroot`
 - No frontend test runner is configured; tests exist only on the backend.
 
 Root scripts (`package.json`):
-- `npm run dev` — concurrently runs backend + frontend (browser-based dev)
-- `npm run dev:electron` — Electron shell, spawns its own backend + Vite on free ports
-- `npm run dev:electron:debug` — Electron attaching to an already-running backend on `BACKEND_PORT=5158` (still starts its own Vite)
-- `npm run build:frontend` / `npm run publish:backend:linux` / `npm run build:win|mac` — release builds
+- `pnpm dev` — concurrently runs backend + frontend (browser-based dev)
+- `pnpm dev:electron` — Electron shell, spawns its own backend + Vite on free ports
+- `pnpm dev:electron:debug` — Electron attaching to an already-running backend on `BACKEND_PORT=5158` (still starts its own Vite)
+- `pnpm build:frontend` / `pnpm publish:backend:linux` / `pnpm build:win|mac` — release builds
 
 ## Architecture
 
